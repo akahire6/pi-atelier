@@ -3,6 +3,7 @@
 // WebviewLink; the ChatRegistry decides which ChatSession it shows. Also maintains the chat context keys.
 
 import os from "node:os";
+import path from "node:path";
 import { NS, PRODUCT_NAME } from "@shared/identity";
 import type { UiPrefKey } from "@shared/protocol/intents";
 import * as vscode from "vscode";
@@ -110,6 +111,8 @@ export class ChatHub implements vscode.Disposable {
   private readonly sidebarWaiters = new Set<(surface: SidebarSurface) => void>();
   private readonly disposables: vscode.Disposable[] = [];
   private readonly localIntent: WebviewLinkOptions["localIntent"];
+  private readonly targetListeners = new Set<(session: ChatSession | undefined) => void>();
+  private lastTarget: ChatSession | undefined;
   private panelCounter = 0;
 
   constructor(deps: ChatHubDeps) {
@@ -223,8 +226,8 @@ export class ChatHub implements vscode.Disposable {
     return this.revealSidebar();
   }
 
-  /** Opens a new chat in an editor tab. */
-  openPanel(): ChatSurface {
+  /** Opens a new chat in an editor tab (resuming `options.sessionFile` when given). */
+  openPanel(options: { cwd?: string; sessionFile?: string } = {}): ChatSurface {
     const panel = vscode.window.createWebviewPanel(
       PANEL_VIEW_TYPE,
       PRODUCT_NAME,
@@ -232,8 +235,64 @@ export class ChatHub implements vscode.Disposable {
       { ...webviewOptions(this.deps.extensionUri), retainContextWhenHidden: true, enableFindWidget: true },
     );
     const surface = this.setupPanel(panel, undefined);
-    surface.link.bind(this.deps.registry.acquire(surface.slot, { cwd: defaultCwd() }));
+    surface.link.bind(
+      this.deps.registry.acquire(surface.slot, {
+        cwd: options.cwd ?? defaultCwd(),
+        ...(options.sessionFile ? { sessionFile: options.sessionFile } : {}),
+      }),
+    );
     return surface;
+  }
+
+  /** The surface whose chat shows this session file (from its snapshot, or its record while it is cold). */
+  surfaceShowing(file: string): ChatSurface | undefined {
+    const wanted = path.resolve(file);
+    return this.surfaces().find((surface) => {
+      const session = surface.link.session;
+      if (!session) return false;
+      const shown = safeSnapshot(session)?.session?.file ?? this.deps.registry.record(session.key)?.sessionFile;
+      return shown !== undefined && path.resolve(shown) === wanted;
+    });
+  }
+
+  /**
+   * Shows a session file in a chat. A chat that already has it open is revealed; otherwise the session is resumed
+   * in the sidebar chat (asking first when that chat is working) or in a new editor tab.
+   * Resolves undefined when the user cancelled or the sidebar could not be shown.
+   */
+  async openSession(request: {
+    file: string;
+    cwd: string;
+    where: "sidebar" | "panel";
+  }): Promise<ChatSurface | undefined> {
+    const shown = this.surfaceShowing(request.file);
+    if (shown) {
+      shown.reveal(false);
+      return shown;
+    }
+    if (request.where === "panel") return this.openPanel({ cwd: request.cwd, sessionFile: request.file });
+    const target = this.sidebarSurface() ?? (await this.revealSidebar());
+    if (!target) return undefined;
+    const current = target.link.session;
+    if (current?.busy) {
+      const stop = vscode.l10n.t("Stop and Open");
+      const choice = await vscode.window.showWarningMessage(
+        vscode.l10n.t("The agent is still working in the side bar chat. Stop it and open the other session there?"),
+        { modal: true },
+        stop,
+      );
+      if (choice !== stop) return undefined;
+    }
+    const session = this.deps.registry.replace(target.slot, request.cwd, { sessionFile: request.file });
+    target.link.bind(session);
+    target.reveal(false);
+    return target;
+  }
+
+  /** Fires when the chat that commands act on (the focused chat) becomes another chat, or none. */
+  onDidChangeTarget(listener: (session: ChatSession | undefined) => void): vscode.Disposable {
+    this.targetListeners.add(listener);
+    return { dispose: () => this.targetListeners.delete(listener) };
   }
 
   /** Starts a new session in `surface` (or the target chat). Asks first when the current one is working. */
@@ -287,6 +346,16 @@ export class ChatHub implements vscode.Disposable {
     this.setContext(CONTEXT_KEYS.hasSession, Boolean(snapshot?.session));
     this.setContext(CONTEXT_KEYS.running, Boolean(session?.busy));
     this.setContext(CONTEXT_KEYS.approvalPending, pending);
+    if (session !== this.lastTarget) {
+      this.lastTarget = session;
+      for (const listener of [...this.targetListeners]) {
+        try {
+          listener(session);
+        } catch (err) {
+          this.deps.logger.error(`focused chat listener failed: ${errorMessage(err)}`);
+        }
+      }
+    }
   }
 
   // --- internals ---------------------------------------------------------------------------------

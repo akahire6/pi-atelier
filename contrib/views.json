@@ -1,0 +1,257 @@
+{
+  "contributes": {
+    "views": {
+      "piAtelier": [
+        {
+          "id": "piAtelier.sessions",
+          "name": "%views.sessions.name%",
+          "icon": "$(history)",
+          "contextualTitle": "%views.container.title%"
+        },
+        {
+          "id": "piAtelier.tree",
+          "name": "%views.tree.name%",
+          "icon": "$(type-hierarchy)",
+          "contextualTitle": "%views.container.title%",
+          "when": "piAtelier.hasSession"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "piAtelier.sessions",
+        "contents": "%views.sessions.welcome%",
+        "when": "piAtelier.piFound != false"
+      },
+      {
+        "view": "piAtelier.sessions",
+        "contents": "%views.sessions.welcome.noPi%",
+        "when": "piAtelier.piFound == false"
+      }
+    ],
+    "commands": [
+      {
+        "command": "piAtelier.sessions.refresh",
+        "title": "%views.command.sessions.refresh%",
+        "category": "%views.category%",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "piAtelier.sessions.search",
+        "title": "%views.command.sessions.search%",
+        "category": "%views.category%",
+        "icon": "$(search)"
+      },
+      {
+        "command": "piAtelier.sessions.open",
+        "title": "%views.command.sessions.open%",
+        "category": "%views.category%",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "piAtelier.sessions.openInNewTab",
+        "title": "%views.command.sessions.openInNewTab%",
+        "category": "%views.category%",
+        "icon": "$(empty-window)"
+      },
+      {
+        "command": "piAtelier.sessions.rename",
+        "title": "%views.command.sessions.rename%",
+        "category": "%views.category%",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "piAtelier.sessions.delete",
+        "title": "%views.command.sessions.delete%",
+        "category": "%views.category%",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "piAtelier.sessions.revealFile",
+        "title": "%views.command.sessions.revealFile%",
+        "category": "%views.category%"
+      },
+      {
+        "command": "piAtelier.sessions.copyId",
+        "title": "%views.command.sessions.copyId%",
+        "category": "%views.category%"
+      },
+      {
+        "command": "piAtelier.sessions.showOtherProjects",
+        "title": "%views.command.sessions.showOtherProjects%",
+        "category": "%views.category%",
+        "icon": "$(folder-library)"
+      },
+      {
+        "command": "piAtelier.tree.navigate",
+        "title": "%views.command.tree.navigate%",
+        "category": "%views.category%",
+        "icon": "$(debug-step-into)"
+      },
+      {
+        "command": "piAtelier.tree.setLabel",
+        "title": "%views.command.tree.setLabel%",
+        "category": "%views.category%",
+        "icon": "$(tag)"
+      },
+      {
+        "command": "piAtelier.tree.forkFromHere",
+        "title": "%views.command.tree.forkFromHere%",
+        "category": "%views.category%",
+        "icon": "$(repo-forked)"
+      },
+      {
+        "command": "piAtelier.tree.setFilter",
+        "title": "%views.command.tree.setFilter%",
+        "category": "%views.category%",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "piAtelier.tree.revealCurrent",
+        "title": "%views.command.tree.revealCurrent%",
+        "category": "%views.category%",
+        "icon": "$(target)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "piAtelier.newSession",
+          "when": "view == piAtelier.sessions",
+          "group": "navigation@1"
+        },
+        {
+          "command": "piAtelier.sessions.search",
+          "when": "view == piAtelier.sessions",
+          "group": "navigation@2"
+        },
+        {
+          "command": "piAtelier.sessions.refresh",
+          "when": "view == piAtelier.sessions",
+          "group": "navigation@3"
+        },
+        {
+          "command": "piAtelier.sessions.showOtherProjects",
+          "when": "view == piAtelier.sessions",
+          "group": "9_piAtelier@1"
+        },
+        {
+          "command": "piAtelier.tree.setFilter",
+          "when": "view == piAtelier.tree",
+          "group": "navigation@1"
+        },
+        {
+          "command": "piAtelier.tree.revealCurrent",
+          "when": "view == piAtelier.tree",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "piAtelier.sessions.open",
+          "when": "view == piAtelier.sessions && viewItem =~ /^session(\\.open)?$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "piAtelier.sessions.openInNewTab",
+          "when": "view == piAtelier.sessions && viewItem =~ /^session(\\.open)?$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "piAtelier.sessions.open",
+          "when": "view == piAtelier.sessions && viewItem =~ /^session(\\.open)?$/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "piAtelier.sessions.openInNewTab",
+          "when": "view == piAtelier.sessions && viewItem =~ /^session(\\.open)?$/",
+          "group": "1_open@2"
+        },
+        {
+          "command": "piAtelier.sessions.rename",
+          "when": "view == piAtelier.sessions && viewItem =~ /^session(\\.open)?$/",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "piAtelier.sessions.copyId",
+          "when": "view == piAtelier.sessions && viewItem =~ /^session(\\.open)?$/",
+          "group": "3_file@1"
+        },
+        {
+          "command": "piAtelier.sessions.revealFile",
+          "when": "view == piAtelier.sessions && viewItem =~ /^session(\\.open)?$/",
+          "group": "3_file@2"
+        },
+        {
+          "command": "piAtelier.sessions.delete",
+          "when": "view == piAtelier.sessions && viewItem =~ /^session(\\.open)?$/",
+          "group": "4_delete@1"
+        },
+        {
+          "command": "piAtelier.tree.navigate",
+          "when": "view == piAtelier.tree && viewItem =~ /^treeEntry/",
+          "group": "inline@1"
+        },
+        {
+          "command": "piAtelier.tree.setLabel",
+          "when": "view == piAtelier.tree && viewItem =~ /^treeEntry/",
+          "group": "inline@2"
+        },
+        {
+          "command": "piAtelier.tree.navigate",
+          "when": "view == piAtelier.tree && viewItem =~ /^treeEntry/",
+          "group": "1_navigate@1"
+        },
+        {
+          "command": "piAtelier.tree.setLabel",
+          "when": "view == piAtelier.tree && viewItem =~ /^treeEntry/",
+          "group": "1_navigate@2"
+        },
+        {
+          "command": "piAtelier.tree.forkFromHere",
+          "when": "view == piAtelier.tree && viewItem == treeEntry.user",
+          "group": "2_fork@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "piAtelier.sessions.open",
+          "when": "false"
+        },
+        {
+          "command": "piAtelier.sessions.openInNewTab",
+          "when": "false"
+        },
+        {
+          "command": "piAtelier.sessions.revealFile",
+          "when": "false"
+        },
+        {
+          "command": "piAtelier.sessions.copyId",
+          "when": "false"
+        },
+        {
+          "command": "piAtelier.tree.navigate",
+          "when": "false"
+        },
+        {
+          "command": "piAtelier.tree.setLabel",
+          "when": "false"
+        },
+        {
+          "command": "piAtelier.tree.forkFromHere",
+          "when": "false"
+        },
+        {
+          "command": "piAtelier.tree.setFilter",
+          "when": "piAtelier.hasSession"
+        },
+        {
+          "command": "piAtelier.tree.revealCurrent",
+          "when": "piAtelier.hasSession"
+        }
+      ]
+    }
+  },
+  "activationEvents": []
+}

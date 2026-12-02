@@ -1,0 +1,25 @@
+{
+  "views.category": "Pi Atelier",
+  "views.container.title": "Pi Atelier",
+  "views.sessions.name": "Sessions",
+  "views.tree.name": "Session Tree",
+
+  "views.sessions.welcome": "No Pi sessions for this workspace yet.\n[New Session](command:piAtelier.newSession)\nSessions you started in other folders are listed under Other Projects.\n[Show Other Projects](command:piAtelier.sessions.showOtherProjects)",
+  "views.sessions.welcome.noPi": "Pi was not found. Pi Atelier runs the Pi coding agent, so install it or set its path.\n[Open Settings](command:piAtelier.openSettings)\nSessions that Pi saved earlier can still be browsed.\n[Show Other Projects](command:piAtelier.sessions.showOtherProjects)",
+
+  "views.command.sessions.refresh": "Refresh Sessions",
+  "views.command.sessions.search": "Search Sessions…",
+  "views.command.sessions.open": "Open Session",
+  "views.command.sessions.openInNewTab": "Open Session in New Tab",
+  "views.command.sessions.rename": "Rename Session…",
+  "views.command.sessions.delete": "Delete Session…",
+  "views.command.sessions.revealFile": "Reveal Session File",
+  "views.command.sessions.copyId": "Copy Session ID",
+  "views.command.sessions.showOtherProjects": "Show Sessions of Other Projects",
+
+  "views.command.tree.navigate": "Continue from Here…",
+  "views.command.tree.setLabel": "Set Label…",
+  "views.command.tree.forkFromHere": "Fork from Here",
+  "views.command.tree.setFilter": "Filter Session Tree…",
+  "views.command.tree.revealCurrent": "Reveal Current Position"
+}

@@ -126,9 +126,10 @@ export class ChatRegistry {
 
   /**
    * The chat shown in `slot`. When the slot is empty a chat is created: it resumes `restoreKey` (or, for the
-   * sidebar, the sidebar's last chat) when that chat is remembered and not open elsewhere; otherwise it is new.
+   * sidebar, the sidebar's last chat) when that chat is remembered and not open elsewhere; otherwise it is new
+   * (resuming `sessionFile` when one is given).
    */
-  acquire(slot: string, request: { cwd: string; restoreKey?: string }): ChatSession {
+  acquire(slot: string, request: { cwd: string; restoreKey?: string; sessionFile?: string }): ChatSession {
     const existing = this.live.get(slot);
     if (existing) return existing.session;
     const key = request.restoreKey ?? (slot === SIDEBAR_SLOT ? this.sidebarKey : undefined);
@@ -144,18 +145,21 @@ export class ChatRegistry {
         ...(record.sessionFile ? { sessionFile: record.sessionFile } : {}),
       });
     } else {
-      session = this.options.factory.create({ cwd: request.cwd });
+      session = this.createChat(request.cwd, request.sessionFile);
     }
-    this.attach(slot, session, record);
+    this.attach(slot, session, record ?? this.seed(session, request.sessionFile));
     return session;
   }
 
-  /** Starts a new chat in `slot`. The previous one is disposed (not awaited) and remembered as recently closed. */
-  replace(slot: string, cwd: string): ChatSession {
+  /**
+   * Starts a new chat in `slot` (resuming `options.sessionFile` when given). The previous one is disposed (not
+   * awaited) and remembered as recently closed.
+   */
+  replace(slot: string, cwd: string, options: { sessionFile?: string } = {}): ChatSession {
     const old = this.live.get(slot);
     if (old) void this.detach(old, true);
-    const session = this.options.factory.create({ cwd });
-    this.attach(slot, session, undefined);
+    const session = this.createChat(cwd, options.sessionFile);
+    this.attach(slot, session, this.seed(session, options.sessionFile));
     return session;
   }
 
@@ -193,6 +197,16 @@ export class ChatRegistry {
   private isLive(key: string): boolean {
     for (const live of this.live.values()) if (live.session.key === key) return true;
     return false;
+  }
+
+  private createChat(cwd: string, sessionFile: string | undefined): ChatSession {
+    return this.options.factory.create({ cwd, ...(sessionFile ? { sessionFile } : {}) });
+  }
+
+  /** The record of a chat opened on a session file knows the file before the chat has loaded it. */
+  private seed(session: ChatSession, sessionFile: string | undefined): ChatRecord | undefined {
+    if (!sessionFile) return undefined;
+    return { key: session.key, cwd: session.cwd, sessionFile, updatedAt: this.now() };
   }
 
   private attach(slot: string, session: ChatSession, restored: ChatRecord | undefined): void {

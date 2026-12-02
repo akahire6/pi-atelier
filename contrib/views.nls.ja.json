@@ -1,0 +1,25 @@
+{
+  "views.category": "Pi Atelier",
+  "views.container.title": "Pi Atelier",
+  "views.sessions.name": "セッション",
+  "views.tree.name": "セッションツリー",
+
+  "views.sessions.welcome": "このワークスペースの Pi セッションはまだありません。\n[新しいセッション](command:piAtelier.newSession)\n他のフォルダーで始めたセッションは「他のプロジェクト」に表示されます。\n[他のプロジェクトを表示](command:piAtelier.sessions.showOtherProjects)",
+  "views.sessions.welcome.noPi": "Pi が見つかりません。Pi Atelier は Pi コーディングエージェントを実行するため、Pi をインストールするか、そのパスを設定してください。\n[設定を開く](command:piAtelier.openSettings)\nPi が以前に保存したセッションは引き続き閲覧できます。\n[他のプロジェクトを表示](command:piAtelier.sessions.showOtherProjects)",
+
+  "views.command.sessions.refresh": "セッションを更新",
+  "views.command.sessions.search": "セッションを検索…",
+  "views.command.sessions.open": "セッションを開く",
+  "views.command.sessions.openInNewTab": "セッションを新しいタブで開く",
+  "views.command.sessions.rename": "セッション名を変更…",
+  "views.command.sessions.delete": "セッションを削除…",
+  "views.command.sessions.revealFile": "セッションファイルを表示",
+  "views.command.sessions.copyId": "セッション ID をコピー",
+  "views.command.sessions.showOtherProjects": "他のプロジェクトのセッションを表示",
+
+  "views.command.tree.navigate": "ここから続ける…",
+  "views.command.tree.setLabel": "ラベルを設定…",
+  "views.command.tree.forkFromHere": "ここから分岐",
+  "views.command.tree.setFilter": "セッションツリーを絞り込む…",
+  "views.command.tree.revealCurrent": "現在の位置を表示"
+}
