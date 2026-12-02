@@ -43,7 +43,7 @@ const required = [
   "extension/dist/pi-extensions/bridge.mjs",
   "extension/dist/webview/chat.js",
   "extension/dist/webview/.vite/manifest.json",
-  "extension/LICENSE",
+  "extension/LICENSE.txt",
 ];
 for (const file of required) {
   if (!entries.some((e) => e.toLowerCase() === file.toLowerCase())) problems.push(`missing: ${file}`);

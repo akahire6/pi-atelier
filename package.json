@@ -701,11 +701,12 @@
     "watch:host": "node esbuild.mjs --watch",
     "dev:webview": "vite --open /src/webview/harness/index.html",
     "verify": "npm run typecheck && npm run lint && npm run test && npm run build",
-    "package": "npm run build && vsce package --no-dependencies",
+    "package": "npm run build:prod && vsce package --no-dependencies",
     "check:vsix": "node scripts/check-vsix.mjs",
     "l10n:export": "node scripts/l10n.mjs export",
     "l10n:check": "node scripts/l10n.mjs check",
-    "l10n:merge": "node scripts/l10n.mjs merge"
+    "l10n:merge": "node scripts/l10n.mjs merge",
+    "build:prod": "node scripts/gen-manifest.mjs && node esbuild.mjs --production && vite build"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

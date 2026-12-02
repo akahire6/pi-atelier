@@ -76,9 +76,16 @@ const piConfig = {
 };
 
 async function writeMeta(name, result) {
-  if (!result.metafile) return;
+  if (!result.metafile || production) return;
   fs.mkdirSync(path.join(root, "dist/meta"), { recursive: true });
   fs.writeFileSync(path.join(root, "dist/meta", `${name}.json`), JSON.stringify(result.metafile));
+}
+
+// A production build starts from empty output folders so stale source maps and helpers never ship.
+if (production && !watch) {
+  fs.rmSync(path.join(root, "dist/pi-extensions"), { recursive: true, force: true });
+  fs.rmSync(path.join(root, "dist/meta"), { recursive: true, force: true });
+  for (const f of ["extension.js", "extension.js.map"]) fs.rmSync(path.join(root, "dist", f), { force: true });
 }
 
 if (watch) {

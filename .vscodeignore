@@ -1,6 +1,9 @@
-# Allow-list: exclude everything, then re-include only what ships.
+# Allow-list. vsce applies every "!" re-include after all exclusions, so re-includes must name exactly
+# what ships (a broad "!dist/**" would bring source maps and build metadata back).
 **
-!dist/**
+!dist/extension.js
+!dist/pi-extensions/*.mjs
+!dist/webview/**
 !media/**
 !l10n/**
 !package.json
@@ -11,5 +14,3 @@
 !CHANGELOG.md
 !LICENSE
 !THIRD_PARTY_NOTICES.md
-dist/**/*.map
-dist/meta/**
