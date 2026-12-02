@@ -1,0 +1,84 @@
+{
+  "contributes": {
+    "commands": [
+      {
+        "command": "piAtelier.setWebSearchKey",
+        "title": "%web.command.setWebSearchKey%",
+        "category": "%web.category%",
+        "icon": "$(key)"
+      },
+      {
+        "command": "piAtelier.testWebSearch",
+        "title": "%web.command.testWebSearch%",
+        "category": "%web.category%",
+        "icon": "$(search)"
+      }
+    ],
+    "configuration": [
+      {
+        "id": "piAtelier.web",
+        "title": "%web.config.title%",
+        "order": 5,
+        "properties": {
+          "piAtelier.web.enabled": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%web.config.enabled%",
+            "order": 1
+          },
+          "piAtelier.web.provider": {
+            "type": "string",
+            "enum": ["brave", "tavily", "exa", "searxng"],
+            "enumItemLabels": ["Brave", "Tavily", "Exa", "SearXNG"],
+            "enumDescriptions": [
+              "%web.config.provider.brave%",
+              "%web.config.provider.tavily%",
+              "%web.config.provider.exa%",
+              "%web.config.provider.searxng%"
+            ],
+            "default": "brave",
+            "markdownDescription": "%web.config.provider%",
+            "order": 2
+          },
+          "piAtelier.web.braveMode": {
+            "type": "string",
+            "enum": ["web", "llm-context"],
+            "enumDescriptions": ["%web.config.braveMode.web%", "%web.config.braveMode.llmContext%"],
+            "default": "web",
+            "markdownDescription": "%web.config.braveMode%",
+            "order": 3
+          },
+          "piAtelier.web.searxngUrl": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "format": "uri",
+            "markdownDescription": "%web.config.searxngUrl%",
+            "order": 4
+          },
+          "piAtelier.web.allowLocalFetch": {
+            "type": "string",
+            "enum": ["never", "ask", "always"],
+            "enumDescriptions": [
+              "%web.config.allowLocalFetch.never%",
+              "%web.config.allowLocalFetch.ask%",
+              "%web.config.allowLocalFetch.always%"
+            ],
+            "default": "never",
+            "scope": "machine",
+            "markdownDescription": "%web.config.allowLocalFetch%",
+            "order": 5
+          },
+          "piAtelier.web.allowedDomains": {
+            "type": "array",
+            "items": { "type": "string" },
+            "uniqueItems": true,
+            "default": [],
+            "markdownDescription": "%web.config.allowedDomains%",
+            "order": 6
+          }
+        }
+      }
+    ]
+  }
+}

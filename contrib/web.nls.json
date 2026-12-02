@@ -1,0 +1,22 @@
+{
+  "web.category": "Pi Atelier",
+  "web.command.setWebSearchKey": "Set Web Search API Key…",
+  "web.command.testWebSearch": "Test Web Search",
+
+  "web.config.title": "Web Tools",
+  "web.config.enabled": "Give the agent the bundled `web_search` and `web_fetch` tools. They are left out when another Pi extension already provides tools with these names. Applies to chats started afterwards.",
+  "web.config.provider": "Search provider for `web_search`. Keys are stored in VS Code's secret storage: run **Pi Atelier: Set Web Search API Key…**.",
+  "web.config.provider.brave": "Brave Search API (default). Needs an API key.",
+  "web.config.provider.tavily": "Tavily Search API. Needs an API key.",
+  "web.config.provider.exa": "Exa Search API. Needs an API key.",
+  "web.config.provider.searxng": "A self-hosted SearXNG instance. Needs no key; set `#piAtelier.web.searxngUrl#`.",
+  "web.config.braveMode": "Which Brave endpoint `web_search` uses.",
+  "web.config.braveMode.web": "Web Search: titles, URLs and short snippets.",
+  "web.config.braveMode.llmContext": "LLM Context: longer extracts sized to the model's context. Your Brave plan must include it.",
+  "web.config.searxngUrl": "Base URL of your SearXNG instance, for example `http://127.0.0.1:8888` (port 8080 is often taken by llama.cpp). Its `settings.yml` must list `json` in `search.formats`.",
+  "web.config.allowLocalFetch": "Whether `web_fetch` may reach this computer and private networks (for example a local development server). The SearXNG instance is always allowed.",
+  "web.config.allowLocalFetch.never": "Refuse local and private addresses (recommended).",
+  "web.config.allowLocalFetch.ask": "Ask each time, in every approval mode.",
+  "web.config.allowLocalFetch.always": "Treat them like any other address.",
+  "web.config.allowedDomains": "Domains whose pages `web_fetch` may load without asking, even when the URL did not come from you or a search result. Subdomains are included."
+}
