@@ -11,7 +11,6 @@ import {
   PiLaunchError,
   type PiLauncher,
   type PiLaunchOptions,
-  type PiLocateFailure,
   type PiSettings,
   PiTimeoutError,
 } from "../ports";

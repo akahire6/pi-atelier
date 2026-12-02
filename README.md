@@ -1,0 +1,472 @@
+# Pi Atelier
+
+**English** | [日本語](README.ja.md)
+
+A chat workbench for the [Pi coding agent](https://pi.dev) in VS Code. Pi Atelier runs Pi in RPC mode and adds
+what an editor is good at: diff approvals before a file is written, checkpoints and rewind, a session tree,
+editor context, local model setup, web search and MCP management. It hides nothing: every tool call, its raw
+arguments and its raw result, and every message the model receives, stay one click away.
+
+Built for local models (llama.cpp, Ollama, LM Studio, vLLM) with 32K–131K context windows, and works with any
+model Pi can use.
+
+> **Preview.** Pi Atelier is at version 0.x. Pi is installed separately. Pi Atelier sends **no telemetry**.
+
+![The chat in the side bar: a read and a failing test run, with token costs, then the answer](media/screenshots/chat-tools.png)
+
+## Contents
+
+- [Features](#features)
+- [Requirements](#requirements)
+- [Install](#install)
+- [Quick start with a local model](#quick-start-with-a-local-model)
+- [Approval modes and diff review](#approval-modes-and-diff-review)
+- [Checkpoints and rewind](#checkpoints-and-rewind)
+- [Sessions and the session tree](#sessions-and-the-session-tree)
+- [Attachments and mentions](#attachments-and-mentions)
+- [Local models: detection and small context windows](#local-models-detection-and-small-context-windows)
+- [Web search](#web-search)
+- [MCP servers](#mcp-servers)
+- [Settings](#settings)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Privacy and network](#privacy-and-network)
+- [How Pi's principles are kept](#how-pis-principles-are-kept)
+- [Troubleshooting](#troubleshooting)
+- [Development](#development)
+- [License](#license)
+
+## Features
+
+- **Chat** in the secondary side bar, the activity bar or any number of editor tabs, with streamed Markdown, code
+  highlighting, math, Japanese-friendly typography, thinking blocks and three levels of detail.
+- **Tool cards** with a rendered view, the raw arguments and the raw result, and the estimated token cost of each
+  result.
+- **Approval modes**: Ask, Auto-edit, Auto (Pi native) and Plan. Edits are shown as the exact diff Pi's own edit
+  tool would apply; review or change them in VS Code's diff editor before you accept.
+- **Checkpoints and rewind**: restore the files the agent changed, the conversation, or both.
+- **Sessions** shared with the Pi CLI, a **session tree** with branches, labels and forks.
+- **Editor context**: `@` mentions, the selection attached automatically, the active file as a suggestion, images.
+- **Local models**: detect llama.cpp, Ollama, LM Studio and vLLM servers, add them to Pi's `models.json` after
+  reviewing the diff, check their health and speed, and tune compaction for small context windows.
+- **Web search** for Pi (Brave, Tavily, Exa or SearXNG) and page fetching sized to the context window.
+- **MCP**: server status, exposure, sign-in, and import from Claude Code, Claude Desktop, Cursor, VS Code, GitHub
+  Copilot CLI and Cline.
+- **Pi extensions keep working**: their dialogs, notifications, status and widgets appear in the chat.
+- English and Japanese user interface.
+
+## Requirements
+
+- **VS Code 1.100 or newer.** The chat moves to the secondary side bar on 1.106 or newer.
+- **Pi 1.0.2 or newer**, installed separately on the machine where your files are (with Remote - SSH, WSL or a dev
+  container: the remote side). Pi needs Node.js 22.19 or newer; its installer can set that up.
+- **A model** Pi can use: a local OpenAI-compatible server (llama.cpp, Ollama, LM Studio, vLLM) or any provider you
+  have configured in Pi.
+- Optional, for web search: an API key for [Brave Search](https://brave.com/search/api/) (default),
+  [Tavily](https://tavily.com) or [Exa](https://exa.ai), or a self-hosted [SearXNG](https://docs.searxng.org)
+  instance (no key).
+
+## Install
+
+1. Install Pi (see [pi.dev](https://pi.dev)):
+
+   ```sh
+   # macOS and Linux
+   curl -fsSL https://pi.dev/install.sh | sh
+   # Windows (PowerShell)
+   powershell -c "irm https://pi.dev/install.ps1 | iex"
+   # or with npm
+   npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+   ```
+
+2. Install **Pi Atelier** from the Extensions view (search for "Pi Atelier"). It is published on the Visual Studio
+   Marketplace and on Open VSX. Each [GitHub release](../../releases) also has the `.vsix` file and its SHA-256
+   checksum: `code --install-extension pi-atelier-<version>.vsix`.
+3. Open the chat: click the Pi Atelier icon, or press **Alt+P**. The **Get Started with Pi Atelier** walkthrough
+   (Help › Welcome) goes through the setup step by step.
+
+Pi Atelier finds `pi` on your `PATH`, in the usual install locations and through your login shell. If it does not,
+set `piAtelier.pi.path`.
+
+## Quick start with a local model
+
+### llama.cpp
+
+Start `llama-server` with a model and a context size. `--jinja` uses the model's chat template, which tool calls
+need:
+
+```sh
+llama-server -m ~/models/your-model.gguf --jinja -c 32768 --port 8080
+```
+
+Then, in VS Code:
+
+1. Open the chat. With no model configured it offers **Detect local servers**; or run
+   **Pi Atelier: Detect Local Model Servers** from the Command Palette.
+2. In the **Models** tab, choose **Add…** next to the llama.cpp server and pick the model.
+3. Review the diff of `~/.pi/agent/models.json` and save it. Pi and the Pi CLI now see the model.
+4. If the context window is small (under about 56K tokens), accept the proposed compaction setting (see
+   [below](#local-models-detection-and-small-context-windows)).
+5. Ask something. The footer shows the phase (evaluating the prompt, thinking, generating), tokens per second,
+   time to first token and how full the context is.
+
+![The Models tab: detected servers, configured models with context window and thinking, and a compaction proposal](media/screenshots/settings-models.png)
+
+Pi's built-in llama.cpp provider needs llama.cpp in router mode. Pi Atelier registers single-model servers through
+`models.json`, so a plain `llama-server` works too.
+
+### Ollama
+
+Ollama's default context window is small for an agent. Raise it before you start, and pull a model that supports
+tool calls:
+
+```sh
+OLLAMA_CONTEXT_LENGTH=32768 ollama serve
+ollama pull <model>
+```
+
+Then detect and add it as above (Ollama listens on port 11434).
+
+### Other servers and remote GPUs
+
+LM Studio (port 1234) and vLLM (port 8000) are detected the same way; for vLLM, enable tool calls when you start it
+(`--enable-auto-tool-choice` with the tool-call parser of your model). A server behind an SSH tunnel or on another
+machine is detected once you add its URL to `piAtelier.local.endpoints` (for example `http://127.0.0.1:8002`). With
+Remote - SSH, Pi Atelier runs on the remote machine, so `127.0.0.1` there is the GPU machine itself.
+
+Models from cloud providers that you set up in Pi (for example with `/login` in the Pi CLI) appear in the model
+picker as well.
+
+## Approval modes and diff review
+
+The mode decides what Pi may do without asking. Choose it from the pill at the bottom left of the chat, press
+**Shift+Tab** in the chat, or run **Pi Atelier: Set Approval Mode…**. New chats use `piAtelier.approval.defaultMode`.
+
+| Mode                 | Reads | Edits in the workspace | Shell commands and other tools |
+| -------------------- | ----- | ---------------------- | ------------------------------ |
+| **Ask** (default)    | run   | ask, with a diff       | ask                            |
+| **Auto-edit**        | run   | run                    | ask                            |
+| **Auto (Pi native)** | run   | run                    | run                            |
+| **Plan**             | run   | refused                | read-only commands only        |
+
+- **Auto** is how Pi behaves in its terminal. The first switch to it asks once.
+- **Plan** has Pi explore and propose a plan without changing anything. When the plan is ready, run it in Ask or
+  Auto-edit, ask for a revision, or keep planning. The instruction Pi receives for plan mode is shown in the chat.
+- Edits outside the workspace and on protected paths always ask, even in Auto-edit. `web_fetch` asks before it opens
+  a URL the model made up (one that did not come from you, a search result or a fetched page).
+- In an untrusted workspace (Restricted Mode) only Ask and Plan are available.
+
+When Pi wants to change a file, the **approval dock** above the input shows the diff that Pi's own edit tool
+computes, so what you approve is exactly what will be written:
+
+![An edit waiting for approval: the diff in the tool card and in the approval dock, with allow, deny and review buttons](media/screenshots/edit-approval.png)
+
+| Key                | Action                                                                     |
+| ------------------ | -------------------------------------------------------------------------- |
+| `1` or Enter       | Allow once                                                                 |
+| `2`                | Allow, and add the suggested rule for this session (for example `edit: src/**`) |
+| `3` or Esc         | Deny                                                                       |
+| Tab                | Write a reason; Enter denies with it, and Pi receives it                   |
+| Shift+`3`          | Deny and stop the run                                                      |
+| `D`                | Review in VS Code's diff editor                                            |
+| `J` / `K`          | Next / previous pending approval                                           |
+
+In the diff editor you can revert hunks or type your own changes on the right side, then accept (Ctrl+Enter,
+Cmd+Enter on macOS) or reject (Ctrl+Shift+Backspace, Cmd+Shift+Backspace). If you changed the proposal, Pi is told,
+with the patch, so the model and the transcript stay truthful. If the file changes on disk while you decide, the diff
+is recomputed before you can allow it.
+
+Rules ("allow for this session", or the session, workspace and user rules in the **Permissions** tab of the settings)
+never raise a call above what the mode allows. Rules for shell commands match by prefix and are a convenience,
+**not a security boundary**; commands with substitutions or redirections always ask.
+
+## Checkpoints and rewind
+
+Before Pi changes a file, Pi Atelier saves its previous content in VS Code's own storage (never in your repository
+or in the session file). The **Rewind** button on each of your messages offers:
+
+- **Restore code**: put the files back as they were before that message.
+- **Rewind conversation**: continue from just before that message, with your prompt back in the input.
+- **Restore code and conversation**: both.
+
+Changes made by shell commands cannot be tracked; the menu says so for those turns. A file that was changed by
+something else in the meantime is left alone and reported. Checkpoints can be turned off with
+`piAtelier.checkpoints.enabled`.
+
+## Sessions and the session tree
+
+Every chat is an ordinary Pi session in `~/.pi/agent/sessions`, so you can continue it in a terminal with `pi -c`
+(or with **Pi Atelier: Continue in Terminal**), and continue CLI sessions in the chat.
+
+- **Sessions** (in the Pi Atelier view of the activity bar) lists this workspace's sessions by date, with search;
+  sessions of other folders are one click away. Open a session in the chat or in a new tab, rename it, or delete it
+  (it moves to the trash).
+- **Session tree** shows the branches of the current session, filtered the way Pi's `/tree` filters them. Continue
+  from any message (with or without a summary of the branch you leave), fork a new session from it, or label it.
+- In the chat, a message with several branches shows a `‹2/3›` pager.
+
+## Attachments and mentions
+
+- The **selection** in the active editor is attached to your next message automatically (a large one is only
+  suggested); **Alt+L** adds it explicitly. It is pasted into the message as a code block headed by
+  `@path#L10-L20`, exactly as the chat shows it.
+- The **active file** is offered as a suggestion chip; click it to attach it as an `@path` reference, which Pi reads
+  when it needs to.
+- Type `@` to mention files and folders, or the selection, the Problems list or terminal output. Paste or
+  Shift+drop images (PNG, JPEG, GIF, WebP, up to 10 MB); if the model cannot read images, you are told and the image
+  is not sent.
+- `/` lists commands: Pi Atelier's own (`/compact`, `/model`, `/mode`, `/tree`, …) plus Pi's prompt templates,
+  skills and extension commands, which Pi runs itself.
+- `!command` runs a shell command and shows its output to the model; `!!command` runs it without adding it to the
+  context.
+- While Pi is working, Enter **steers** the current run and Alt+Enter queues a **follow-up**; both can be edited or
+  removed in the queue.
+
+Every chip shows its estimated token cost, and a user message has a toggle that shows the text exactly as it was
+sent to the model.
+
+## Local models: detection and small context windows
+
+- **Detection** looks at `127.0.0.1` on ports 8080, 9931, 11434, 1234 and 8000, at the servers already in
+  `models.json`, at `LLAMA_BASE_URL` / `OLLAMA_HOST` and at `piAtelier.local.endpoints`. The server type is decided
+  from its responses, never from its port, so an unrelated web app on port 8000 is not mistaken for a model.
+  Automatic detection (when no model is configured, `piAtelier.local.autoDetect`) only looks at this machine.
+- **Adding a model** reads the context length the server actually runs with, image input and thinking options, and
+  writes an entry to `~/.pi/agent/models.json` only after you have reviewed the diff. Comments and formatting in the
+  file are kept. For an endpoint that needs a key, the key used for detection stays in VS Code's secret storage, and
+  you choose how Pi gets it (an environment variable or a command in `models.json`).
+- **Health**: a dot next to the model shows whether the server is reachable, still loading, refusing the key, or
+  running a different context length than `models.json` says. **Deep check** sends two short requests and reports
+  time to first token, tokens per second, whether usage is reported and whether tool calls and thinking work, with
+  suggested compatibility settings that you can review and save.
+- **Small context windows**: Pi's default compaction keeps up to 20,000 tokens of recent history and reserves
+  16,384. Below about 56K tokens that does not fit, and compaction fires again and again. The Models tab proposes a
+  per-model `compaction.modelOverrides` entry for Pi's `settings.json`, again as a diff you confirm.
+- **Tool output guard**: very large tool results (`read`, `bash`, `grep`, `find`, `ls`, MCP tools) are cut to fit the
+  context window. The cut is marked in the result, which you see as well, and the full output is saved to a private
+  temporary file (`piAtelier.guard.*`).
+- The context meter in the footer shows how full the context is, with **Compact now** and the auto-compaction switch.
+
+## Web search
+
+Pi has no web tools of its own. Pi Atelier adds `web_search` and `web_fetch`, which size their output to the model's
+context window and page through long documents.
+
+1. Choose the provider in `piAtelier.web.provider`: **Brave** (default; `piAtelier.web.braveMode` selects the Web
+   Search or LLM Context endpoint), **Tavily**, **Exa**, or **SearXNG** (`piAtelier.web.searxngUrl`, no key; its
+   `settings.yml` must allow the `json` format).
+2. Run **Pi Atelier: Set Web Search API Key…**. The key is stored in VS Code's secret storage. It is passed to Pi's
+   process and removed from its environment right away, so commands the agent runs cannot print it.
+3. Run **Pi Atelier: Test Web Search**.
+
+`web_fetch` refuses local and private network addresses unless `piAtelier.web.allowLocalFetch` allows them, checks
+every redirect, and marks fetched text as untrusted content. Domains in `piAtelier.web.allowedDomains` can be
+fetched without asking. If another Pi extension already provides tools with these names, Pi Atelier leaves them out.
+This is not a complete network boundary: the agent's shell commands (in modes that allow them) can still reach the
+network.
+
+## MCP servers
+
+Pi has MCP support built in; Pi Atelier manages its configuration (`~/.pi/agent/mcp.json`, and `.pi/mcp.json` in
+a trusted project) and shows Pi's status. Open it with **Pi Atelier: Manage MCP Servers…**.
+
+- See each server's state and tools, and what the directly declared tools cost on every request.
+- Enable, disable or remove servers, sign in to servers that use OAuth, and choose how tools are exposed to the model
+  (`direct`, `codemode`, `deferred`, `hidden`, per server or per tool). Small local models do best with a few direct
+  tools; new servers get defaults that suit the model's context window.
+- **Import MCP Servers from Other Apps…** finds the servers you set up in Claude Code, Claude Desktop, Cursor,
+  VS Code, GitHub Copilot CLI and Cline, converts them for Pi, and shows the change as a diff.
+- **Add Brave Search MCP Server…** adds the Brave Search MCP server.
+- Secrets for a server can stay in VS Code's secret storage and reach Pi as environment variables. Unlike the web
+  search key, these stay visible to commands the agent runs, so for sensitive credentials prefer a command reference
+  (for example a keychain lookup) in `mcp.json`.
+
+Changes take effect in running chats without a restart.
+
+## Settings
+
+All settings are under **Pi Atelier** in the Settings editor. Structured settings (models, MCP servers, web search
+keys, permission rules) are in **Pi Atelier: Open Settings**.
+
+<!-- generated:settings -->
+
+**Chat**
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `piAtelier.chat.preferredLocation` | `secondary` | Where the chat opens by default. The secondary side bar needs VS Code 1.106 or newer; older versions use the activity bar. Values: `secondary`, `primary`, `editor` |
+| `piAtelier.chat.density` | `standard` | How much of the agent's activity the transcript shows. Cycle it with `Pi Atelier: Cycle Transcript Density`. Values: `focus`, `standard`, `verbose` |
+| `piAtelier.chat.thinking` | `collapsed` | How thinking blocks are shown. Values: `collapsed`, `preview`, `expanded` |
+| `piAtelier.chat.sendKey` | `enter` | Which key sends a message. Values: `enter`, `modEnter` |
+| `piAtelier.chat.enterWhileStreaming` | `steer` | What the send key does while the agent is working. Alt+Enter does the other. Values: `steer`, `followUp` |
+| `piAtelier.chat.pinPrompt` | `true` | Keep the current prompt pinned at the top while scrolling through the answer. |
+| `piAtelier.chat.renderMath` | `true` | Render math (`$…$`, `$$…$$`) with KaTeX. |
+| `piAtelier.chat.maxContentWidth` | `0` | Maximum width of the transcript column in an editor tab, in pixels. `0` means no limit. |
+| `piAtelier.chat.showTimestamps` | `false` | Show the time of each message. |
+| `piAtelier.chat.newSessionShortcut` | `false` | Start a new session with Ctrl+N (Cmd+N on macOS) while the chat has focus. |
+| `piAtelier.context.meterThreshold` | `0` | Show the context meter once usage reaches this percentage. `0` shows it always. |
+| `piAtelier.local.showPerf` | `true` | Show generation speed (tokens per second) and time to first token. |
+
+**Approvals**
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `piAtelier.approval.defaultMode` | `ask` | Approval mode of new chats. In an untrusted workspace only `ask` and `plan` are available, and this setting is read from your user settings only. Values: `ask`, `acceptEdits`, `auto`, `plan` |
+| `piAtelier.approval.notifyWhenHidden` | `true` | Show a notification when the agent needs your decision while the chat is not visible. |
+| `piAtelier.checkpoints.enabled` | `true` | Save files before the agent changes them, so that changes can be rewound. While this is on, edits pass through Pi Atelier in the Auto mode too (they still run without asking). |
+
+**Pi**
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `piAtelier.pi.path` † | `""` | Path of the `pi` executable. Leave empty to search `PATH`, the usual install locations and your login shell. |
+| `piAtelier.pi.extraArgs` † | `[]` | Extra command-line arguments for Pi, for example `["--provider", "llama-cpp"]`. |
+| `piAtelier.pi.env` † | `{}` | Extra environment variables for Pi, added to your login shell's environment. |
+
+**Context**
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `piAtelier.context.attachSelection` | `auto` | How the editor selection is attached to the next message. Its text is pasted into the message as a code block headed by `@path#Lx-Ly`, exactly as shown in the chat. Values: `off`, `suggest`, `auto` |
+| `piAtelier.context.attachActiveFile` | `suggest` | How the active file is attached to the next message. It is sent as an `@path` reference; Pi reads the file itself when it needs it. Values: `off`, `suggest`, `auto` |
+| `piAtelier.context.selectionAutoMaxTokens` | `8000` | Selections larger than this many estimated tokens are offered as a suggestion instead of being attached automatically. Pasted text is also limited by the model's context window and cut with an explicit `[truncated …]` line. |
+| `piAtelier.context.respectGitIgnore` | `true` | Leave files matched by `.gitignore` out of `@` search (`files.exclude` always applies). |
+
+**Local Models**
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `piAtelier.local.endpoints` † | `[]` | Extra model server endpoints to probe, such as SSH tunnel ports (`http://127.0.0.1:8002`) or a GPU machine on the local network (`http://gpu-box:8080`). `127.0.0.1` on ports 8080, 9931, 11434, 1234 and 8000 is always probed. |
+| `piAtelier.local.autoDetect` | `true` | When no model is configured, look for model servers on this machine (loopback only) shortly after startup and offer to add them. Nothing is written without your confirmation. |
+
+**Tool Output Guard**
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `piAtelier.guard.enabled` | `true` | Cut very large tool results (`read`, `bash`, `grep`, `find`, `ls`, MCP tools) to fit the model's context window. The cut is marked in the result, which you see too, and the full output is saved to a private temporary file. |
+| `piAtelier.guard.capTokens` | `0` | Largest tool result in (estimated) tokens. `0` sizes it from the model's context window (10 %, between 1000 and 12500). |
+
+**Web Tools**
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `piAtelier.web.enabled` | `true` | Give the agent the bundled `web_search` and `web_fetch` tools. They are left out when another Pi extension already provides tools with these names. Applies to chats started afterwards. |
+| `piAtelier.web.provider` | `brave` | Search provider for `web_search`. Keys are stored in VS Code's secret storage: run **Pi Atelier: Set Web Search API Key…**. Values: `brave`, `tavily`, `exa`, `searxng` |
+| `piAtelier.web.braveMode` | `web` | Which Brave endpoint `web_search` uses. Values: `web`, `llm-context` |
+| `piAtelier.web.searxngUrl` † | `""` | Base URL of your SearXNG instance, for example `http://127.0.0.1:8888` (port 8080 is often taken by llama.cpp). Its `settings.yml` must list `json` in `search.formats`. |
+| `piAtelier.web.allowLocalFetch` † | `never` | Whether `web_fetch` may reach this computer and private networks (for example a local development server). The SearXNG instance is always allowed. Values: `never`, `ask`, `always` |
+| `piAtelier.web.allowedDomains` | `[]` | Domains whose pages `web_fetch` may load without asking, even when the URL did not come from you or a search result. Subdomains are included. |
+
+† Machine-scoped: read from your user (or remote) settings only, never from a workspace's settings.
+
+<!-- /generated:settings -->
+
+## Keyboard shortcuts
+
+On macOS, Alt is the Option key. Change any of these in Keyboard Shortcuts (search for "Pi Atelier").
+
+<!-- generated:keybindings -->
+
+| Command | Keys | When |
+| --- | --- | --- |
+| Focus Chat Input | Alt+P | Anywhere; pressed in the chat, it returns to the editor |
+| Open Chat in New Tab | Alt+Shift+P | Anywhere |
+| Cycle Transcript Density | Ctrl+Alt+O (macOS: Ctrl+O) | The chat has focus |
+| Cycle Thinking Level | Alt+T | The chat has focus |
+| Focus Pending Approval | Alt+A | An approval is waiting |
+| New Session | Ctrl+N (macOS: Cmd+N) | The chat has focus and `piAtelier.chat.newSessionShortcut` is on |
+| Accept Proposed Change | Ctrl+Enter (macOS: Cmd+Enter) | In the diff editor of a proposed change |
+| Reject Proposed Change | Ctrl+Shift+Backspace (macOS: Cmd+Shift+Backspace) | In the diff editor of a proposed change |
+| Add Selection to Chat | Alt+L | A text editor has focus |
+
+<!-- /generated:keybindings -->
+
+Inside the chat:
+
+| Key                    | Action                                                         |
+| ---------------------- | -------------------------------------------------------------- |
+| Enter / Shift+Enter    | Send / new line (swap with `piAtelier.chat.sendKey`)           |
+| Enter while Pi works   | Steer the current run (`piAtelier.chat.enterWhileStreaming`)   |
+| Alt+Enter while Pi works | Queue a follow-up                                            |
+| Esc (input empty)      | Stop the agent                                                 |
+| Shift+Tab              | Next approval mode                                             |
+| `@` / `/` / `!`        | Mention / command / shell                                      |
+| `1` `2` `3` `D` `J` `K` Tab | Approval dock (see [above](#approval-modes-and-diff-review)) |
+
+Keys typed while a Japanese (or any other) IME is composing are never treated as send or shortcut keys.
+
+## Privacy and network
+
+**Pi Atelier sends no telemetry** and has no server of its own. It connects only to:
+
+- **your model endpoints**, through Pi (Pi Atelier itself only probes them when you detect servers or check health;
+  automatic detection stays on this machine's loopback address);
+- **the web search provider you configured**, when the agent calls `web_search`;
+- **pages the agent fetches** with `web_fetch`, under the rules above;
+- **the MCP servers you configured**, through Pi.
+
+Pi itself is unchanged: its own network behavior is described in Pi's documentation. Your Pi extensions, skills and
+prompt templates stay active.
+
+Where things are kept:
+
+| What                                    | Where                                                                   |
+| --------------------------------------- | ----------------------------------------------------------------------- |
+| Sessions, models, settings, MCP servers | Pi's own files in `~/.pi/agent` (changed only with your consent)        |
+| API keys and endpoint keys              | VS Code secret storage                                                  |
+| Checkpoints                             | VS Code's extension storage, per workspace (200 MB / 30 days by default) |
+| Workspace and user approval rules       | VS Code's extension state, never a file in your repository              |
+| What Pi Atelier changed in Pi's files   | The **Pi Atelier** output channel (**Pi Atelier: Show Logs**); never secret values |
+
+## How Pi's principles are kept
+
+Pi's value is that nothing is hidden and that you stay in control. Pi Atelier keeps it that way:
+
+- **Everything sent is visible.** Tool cards have the raw arguments and the raw result, nothing is cut without saying
+  so, and long results are loaded on demand rather than dropped. The system prompt and tool list appear as a row with
+  their sizes. A user message shows the exact text the model received. Anything Pi Atelier itself adds for the model
+  (for example the plan-mode instruction) is a visible message in the chat; messages that an extension marks as
+  hidden are shown in the verbose view with a badge.
+- **Nothing is written under `~/.pi/agent` without a diff and your consent.** `models.json`, `settings.json` and
+  `mcp.json` are shared with the Pi CLI, so every change is shown as a diff, applied only after you click, and logged.
+  Pi Atelier never writes `auth.json`, `mcp-auth.json` or `trust.json`.
+- **It is still Pi.** Sessions are Pi's session files, the agent is your installed Pi with your extensions and
+  configuration, and the Auto mode is Pi's native behavior.
+
+## Troubleshooting
+
+| Problem                                       | What to do                                                                                                   |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| "Pi was not found"                            | Install Pi, or set `piAtelier.pi.path`. On a remote window, Pi must be installed on the remote machine.       |
+| "Pi is too old"                               | Update Pi to 1.0.2 or newer (`pi update`, or reinstall).                                                     |
+| No model / "set up a model"                   | Start your model server, then **Pi Atelier: Detect Local Model Servers**. Add tunnel ports to `piAtelier.local.endpoints`. |
+| The server is down or unreachable             | Check that the server (or SSH tunnel) is running; the banner shows the endpoint and the raw error.           |
+| Compaction runs again and again               | Accept the small-context proposal in the Models tab, or check that the context length in `models.json` matches the server. |
+| Tool calls fail or appear as text             | llama.cpp: start with `--jinja`. vLLM: enable automatic tool choice. Run **Deep check** for suggestions.     |
+| Thinking shows up inside the answer           | **Deep check** detects it and suggests the matching compatibility setting.                                   |
+| `web_search` says there is no API key         | Run **Pi Atelier: Set Web Search API Key…** for the provider in `piAtelier.web.provider`.                    |
+| SearXNG answers 403                           | Add `json` to `search.formats` in its `settings.yml`.                                                         |
+| Project MCP servers do not load               | Pi loads `.pi/mcp.json` only for a trusted project; trust it when Pi asks in the chat.                       |
+| The MCP tab is read-only                      | Another Pi extension replaced Pi's built-in MCP support; manage servers with that extension.                 |
+| Only Ask and Plan are offered                 | The folder is in Restricted Mode; trust the workspace to get the other modes.                                |
+| Anything else                                 | **Pi Atelier: Show Logs**, and **Pi Atelier: Restart Pi**. Please include the log when you report a problem. |
+
+## Development
+
+The extension is TypeScript: an extension host bundle (esbuild), Pi extensions loaded into Pi with `-e`, and React
+webviews (Vite). Start with [docs/architecture.md](docs/architecture.md).
+
+```sh
+npm ci
+npm run build          # dist/
+npm run verify         # type check, lint, unit tests, build
+npm run test:e2e       # the real Pi (pinned) against a scripted mock model; no LLM needed
+npm run dev:webview    # the webview harness and state gallery in a browser
+```
+
+Press F5 in VS Code to run the extension. Testing is described in [docs/TESTING.md](docs/TESTING.md), releases in
+[docs/RELEASING.md](docs/RELEASING.md). Bug reports and ideas are welcome in the [issue tracker](../../issues).
+
+## License
+
+[MIT](LICENSE). Pi Atelier bundles open source packages whose licenses are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Pi is a separate project with its own license.

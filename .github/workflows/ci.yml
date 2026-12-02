@@ -33,6 +33,15 @@ jobs:
       - name: Manifest is up to date
         run: node scripts/gen-manifest.mjs --check
 
+      # Builds the bundles in memory and fails on a stale THIRD_PARTY_NOTICES.md or a license outside the allow-list.
+      - name: Third-party notices are up to date
+        if: runner.os == 'Linux'
+        run: npm run notices:check
+
+      - name: README settings and shortcut tables match the manifest
+        if: runner.os == 'Linux'
+        run: npm run readme:check
+
       - name: Type check
         run: npm run typecheck
 
@@ -65,3 +74,31 @@ jobs:
           name: vsix
           path: "*.vsix"
           if-no-files-found: error
+
+  # VS Code integration tests (docs/TESTING.md) in a real VS Code under a virtual display: the lowest version in
+  # engines.vscode and the current stable. @vscode/test-electron downloads the version into .vscode-test/.
+  integration:
+    name: Integration (VS Code ${{ matrix.vscode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        vscode: ["1.100.0", stable]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Integration tests
+        env:
+          PIA_IT_VSCODE_VERSION: ${{ matrix.vscode }}
+        run: xvfb-run -a npm run test:integration

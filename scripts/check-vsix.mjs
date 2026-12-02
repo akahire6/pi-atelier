@@ -44,9 +44,41 @@ const required = [
   "extension/dist/webview/chat.js",
   "extension/dist/webview/.vite/manifest.json",
   "extension/LICENSE.txt",
+  "extension/readme.md",
+  "extension/README.ja.md",
+  "extension/changelog.md",
+  "extension/THIRD_PARTY_NOTICES.md",
+  ...manifestFiles(),
 ];
 for (const file of required) {
   if (!entries.some((e) => e.toLowerCase() === file.toLowerCase())) problems.push(`missing: ${file}`);
+}
+
+/**
+ * Files the manifest points at: the icon and every walkthrough media file. Walkthrough media paths may be `%key%`
+ * references (localized per language), so both nls files are consulted.
+ */
+function manifestFiles() {
+  const read = (name) => JSON.parse(fs.readFileSync(path.join(root, name), "utf8"));
+  const pkg = read("package.json");
+  const bundles = [read("package.nls.json"), read("package.nls.ja.json")];
+  const resolve = (value) => {
+    const m = /^%(.+)%$/.exec(value);
+    return m ? bundles.map((b) => b[m[1]]).filter((v) => typeof v === "string") : [value];
+  };
+  const files = [];
+  if (pkg.icon) files.push(pkg.icon);
+  else problems.push("package.json has no icon");
+  for (const walkthrough of pkg.contributes?.walkthroughs ?? []) {
+    for (const step of walkthrough.steps ?? []) {
+      for (const key of ["markdown", "image", "svg"]) {
+        const value = step.media?.[key];
+        if (typeof value === "string") files.push(...resolve(value));
+        else if (value && typeof value === "object") files.push(...Object.values(value).flatMap(resolve));
+      }
+    }
+  }
+  return [...new Set(files)].map((f) => `extension/${f.replace(/^\.\//, "")}`);
 }
 
 const forbidden = [
@@ -57,6 +89,8 @@ const forbidden = [
   /^extension\/dist\/meta\//,
   /\.tsx?$/,
   /(^|\/)\.env/,
+  // README screenshots and the icon source are served from the repository, not from the package.
+  /^extension\/media\/(screenshots|src)\//,
 ];
 for (const entry of entries) {
   if (forbidden.some((re) => re.test(entry))) problems.push(`should not ship: ${entry}`);

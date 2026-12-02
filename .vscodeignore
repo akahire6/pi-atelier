@@ -4,7 +4,9 @@
 !dist/extension.js
 !dist/pi-extensions/*.mjs
 !dist/webview/**
-!media/**
+# media/screenshots and media/src stay out: vsce rewrites the README's relative image links to the repository.
+!media/icon.png
+!media/walkthrough/**
 !l10n/**
 !package.json
 !package.nls.json

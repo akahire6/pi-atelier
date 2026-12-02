@@ -4,9 +4,19 @@
   "description": "%extension.description%",
   "version": "0.1.0",
   "publisher": "pi-atelier-dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/OWNER/pi-atelier.git"
+  },
   "license": "MIT",
   "private": true,
   "preview": true,
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1B1A4E",
+    "theme": "dark"
+  },
+  "qna": false,
   "engines": {
     "vscode": "^1.100.0"
   },
@@ -17,14 +27,23 @@
   "keywords": [
     "pi",
     "pi-coding-agent",
+    "coding-agent",
     "agent",
     "ai",
+    "llm",
     "chat",
     "local-llm",
     "llama.cpp",
     "ollama",
+    "lm-studio",
+    "vllm",
+    "openai-compatible",
     "mcp",
-    "web-search"
+    "web-search",
+    "diff",
+    "checkpoints",
+    "rewind",
+    "japanese"
   ],
   "main": "./dist/extension.js",
   "l10n": "./l10n",
@@ -239,6 +258,11 @@
         "title": "%mcp.command.manage%",
         "category": "%mcp.category%",
         "icon": "$(server)"
+      },
+      {
+        "command": "piAtelier.manageMcpQuick",
+        "title": "%mcp.command.manageQuick%",
+        "category": "%mcp.category%"
       },
       {
         "command": "piAtelier.importMcpServers",
@@ -1069,6 +1093,90 @@
         "contents": "%views.sessions.welcome.noPi%",
         "when": "piAtelier.piFound == false"
       }
+    ],
+    "walkthroughs": [
+      {
+        "id": "piAtelier.gettingStarted",
+        "title": "%walkthrough.title%",
+        "description": "%walkthrough.description%",
+        "steps": [
+          {
+            "id": "installPi",
+            "title": "%walkthrough.installPi.title%",
+            "description": "%walkthrough.installPi.description%",
+            "media": {
+              "markdown": "%walkthrough.installPi.media%"
+            },
+            "completionEvents": [
+              "onContext:piAtelier.piFound"
+            ]
+          },
+          {
+            "id": "setUpModel",
+            "title": "%walkthrough.setUpModel.title%",
+            "description": "%walkthrough.setUpModel.description%",
+            "media": {
+              "markdown": "%walkthrough.setUpModel.media%"
+            },
+            "completionEvents": [
+              "onContext:piAtelier.modelConfigured",
+              "onCommand:piAtelier.detectLocalServers"
+            ]
+          },
+          {
+            "id": "openChat",
+            "title": "%walkthrough.openChat.title%",
+            "description": "%walkthrough.openChat.description%",
+            "media": {
+              "markdown": "%walkthrough.openChat.media%"
+            },
+            "completionEvents": [
+              "onView:piAtelier.chat",
+              "onView:piAtelier.chatPrimary",
+              "onCommand:piAtelier.openInEditor"
+            ]
+          },
+          {
+            "id": "chooseMode",
+            "title": "%walkthrough.chooseMode.title%",
+            "description": "%walkthrough.chooseMode.description%",
+            "media": {
+              "markdown": "%walkthrough.chooseMode.media%"
+            },
+            "completionEvents": [
+              "onCommand:piAtelier.setMode",
+              "onCommand:piAtelier.cycleMode",
+              "onSettingChanged:piAtelier.approval.defaultMode"
+            ]
+          },
+          {
+            "id": "webAndMcp",
+            "title": "%walkthrough.webAndMcp.title%",
+            "description": "%walkthrough.webAndMcp.description%",
+            "media": {
+              "markdown": "%walkthrough.webAndMcp.media%"
+            },
+            "completionEvents": [
+              "onCommand:piAtelier.setWebSearchKey",
+              "onCommand:piAtelier.manageMcp",
+              "onCommand:piAtelier.importMcpServers",
+              "onCommand:piAtelier.addBraveSearchMcp"
+            ]
+          },
+          {
+            "id": "sessionsAndRewind",
+            "title": "%walkthrough.sessionsAndRewind.title%",
+            "description": "%walkthrough.sessionsAndRewind.description%",
+            "media": {
+              "markdown": "%walkthrough.sessionsAndRewind.media%"
+            },
+            "completionEvents": [
+              "onView:piAtelier.sessions",
+              "onView:piAtelier.tree"
+            ]
+          }
+        ]
+      }
     ]
   },
   "scripts": {
@@ -1083,6 +1191,7 @@
     "format": "biome check --write .",
     "test": "vitest run",
     "test:e2e": "vitest run --config vitest.e2e.config.mts",
+    "test:pi-compat": "node scripts/pi-compat.mjs",
     "test:integration": "vscode-test",
     "test:webview": "playwright test",
     "build": "node scripts/gen-manifest.mjs && node esbuild.mjs && vite build",
@@ -1096,7 +1205,11 @@
     "l10n:export": "node scripts/l10n.mjs export",
     "l10n:check": "node scripts/l10n.mjs check",
     "l10n:merge": "node scripts/l10n.mjs merge",
-    "build:prod": "node scripts/gen-manifest.mjs && node esbuild.mjs --production && vite build"
+    "build:prod": "node scripts/gen-manifest.mjs && node esbuild.mjs --production && vite build",
+    "notices": "node scripts/gen-third-party.mjs",
+    "notices:check": "node scripts/gen-third-party.mjs --check",
+    "readme:tables": "node scripts/gen-readme.mjs",
+    "readme:check": "node scripts/gen-readme.mjs --check"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

@@ -1,0 +1,22 @@
+{
+  "walkthrough.title": "Pi Atelier をはじめる",
+  "walkthrough.description": "Pi のインストールとモデルの接続を済ませ、承認・Web 検索・MCP・セッション・巻き戻しの使い方を確認します。",
+  "walkthrough.installPi.title": "Pi をインストールする",
+  "walkthrough.installPi.description": "Pi Atelier は Pi コーディングエージェントのためのチャット画面です。Pi 本体(1.0.2 以降)は別途インストールしてください。\n[Pi のインストール方法を開く](https://pi.dev)\nPi を特殊な場所に入れた場合は、そのパスを設定します。\n[Pi のパスを設定](command:workbench.action.openSettings?%5B%22piAtelier.pi.path%22%5D)",
+  "walkthrough.installPi.media": "media/walkthrough/ja/install-pi.md",
+  "walkthrough.setUpModel.title": "モデルを用意する",
+  "walkthrough.setUpModel.description": "ローカルサーバー(llama.cpp、Ollama、LM Studio、vLLM)を起動すれば、Pi Atelier が見つけます。Pi の models.json への変更は、保存する前に差分で確認できます。\n[ローカルサーバーを検出](command:piAtelier.detectLocalServers)\n[モデル設定を開く](command:piAtelier.openSettings)",
+  "walkthrough.setUpModel.media": "media/walkthrough/ja/set-up-model.md",
+  "walkthrough.openChat.title": "チャットを開く",
+  "walkthrough.openChat.description": "チャットはセカンダリサイドバー(VS Code 1.106 以降)か、アクティビティバーの Pi Atelier ビューにあります。Alt+P でチャットとエディターを行き来できます。\n[チャットを開く](command:piAtelier.openInSidebar)\n[チャットをタブで開く](command:piAtelier.openInEditor)",
+  "walkthrough.openChat.media": "media/walkthrough/ja/open-chat.md",
+  "walkthrough.chooseMode.title": "承認モードを選ぶ",
+  "walkthrough.chooseMode.description": "Pi に確認なしで任せる範囲を決めます。確認あり / 編集のみ自動 / 全自動(Pi 本来) / プラン の 4 つから選べ、チャットでは Shift+Tab で切り替えられます。\n[モードを選ぶ](command:piAtelier.setMode)",
+  "walkthrough.chooseMode.media": "media/walkthrough/ja/choose-mode.md",
+  "walkthrough.webAndMcp.title": "Web 検索と MCP サーバーを追加する",
+  "walkthrough.webAndMcp.description": "検索 API のキーを設定すると、Pi が web_search と web_fetch を使えるようになります。Pi が接続する MCP サーバーの管理や、他のアプリで設定済みのサーバーの取り込みもここから行えます。\n[Web 検索のキーを設定](command:piAtelier.setWebSearchKey)\n[MCP サーバーを管理](command:piAtelier.manageMcp)\n[MCP サーバーをインポート](command:piAtelier.importMcpServers)",
+  "walkthrough.webAndMcp.media": "media/walkthrough/ja/web-and-mcp.md",
+  "walkthrough.sessionsAndRewind.title": "セッション、セッションツリー、巻き戻し",
+  "walkthrough.sessionsAndRewind.description": "チャットはそれぞれ Pi のセッションで、Pi CLI からもそのまま続きができます。どのメッセージからでも分岐でき、エージェントが変更したファイルは巻き戻せます。\n[セッションを表示](command:piAtelier.sessions.focus)",
+  "walkthrough.sessionsAndRewind.media": "media/walkthrough/ja/sessions-and-rewind.md"
+}

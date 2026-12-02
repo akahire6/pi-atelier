@@ -1,0 +1,216 @@
+# Publishes a release when a tag `v<version>` is pushed (see docs/RELEASING.md).
+#
+#   build                verify, build and package the VSIX once, check it, record its SHA-256
+#   publish-marketplace  the same VSIX to the Visual Studio Marketplace (Trusted Publishing, OIDC; no token stored)
+#   publish-open-vsx     the same VSIX to Open VSX (token in the OVSX_PAT secret of the open-vsx environment)
+#   github-release       a GitHub Release with the VSIX, its checksum and the CHANGELOG section
+#
+# Odd minor versions (0.1.x, 0.3.x, …) are pre-releases: packaged with --pre-release, which both registries read
+# from the VSIX, and marked as a pre-release on GitHub. Re-running failed jobs is safe: both publish steps skip a
+# version that is already there.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Verify and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      vsix: ${{ steps.meta.outputs.vsix }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Version, tag and release channel
+        id: meta
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+          minor="$(echo "$version" | cut -d. -f2)"
+          if [ $((minor % 2)) -eq 1 ]; then prerelease=true; else prerelease=false; fi
+          if ! grep -Eq "^## \[$version\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md needs a section '## [$version] - YYYY-MM-DD'"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "vsix=pi-atelier-$version.vsix" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "Releasing $version (pre-release: $prerelease)"
+
+      - name: Placeholders are replaced
+        shell: bash
+        run: |
+          url="$(node -p "require('./package.json').repository.url")"
+          if echo "$url" | grep -q "/OWNER/"; then
+            echo "::error::package.json repository.url is still the placeholder ($url). See docs/RELEASING.md."
+            exit 1
+          fi
+
+      - name: Generated files are up to date
+        run: |
+          node scripts/gen-manifest.mjs --check
+          npm run l10n:check
+          npm run notices:check
+          npm run readme:check
+
+      - name: Type check, lint, unit tests, build
+        run: npm run verify
+
+      - name: End-to-end tests
+        run: npm run test:e2e
+
+      - name: Package
+        shell: bash
+        run: |
+          if [ "${{ steps.meta.outputs.prerelease }}" = "true" ]; then
+            npm run package -- --pre-release
+          else
+            npm run package
+          fi
+          test -f "${{ steps.meta.outputs.vsix }}"
+
+      - name: Check VSIX contents and size
+        run: npm run check:vsix
+
+      - name: Checksum
+        run: sha256sum "${{ steps.meta.outputs.vsix }}" | tee "${{ steps.meta.outputs.vsix }}.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-vsix
+          path: |
+            ${{ steps.meta.outputs.vsix }}
+            ${{ steps.meta.outputs.vsix }}.sha256
+          if-no-files-found: error
+
+  publish-marketplace:
+    name: Publish to the Visual Studio Marketplace
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The Trusted Publishing policy on the Marketplace names this repository, this workflow file and this environment.
+    environment: marketplace
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # The locked @vscode/vsce from devDependencies; no install scripts in a job that can mint a publishing token.
+      - run: npm ci --ignore-scripts
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-vsix
+
+      - name: Verify checksum
+        run: sha256sum --check "${{ needs.build.outputs.vsix }}.sha256"
+
+      # --oidc exchanges the GitHub OIDC token for a short-lived Marketplace token. --pre-release must match how the
+      # VSIX was packaged (vsce refuses it otherwise).
+      - name: Publish
+        shell: bash
+        run: |
+          flags=(--oidc --skip-duplicate --packagePath "${{ needs.build.outputs.vsix }}")
+          if [ "${{ needs.build.outputs.prerelease }}" = "true" ]; then flags+=(--pre-release); fi
+          npx --no-install @vscode/vsce publish "${flags[@]}"
+
+  publish-open-vsx:
+    name: Publish to Open VSX
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: open-vsx
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-vsix
+
+      - name: Verify checksum
+        run: sha256sum --check "${{ needs.build.outputs.vsix }}.sha256"
+
+      # ovsx reads the pre-release flag from the VSIX itself (it ignores --pre-release for a packaged extension).
+      - name: Publish
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: npx --no-install ovsx publish "${{ needs.build.outputs.vsix }}" -p "$OVSX_PAT" --skip-duplicate
+
+  github-release:
+    name: GitHub Release
+    needs: [build, publish-marketplace, publish-open-vsx]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-vsix
+
+      - name: Create the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          VSIX: ${{ needs.build.outputs.vsix }}
+        run: |
+          sha256sum --check "$VSIX.sha256"
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          {
+            echo
+            echo "The same VSIX is published to the Visual Studio Marketplace and Open VSX."
+            echo
+            echo "SHA-256: \`$(cut -d' ' -f1 "$VSIX.sha256")\`"
+          } >> notes.md
+          flags=(--verify-tag --title "Pi Atelier $VERSION" --notes-file notes.md)
+          if [ "${{ needs.build.outputs.prerelease }}" = "true" ]; then flags+=(--prerelease); fi
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$VSIX" "$VSIX.sha256" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${flags[@]}" "$VSIX" "$VSIX.sha256"
+          fi

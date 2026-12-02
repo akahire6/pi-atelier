@@ -1,0 +1,22 @@
+{
+  "walkthrough.title": "Get Started with Pi Atelier",
+  "walkthrough.description": "Install Pi, connect a model, and learn how approvals, web search, MCP, sessions and rewind work.",
+  "walkthrough.installPi.title": "Install Pi",
+  "walkthrough.installPi.description": "Pi Atelier is a chat window for the Pi coding agent, which you install separately (Pi 1.0.2 or newer).\n[Open the Pi Install Guide](https://pi.dev)\nPi installed somewhere unusual? Point Pi Atelier at it.\n[Set the Path of Pi](command:workbench.action.openSettings?%5B%22piAtelier.pi.path%22%5D)",
+  "walkthrough.installPi.media": "media/walkthrough/en/install-pi.md",
+  "walkthrough.setUpModel.title": "Set up a model",
+  "walkthrough.setUpModel.description": "Start a local server (llama.cpp, Ollama, LM Studio or vLLM) and let Pi Atelier find it. You review the change to Pi's models.json before anything is saved.\n[Detect Local Servers](command:piAtelier.detectLocalServers)\n[Open Model Settings](command:piAtelier.openSettings)",
+  "walkthrough.setUpModel.media": "media/walkthrough/en/set-up-model.md",
+  "walkthrough.openChat.title": "Open the chat",
+  "walkthrough.openChat.description": "The chat lives in the secondary side bar (VS Code 1.106 or newer) or in the Pi Atelier view of the activity bar. Alt+P moves between the chat and the editor.\n[Open the Chat](command:piAtelier.openInSidebar)\n[Open the Chat in a Tab](command:piAtelier.openInEditor)",
+  "walkthrough.openChat.media": "media/walkthrough/en/open-chat.md",
+  "walkthrough.chooseMode.title": "Choose an approval mode",
+  "walkthrough.chooseMode.description": "Decide how much Pi may do without asking: Ask, Auto-edit, Auto (Pi native) or Plan. Shift+Tab in the chat switches modes.\n[Choose a Mode](command:piAtelier.setMode)",
+  "walkthrough.chooseMode.media": "media/walkthrough/en/choose-mode.md",
+  "walkthrough.webAndMcp.title": "Add web search and MCP servers",
+  "walkthrough.webAndMcp.description": "Give Pi web_search and web_fetch with a search API key, and manage the MCP servers Pi connects to, including ones you already set up in other apps.\n[Set a Web Search Key](command:piAtelier.setWebSearchKey)\n[Manage MCP Servers](command:piAtelier.manageMcp)\n[Import MCP Servers](command:piAtelier.importMcpServers)",
+  "walkthrough.webAndMcp.media": "media/walkthrough/en/web-and-mcp.md",
+  "walkthrough.sessionsAndRewind.title": "Sessions, the session tree and rewind",
+  "walkthrough.sessionsAndRewind.description": "Every chat is a Pi session that the Pi CLI can continue. Branch from any message, and rewind files the agent changed.\n[Show Sessions](command:piAtelier.sessions.focus)",
+  "walkthrough.sessionsAndRewind.media": "media/walkthrough/en/sessions-and-rewind.md"
+}
