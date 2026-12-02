@@ -262,6 +262,8 @@ export interface AdvancedTab {
   guard: { enabled: boolean; capTokens?: number };
   /** Endpoints probed in addition to the default loopback ports. */
   extraEndpoints: string[];
+  /** Names of the variables set in `piAtelier.pi.env`. The values are never sent (they may be secrets). */
+  envNames?: string[];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -320,7 +322,17 @@ export interface SettingsIntentMap {
   "models.setEndpointKey": { req: { origin: string; key: string }; res: { endpoint: EndpointVM } };
   "models.clearEndpointKey": { req: { origin: string }; res: { endpoint: EndpointVM } };
   "models.proposeAdd": {
-    req: { origin: string; modelIds: string[]; contextWindows?: Record<string, number>; providerId?: string };
+    req: {
+      origin: string;
+      modelIds: string[];
+      contextWindows?: Record<string, number>;
+      providerId?: string;
+      /**
+       * How Pi gets the key of a key-protected endpoint: `$NAME` (environment variable) or `!command`. Without it
+       * the entry gets the keyless placeholder.
+       */
+      apiKeyRef?: string;
+    };
     res: { proposal?: ConfigProposal; missingContextWindow: string[] };
   };
   "models.proposeEdit": {
@@ -367,9 +379,21 @@ export interface SettingsIntentMap {
     req: { candidateId: string; names: string[]; scope: McpScope; urlOverrides?: Record<string, string> };
     res: { proposal?: ConfigProposal; errors: McpValidationError[] };
   };
-  "mcp.proposePreset": { req: { presetId: string }; res: { proposal: ConfigProposal } };
+  "mcp.proposePreset": {
+    /**
+     * `keys`: values for the preset's required variables (for example `BRAVE_API_KEY`). The entry refers to them
+     * as `${NAME}`; the values go to SecretStorage only when the proposal is applied, never into the file.
+     */
+    req: { presetId: string; keys?: Record<string, string> };
+    res: { proposal: ConfigProposal };
+  };
   "mcp.login": { req: { name: string }; res: { started: boolean } };
   "mcp.logout": { req: { name: string }; res: Record<string, never> };
+  /**
+   * Stores a value for an environment variable that configured servers refer to (`McpServerVM.missingEnv`,
+   * `McpPresetVM.missingEnv`) in SecretStorage. Pi Atelier passes it to the Pi processes it starts.
+   */
+  "mcp.setSecret": { req: { variable: string; value: string }; res: Record<string, never> };
 
   // Proposals
   "proposal.apply": { req: { proposalId: string }; res: { result: ApplyResult } };
@@ -420,6 +444,8 @@ export interface SettingsIntentMap {
   "file.open": { req: { kind: ConfigFileKind }; res: Record<string, never> };
   "logs.show": { req: Record<string, never>; res: Record<string, never> };
   "tab.select": { req: { tab: SettingsTab }; res: Record<string, never> };
+  /** Opens VS Code's settings editor at one `piAtelier.*` setting (machine-scoped ones are edited there). */
+  "settings.openVsCode": { req: { key: string }; res: Record<string, never> };
 }
 
 export type SettingsIntentName = keyof SettingsIntentMap;

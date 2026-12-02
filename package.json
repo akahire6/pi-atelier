@@ -49,7 +49,8 @@
   },
   "activationEvents": [
     "onStartupFinished",
-    "onWebviewPanel:piAtelier.chatPanel"
+    "onWebviewPanel:piAtelier.chatPanel",
+    "onWebviewPanel:piAtelier.settingsPanel"
   ],
   "contributes": {
     "viewsContainers": {
@@ -83,6 +84,19 @@
           "id": "piAtelier.chatPrimary",
           "name": "%chat.view.name%",
           "when": "piAtelier.chatInPrimary"
+        },
+        {
+          "id": "piAtelier.sessions",
+          "name": "%views.sessions.name%",
+          "icon": "$(history)",
+          "contextualTitle": "%views.container.title%"
+        },
+        {
+          "id": "piAtelier.tree",
+          "name": "%views.tree.name%",
+          "icon": "$(type-hierarchy)",
+          "contextualTitle": "%views.container.title%",
+          "when": "piAtelier.hasSession"
         }
       ]
     },
@@ -164,16 +178,6 @@
         "category": "%chat.category%"
       },
       {
-        "command": "piAtelier.addSelectionToChat",
-        "title": "%chat.command.addSelectionToChat%",
-        "category": "%chat.category%"
-      },
-      {
-        "command": "piAtelier.addFileToChat",
-        "title": "%chat.command.addFileToChat%",
-        "category": "%chat.category%"
-      },
-      {
         "command": "piAtelier.openSettings",
         "title": "%chat.command.openSettings%",
         "category": "%chat.category%",
@@ -189,6 +193,46 @@
         "command": "piAtelier.restartPi",
         "title": "%chat.command.restartPi%",
         "category": "%chat.category%"
+      },
+      {
+        "command": "piAtelier.approval.acceptDiff",
+        "title": "%diff.command.accept%",
+        "category": "%diff.category%",
+        "icon": "$(check)"
+      },
+      {
+        "command": "piAtelier.approval.rejectDiff",
+        "title": "%diff.command.reject%",
+        "category": "%diff.category%",
+        "icon": "$(close)"
+      },
+      {
+        "command": "piAtelier.dialog.done",
+        "title": "%diff.command.dialogDone%",
+        "category": "%diff.category%",
+        "icon": "$(check)"
+      },
+      {
+        "command": "piAtelier.addSelectionToChat",
+        "title": "%ide.command.addSelectionToChat%",
+        "category": "%ide.category%",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "piAtelier.addFileToChat",
+        "title": "%ide.command.addFileToChat%",
+        "category": "%ide.category%",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "piAtelier.addTerminalSelectionToChat",
+        "title": "%ide.command.addTerminalSelectionToChat%",
+        "category": "%ide.category%"
+      },
+      {
+        "command": "piAtelier.insertMention",
+        "title": "%ide.command.insertMention%",
+        "category": "%ide.category%"
       },
       {
         "command": "piAtelier.manageMcp",
@@ -225,6 +269,88 @@
         "icon": "$(pulse)"
       },
       {
+        "command": "piAtelier.sessions.refresh",
+        "title": "%views.command.sessions.refresh%",
+        "category": "%views.category%",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "piAtelier.sessions.search",
+        "title": "%views.command.sessions.search%",
+        "category": "%views.category%",
+        "icon": "$(search)"
+      },
+      {
+        "command": "piAtelier.sessions.open",
+        "title": "%views.command.sessions.open%",
+        "category": "%views.category%",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "piAtelier.sessions.openInNewTab",
+        "title": "%views.command.sessions.openInNewTab%",
+        "category": "%views.category%",
+        "icon": "$(empty-window)"
+      },
+      {
+        "command": "piAtelier.sessions.rename",
+        "title": "%views.command.sessions.rename%",
+        "category": "%views.category%",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "piAtelier.sessions.delete",
+        "title": "%views.command.sessions.delete%",
+        "category": "%views.category%",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "piAtelier.sessions.revealFile",
+        "title": "%views.command.sessions.revealFile%",
+        "category": "%views.category%"
+      },
+      {
+        "command": "piAtelier.sessions.copyId",
+        "title": "%views.command.sessions.copyId%",
+        "category": "%views.category%"
+      },
+      {
+        "command": "piAtelier.sessions.showOtherProjects",
+        "title": "%views.command.sessions.showOtherProjects%",
+        "category": "%views.category%",
+        "icon": "$(folder-library)"
+      },
+      {
+        "command": "piAtelier.tree.navigate",
+        "title": "%views.command.tree.navigate%",
+        "category": "%views.category%",
+        "icon": "$(debug-step-into)"
+      },
+      {
+        "command": "piAtelier.tree.setLabel",
+        "title": "%views.command.tree.setLabel%",
+        "category": "%views.category%",
+        "icon": "$(tag)"
+      },
+      {
+        "command": "piAtelier.tree.forkFromHere",
+        "title": "%views.command.tree.forkFromHere%",
+        "category": "%views.category%",
+        "icon": "$(repo-forked)"
+      },
+      {
+        "command": "piAtelier.tree.setFilter",
+        "title": "%views.command.tree.setFilter%",
+        "category": "%views.category%",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "piAtelier.tree.revealCurrent",
+        "title": "%views.command.tree.revealCurrent%",
+        "category": "%views.category%",
+        "icon": "$(target)"
+      },
+      {
         "command": "piAtelier.setWebSearchKey",
         "title": "%web.command.setWebSearchKey%",
         "category": "%web.category%",
@@ -256,11 +382,6 @@
         "key": "alt+shift+p"
       },
       {
-        "command": "piAtelier.addSelectionToChat",
-        "key": "alt+l",
-        "when": "editorTextFocus"
-      },
-      {
         "command": "piAtelier.cycleDensity",
         "key": "ctrl+alt+o",
         "mac": "ctrl+o",
@@ -281,6 +402,23 @@
         "key": "ctrl+n",
         "mac": "cmd+n",
         "when": "config.piAtelier.chat.newSessionShortcut && piAtelier.chatFocused && !editorFocus && !inputFocus && !listFocus && !panelFocus && !terminalFocus"
+      },
+      {
+        "command": "piAtelier.approval.acceptDiff",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "resourceScheme == pia-diff && piAtelier.viewingProposedDiff"
+      },
+      {
+        "command": "piAtelier.approval.rejectDiff",
+        "key": "ctrl+shift+backspace",
+        "mac": "cmd+shift+backspace",
+        "when": "resourceScheme == pia-diff && piAtelier.viewingProposedDiff"
+      },
+      {
+        "command": "piAtelier.addSelectionToChat",
+        "key": "alt+l",
+        "when": "editorTextFocus"
       }
     ],
     "menus": {
@@ -304,6 +442,36 @@
           "command": "piAtelier.showLogs",
           "when": "view == piAtelier.chat || view == piAtelier.chatPrimary",
           "group": "9_piAtelier@2"
+        },
+        {
+          "command": "piAtelier.newSession",
+          "when": "view == piAtelier.sessions",
+          "group": "navigation@1"
+        },
+        {
+          "command": "piAtelier.sessions.search",
+          "when": "view == piAtelier.sessions",
+          "group": "navigation@2"
+        },
+        {
+          "command": "piAtelier.sessions.refresh",
+          "when": "view == piAtelier.sessions",
+          "group": "navigation@3"
+        },
+        {
+          "command": "piAtelier.sessions.showOtherProjects",
+          "when": "view == piAtelier.sessions",
+          "group": "9_piAtelier@1"
+        },
+        {
+          "command": "piAtelier.tree.setFilter",
+          "when": "view == piAtelier.tree",
+          "group": "navigation@1"
+        },
+        {
+          "command": "piAtelier.tree.revealCurrent",
+          "when": "view == piAtelier.tree",
+          "group": "navigation@2"
         }
       ],
       "editor/title": [
@@ -316,12 +484,106 @@
           "command": "piAtelier.openInEditor",
           "when": "activeWebviewPanelId != 'piAtelier.chatPanel'",
           "group": "navigation@100"
+        },
+        {
+          "command": "piAtelier.approval.acceptDiff",
+          "when": "resourceScheme == pia-diff && piAtelier.viewingProposedDiff",
+          "group": "navigation@1"
+        },
+        {
+          "command": "piAtelier.approval.rejectDiff",
+          "when": "resourceScheme == pia-diff && piAtelier.viewingProposedDiff",
+          "group": "navigation@2"
+        },
+        {
+          "command": "piAtelier.dialog.done",
+          "when": "piAtelier.editingDialogText",
+          "group": "navigation@1"
+        },
+        {
+          "command": "piAtelier.addFileToChat",
+          "when": "resourceScheme == file",
+          "group": "9_piAtelier@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "piAtelier.chatView.newSession",
+          "when": "false"
+        },
+        {
+          "command": "piAtelier.approval.focus",
+          "when": "piAtelier.approvalPending"
+        },
+        {
+          "command": "piAtelier.approval.acceptDiff",
+          "when": "resourceScheme == pia-diff && piAtelier.viewingProposedDiff"
+        },
+        {
+          "command": "piAtelier.approval.rejectDiff",
+          "when": "resourceScheme == pia-diff && piAtelier.viewingProposedDiff"
+        },
+        {
+          "command": "piAtelier.dialog.done",
+          "when": "piAtelier.editingDialogText"
+        },
+        {
+          "command": "piAtelier.addTerminalSelectionToChat",
+          "when": "terminalIsOpen"
+        },
+        {
+          "command": "piAtelier.sessions.open",
+          "when": "false"
+        },
+        {
+          "command": "piAtelier.sessions.openInNewTab",
+          "when": "false"
+        },
+        {
+          "command": "piAtelier.sessions.revealFile",
+          "when": "false"
+        },
+        {
+          "command": "piAtelier.sessions.copyId",
+          "when": "false"
+        },
+        {
+          "command": "piAtelier.tree.navigate",
+          "when": "false"
+        },
+        {
+          "command": "piAtelier.tree.setLabel",
+          "when": "false"
+        },
+        {
+          "command": "piAtelier.tree.forkFromHere",
+          "when": "false"
+        },
+        {
+          "command": "piAtelier.tree.setFilter",
+          "when": "piAtelier.hasSession"
+        },
+        {
+          "command": "piAtelier.tree.revealCurrent",
+          "when": "piAtelier.hasSession"
         }
       ],
       "editor/context": [
         {
           "command": "piAtelier.addSelectionToChat",
-          "when": "editorHasSelection",
+          "when": "editorHasSelection && resourceScheme == file",
+          "group": "9_piAtelier@1"
+        },
+        {
+          "command": "piAtelier.insertMention",
+          "when": "resourceScheme == file",
+          "group": "9_piAtelier@2"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "piAtelier.addFileToChat",
+          "when": "resourceScheme == file",
           "group": "9_piAtelier@1"
         }
       ],
@@ -339,14 +601,78 @@
           "group": "z_chat@10"
         }
       ],
-      "commandPalette": [
+      "terminal/context": [
         {
-          "command": "piAtelier.chatView.newSession",
-          "when": "false"
+          "command": "piAtelier.addTerminalSelectionToChat",
+          "when": "terminalTextSelected",
+          "group": "9_piAtelier@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "piAtelier.sessions.open",
+          "when": "view == piAtelier.sessions && viewItem =~ /^session(\\.open)?$/",
+          "group": "inline@1"
         },
         {
-          "command": "piAtelier.approval.focus",
-          "when": "piAtelier.approvalPending"
+          "command": "piAtelier.sessions.openInNewTab",
+          "when": "view == piAtelier.sessions && viewItem =~ /^session(\\.open)?$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "piAtelier.sessions.open",
+          "when": "view == piAtelier.sessions && viewItem =~ /^session(\\.open)?$/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "piAtelier.sessions.openInNewTab",
+          "when": "view == piAtelier.sessions && viewItem =~ /^session(\\.open)?$/",
+          "group": "1_open@2"
+        },
+        {
+          "command": "piAtelier.sessions.rename",
+          "when": "view == piAtelier.sessions && viewItem =~ /^session(\\.open)?$/",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "piAtelier.sessions.copyId",
+          "when": "view == piAtelier.sessions && viewItem =~ /^session(\\.open)?$/",
+          "group": "3_file@1"
+        },
+        {
+          "command": "piAtelier.sessions.revealFile",
+          "when": "view == piAtelier.sessions && viewItem =~ /^session(\\.open)?$/",
+          "group": "3_file@2"
+        },
+        {
+          "command": "piAtelier.sessions.delete",
+          "when": "view == piAtelier.sessions && viewItem =~ /^session(\\.open)?$/",
+          "group": "4_delete@1"
+        },
+        {
+          "command": "piAtelier.tree.navigate",
+          "when": "view == piAtelier.tree && viewItem =~ /^treeEntry/",
+          "group": "inline@1"
+        },
+        {
+          "command": "piAtelier.tree.setLabel",
+          "when": "view == piAtelier.tree && viewItem =~ /^treeEntry/",
+          "group": "inline@2"
+        },
+        {
+          "command": "piAtelier.tree.navigate",
+          "when": "view == piAtelier.tree && viewItem =~ /^treeEntry/",
+          "group": "1_navigate@1"
+        },
+        {
+          "command": "piAtelier.tree.setLabel",
+          "when": "view == piAtelier.tree && viewItem =~ /^treeEntry/",
+          "group": "1_navigate@2"
+        },
+        {
+          "command": "piAtelier.tree.forkFromHere",
+          "when": "view == piAtelier.tree && viewItem == treeEntry.user",
+          "group": "2_fork@1"
         }
       ]
     },
@@ -551,6 +877,58 @@
         }
       },
       {
+        "id": "piAtelier.context",
+        "title": "%ide.config.title%",
+        "order": 4,
+        "properties": {
+          "piAtelier.context.attachSelection": {
+            "type": "string",
+            "enum": [
+              "off",
+              "suggest",
+              "auto"
+            ],
+            "enumDescriptions": [
+              "%ide.config.attachSelection.off%",
+              "%ide.config.attachSelection.suggest%",
+              "%ide.config.attachSelection.auto%"
+            ],
+            "default": "auto",
+            "markdownDescription": "%ide.config.attachSelection%",
+            "order": 1
+          },
+          "piAtelier.context.attachActiveFile": {
+            "type": "string",
+            "enum": [
+              "off",
+              "suggest",
+              "auto"
+            ],
+            "enumDescriptions": [
+              "%ide.config.attachActiveFile.off%",
+              "%ide.config.attachActiveFile.suggest%",
+              "%ide.config.attachActiveFile.auto%"
+            ],
+            "default": "suggest",
+            "markdownDescription": "%ide.config.attachActiveFile%",
+            "order": 2
+          },
+          "piAtelier.context.selectionAutoMaxTokens": {
+            "type": "number",
+            "minimum": 0,
+            "default": 8000,
+            "markdownDescription": "%ide.config.selectionAutoMaxTokens%",
+            "order": 3
+          },
+          "piAtelier.context.respectGitIgnore": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%ide.config.respectGitIgnore%",
+            "order": 4
+          }
+        }
+      },
+      {
         "id": "piAtelier.local",
         "title": "%models.config.local.title%",
         "order": 4,
@@ -678,6 +1056,18 @@
             "order": 6
           }
         }
+      }
+    ],
+    "viewsWelcome": [
+      {
+        "view": "piAtelier.sessions",
+        "contents": "%views.sessions.welcome%",
+        "when": "piAtelier.piFound != false"
+      },
+      {
+        "view": "piAtelier.sessions",
+        "contents": "%views.sessions.welcome.noPi%",
+        "when": "piAtelier.piFound == false"
       }
     ]
   },

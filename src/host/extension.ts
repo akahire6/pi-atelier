@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { NS, PRODUCT_NAME } from "@shared/identity";
+import type { SettingsTab } from "@shared/protocol/intents";
 import * as vscode from "vscode";
 import { createHostActions } from "./actions";
 import { createHostBridge } from "./bridge";
@@ -25,6 +26,7 @@ import { ChatHub, CONTEXT_KEYS } from "./webview/chatHub";
 import { registerChatCommands } from "./webview/commands";
 import { installPiExtensions } from "./webview/piExtensions";
 import { ChatRegistry } from "./webview/registry";
+import { activateSettingsPanel } from "./webview/settingsPanel";
 import { currentTheme } from "./webview/webviewContent";
 
 /** Lowest supported Pi version (the pinned devDependency). */
@@ -53,8 +55,9 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     const located = await launcher.locate();
     return located.ok ? located.binary.path : undefined;
   };
-  // Assigned below; HostActions only use it from a notification's button, long after activation.
+  // Assigned below; HostActions only use them from user actions, long after activation.
   let hub: ChatHub | undefined;
+  let settingsPanel: { open(tab?: SettingsTab): void } | undefined;
   const detectPi = () => {
     void launcher.locate().then(
       (located) => {
@@ -73,6 +76,7 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     piSettings: config.pi,
     locatePi,
     revealChat: (chatKey) => void hub?.revealChat(chatKey),
+    openSettingsPanel: (tab) => settingsPanel?.open(tab),
     setPiPath,
     onPiPathChanged: () => {
       launcher.invalidate();
@@ -136,6 +140,20 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     // New keys or web settings reach Pi only through a new process (the variables are read at startup).
     web.onDidChangeLaunchEnv(() => applyFollowUps(["restart-session"])),
   );
+  const settings = activateSettingsPanel(context, {
+    logger: log,
+    extensionVersion: version,
+    readUi: () => ({ config: config.ui(), theme: currentTheme() }),
+    models: models.api,
+    web,
+    mcp: mcp.api,
+    locatePi: () => launcher.locate(),
+    agentDir: () => resolveAgentDir({ env: { ...process.env, ...config.pi().env } }),
+    showLogs: () => log.show(),
+  });
+  settingsPanel = settings.panel;
+  context.subscriptions.push(...settings.disposables);
+
   const getLaunchEnv = async (): Promise<Record<string, string>> => ({
     ...models.api.guardLaunchEnv(),
     ...(await web.getLaunchEnv()),
