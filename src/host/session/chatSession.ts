@@ -15,6 +15,9 @@ import {
   type BridgeAutoAllow,
   type BridgeEventBody,
   type BridgeHello,
+  type BridgeOp,
+  type BridgeOpName,
+  type BridgeOpResultMap,
   type BridgeToolInfo,
 } from "@shared/protocol/bridge";
 import { PERMISSION_MODES, type PermissionMode, type ThinkingLevel } from "@shared/protocol/common";
@@ -44,8 +47,12 @@ import {
   type OnboardingVM,
   type RowId,
   type SessionVM,
+  type UserRowVM,
 } from "@shared/protocol/viewmodel";
+import { createNodeIdeContext } from "../ide/nodeIde";
+import type { IdeContext } from "../ide/types";
 import {
+  BridgeNotReadyError,
   type ChatSession,
   type ChatSessionOptions,
   type HostBridge,
@@ -67,12 +74,14 @@ import { buildTranscript } from "./entries";
 import { ExtUi } from "./extui";
 import { dispatchIntent } from "./intents";
 import { done, errorReply, fail, type SessionContext } from "./intents/context";
+import { SessionHistory } from "./intents/history";
 import { BUILTIN_COMMANDS, isThinkingLevel, slashCommands, sortLevels, toModelVM } from "./models";
 import { QueueTracker } from "./queue";
 import { RuleStore } from "./rules";
 import { RunTracker } from "./run";
 import { SnapshotStore } from "./store";
 import { type FileReader, Transcript } from "./transcript";
+import { type OutgoingPrompt, Tray } from "./tray";
 
 /** How long a prompt may take to be accepted (an extension command answers only when it has finished). */
 const PROMPT_TIMEOUT_MS = 60 * 60 * 1000;
@@ -121,6 +130,12 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   readonly approvals: Approvals;
   readonly extui: ExtUi;
   readonly rules: RuleStore;
+  /** Checkpoints, rewind, the session tree, plan completion and the native diff (intents/history.ts). */
+  readonly history: SessionHistory;
+  /** The editor context (selection, active file, problems, files) behind the tray and `@` search. */
+  readonly ide: IdeContext;
+  /** Attachment chips (`snapshot.tray`). */
+  readonly tray: Tray;
 
   private readonly clock: Clock;
   private readonly logger: Logger;
@@ -223,7 +238,10 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       onWaitingChanged: (count) => {
         this.waitingApprovals = count;
         this.run.setWaiting(this.waitingApprovals + this.waitingDialogs);
+        this.history?.onApprovals();
       },
+      beforeAllow: (gate) => this.history?.beforeAllow(gate),
+      editableProposals: () => typeof this.deps.actions.closeDiff === "function",
       onAsk: (vm) => this.notifyIfHidden({ kind: "approvalWaiting", tool: vm.toolName, summary: vm.title }),
       stopRun: () => void this.stop(),
       newId: () => this.deps.randomHex(8),
@@ -241,6 +259,16 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       },
       onDialog: (vm) => this.notifyIfHidden({ kind: "dialogWaiting", title: vm.title }),
     });
+    this.ide = deps.ide ?? createNodeIdeContext({ roots: () => this.workspaceFolders() });
+    this.tray = new Tray({
+      cwd: this.cwd,
+      ide: this.ide,
+      apply: (deltas) => this.store.apply(deltas),
+      current: () => this.store.current,
+      newId: () => `att-${deps.randomHex(6)}`,
+      logger: this.logger,
+    });
+    this.history = new SessionHistory(this, { clock: this.clock });
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -327,6 +355,8 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     this.detach();
     this.run.dispose();
     this.extui.dispose();
+    this.tray.dispose();
+    this.history.dispose();
     this.store.dispose();
     this.bodies.clear();
     this.titleListeners.clear();
@@ -370,6 +400,18 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
         this.logger.error("ui action listener failed", error);
       }
     }
+  }
+
+  /** Applies view-model deltas (used by `history`). */
+  applyDeltas(deltas: UiDelta[]): void {
+    this.store.apply(deltas);
+  }
+
+  /** Runs a bridge op on the live process (used by `history`). */
+  bridgeOp<N extends BridgeOpName>(op: Extract<BridgeOp, { name: N }>): Promise<BridgeOpResultMap[N]> {
+    const bridge = this.connection() ? this.bridge : undefined;
+    if (!bridge) return Promise.reject(new BridgeNotReadyError("Pi is not running"));
+    return bridge.op(op);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -724,7 +766,9 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
             if (this.conn === connection) await this.loadSession(connection, undefined);
           });
         }
-        if (event.editorText) this.uiAction({ t: "setDraft", text: event.editorText });
+        this.history.noteTreeMoved();
+        // A rewind started here puts the typed prompt back itself.
+        if (event.editorText && !this.history.ownsNavigation) this.uiAction({ t: "setDraft", text: event.editorText });
         return;
       case "inputChanged":
         this.logger.warn(
@@ -764,6 +808,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       bodies: this.bodies,
     });
     this.collectSeenUrls(entries.entries);
+    this.history.decorate(built.rows);
     const page = this.transcript.load(built);
     const sessionId = state?.sessionId ?? hello?.sessionId ?? this.loadedSessionId ?? "";
     const session: SessionVM = { id: sessionId, cwd: hello?.cwd ?? this.cwd, leafId: entries.leafId };
@@ -802,6 +847,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     else if (current.onboarding?.kind === "noModel") delete next.onboarding;
     this.store.reset(next);
     this.updateTitle();
+    this.history.afterLoad();
   }
 
   private optional<T>(promise: Promise<T>): Promise<T | undefined> {
@@ -850,6 +896,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     this.run.activity();
     if (isKnownEvent(event)) this.beforeTranscript(connection, event);
     this.transcript.onEvent(event);
+    this.history.onPiEvent(event);
     if (isKnownEvent(event)) this.afterTranscript(connection, event);
   }
 
@@ -888,6 +935,9 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
 
   private afterTranscript(connection: PiConnection, event: KnownPiEvent): void {
     switch (event.type) {
+      case "message_start":
+        if ((event.message as { role?: string }).role === "user") this.recordSentAttachments();
+        return;
       case "turn_end":
         this.enqueue(() => this.reconcile(connection, true));
         return;
@@ -899,6 +949,8 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
         this.run.settle();
         if (this.state === "running") this.state = "idle";
         this.enqueue(() => this.reconcile(connection, true));
+        // After the reconciliation: the plan card, checkpoints and branch pagers of the new rows.
+        this.enqueue(() => this.history.afterRun());
         this.updateTitle();
         if (this.pendingConfigChanges.size > 0) this.enqueue(() => this.flushConfigChanges());
         return;
@@ -1062,7 +1114,11 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   // Conversation
   // ---------------------------------------------------------------------------------------------
 
-  async send(text: string, delivery: SendDelivery): Promise<IntentResult<"send">> {
+  /**
+   * Sends a prompt. `text` is what the user typed; `outgoing` (from the tray) carries the expanded message and its
+   * images, which is what Pi receives and what the user row shows as `sentText`.
+   */
+  async send(text: string, delivery: SendDelivery, outgoing?: OutgoingPrompt): Promise<IntentResult<"send">> {
     const ready = await this.ready();
     if (!ready.ok) return { ok: false, error: ready.error };
     const connection = ready.connection;
@@ -1070,7 +1126,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     if (!bridgeOk) {
       const restarted = await this.restart();
       if (!restarted.ok) return { ok: false, error: restarted.error };
-      return this.send(text, delivery);
+      return this.send(text, delivery, outgoing);
     }
     // Checkpoints may have been switched on or off since the last run (auto mode only).
     await this.configureBridge();
@@ -1086,18 +1142,39 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       if (this.state === "idle") this.state = "running";
       this.run.begin("connecting");
     }
+    const message = outgoing?.message ?? text;
+    const images = outgoing && outgoing.images.length > 0 ? { images: outgoing.images } : {};
+    if (outgoing) this.tray.expectRow(outgoing);
     try {
       const result = await connection.request(
         "prompt",
-        behavior ? { message: text, streamingBehavior: behavior } : { message: text },
+        behavior ? { message, ...images, streamingBehavior: behavior } : { message, ...images },
         { timeoutMs: PROMPT_TIMEOUT_MS },
       );
       if (result.disposition !== "started" && !streaming) this.promptDone();
+      if (outgoing && result.disposition === "handled") this.tray.forgetRow(outgoing);
       return { ok: true, data: { disposition: result.disposition } };
     } catch (error) {
+      if (outgoing) this.tray.forgetRow(outgoing);
       if (!streaming) this.promptDone();
       return errorReply(error);
     }
+  }
+
+  /** A user row just appeared: if it is a message sent with attachments, record the chips and the typed text. */
+  private recordSentAttachments(): void {
+    const rows = this.store.current.rows;
+    let row: UserRowVM | undefined;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const candidate = rows[i];
+      if (candidate?.kind === "user") {
+        row = candidate;
+        break;
+      }
+    }
+    if (!row) return;
+    const patch = this.tray.userRowPatch(row);
+    if (patch) this.store.apply([{ t: "row.patch", id: row.id, patch }]);
   }
 
   /** A prompt that did not start a run (handled by an extension command, or rejected). */
@@ -1162,6 +1239,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     if (this.bashRowId !== undefined) return fail("busy", "a shell command is already running");
     const rowId = this.transcript.addUserBash(command, excludeFromContext);
     this.bashRowId = rowId;
+    this.history.noteUserShell();
     try {
       const result = await ready.connection.request(
         "bash",
@@ -1220,6 +1298,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     const previous = snap.mode;
     this.store.apply([{ t: "set", key: "mode", value: mode }]);
     this.transcript.addNotice("modeChanged", { mode });
+    this.history.onModeChanged(mode);
     this.approvals.reevaluate();
     if (this.connection()) {
       await this.configureBridge();

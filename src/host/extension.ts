@@ -8,7 +8,9 @@ import { NS, PRODUCT_NAME } from "@shared/identity";
 import * as vscode from "vscode";
 import { createHostActions } from "./actions";
 import { createHostBridge } from "./bridge";
+import { createCheckpointService } from "./checkpoint";
 import { createConfigReaders, onDidChangeConfig, setPiPath, setUiPref } from "./config";
+import { createVscodeIdeContext } from "./ide/vscodeIde";
 import { createLogger } from "./log";
 import { createPiLauncher } from "./pi";
 import type { ChatSession, KeyValueStore } from "./ports";
@@ -17,6 +19,8 @@ import { activateMcpServices } from "./services/mcp/vscode";
 import { activateModelServices } from "./services/models/vscode";
 import { activateWebServices } from "./services/web";
 import { createChatSessionFactory } from "./session";
+import { createTestApi, type PiAtelierTestApi } from "./testApi";
+import { activateSessionViews } from "./views";
 import { ChatHub, CONTEXT_KEYS } from "./webview/chatHub";
 import { registerChatCommands } from "./webview/commands";
 import { installPiExtensions } from "./webview/piExtensions";
@@ -36,9 +40,10 @@ function prefixedStore(memento: vscode.Memento, prefix: string): KeyValueStore {
   };
 }
 
-export function activate(context: vscode.ExtensionContext): void {
+export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | undefined {
   const log = createLogger();
   context.subscriptions.push(log);
+  const testApi = createTestApi(log); // integration tests only (PIA_TEST_API=1); undefined otherwise
   const version = String((context.extension.packageJSON as { version?: unknown }).version ?? "0.0.0");
   log.info(`${PRODUCT_NAME} ${version} starting (VS Code ${vscode.version}, ${process.platform}-${process.arch})`);
 
@@ -137,8 +142,15 @@ export function activate(context: vscode.ExtensionContext): void {
     ...(await mcp.api.getLaunchEnv()),
   });
 
+  // Checkpoints (rewind) and the editor context behind attachments and @ mentions.
+  const checkpoints = createCheckpointService({ storageDir: context.globalStorageUri.fsPath, logger: log });
+  const ide = createVscodeIdeContext({ logger: log });
+  context.subscriptions.push({ dispose: () => checkpoints.dispose() }, ide);
+
   const factory = createChatSessionFactory({
     getLaunchEnv,
+    checkpoints,
+    ide,
     launcher,
     createBridge: createHostBridge,
     actions: host.actions,
@@ -171,6 +183,18 @@ export function activate(context: vscode.ExtensionContext): void {
     setPref: setUiPref,
   }).register();
   context.subscriptions.push(hub, ...registerChatCommands({ hub, actions: host.actions, logger: log }));
+  context.subscriptions.push(
+    ...activateSessionViews({
+      hub,
+      registry: chats,
+      launcher,
+      logger: log,
+      piEnvironment: async () => (await launcher.cliEnvironment())?.env ?? { ...process.env, ...config.pi().env },
+      piExtraArgs: () => config.pi().extraArgs,
+      preferredLocation: config.preferredLocation,
+      store: prefixedStore(context.workspaceState, `${NS}.`),
+    }),
+  );
 
   detectPi();
 
@@ -191,6 +215,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
   if (!vscode.workspace.isTrusted) log.info("Restricted Mode: chats are limited to the Ask and Plan modes");
+  return testApi?.attach({ hub, registry: chats });
 }
 
 export async function deactivate(): Promise<void> {

@@ -4,6 +4,7 @@ import { NS } from "@shared/identity";
 import type { PermissionMode } from "@shared/protocol/common";
 import type { Intent, ReplyErrorCode } from "@shared/protocol/intents";
 import * as vscode from "vscode";
+import { IDE_COMMANDS, registerIdeCommands } from "../ide/commands";
 import type { HostActions, IntentResult, Logger } from "../ports";
 import type { ChatHub, ChatSurface } from "./chatHub";
 import { nextInCycle } from "./helpers";
@@ -24,8 +25,7 @@ export const COMMANDS = {
   compact: `${NS}.compact`,
   cycleDensity: `${NS}.cycleDensity`,
   approvalFocus: `${NS}.approval.focus`,
-  addSelectionToChat: `${NS}.addSelectionToChat`,
-  addFileToChat: `${NS}.addFileToChat`,
+  ...IDE_COMMANDS,
   openSettings: `${NS}.openSettings`,
   showLogs: `${NS}.showLogs`,
   restartPi: `${NS}.restartPi`,
@@ -111,10 +111,6 @@ export function registerChatCommands(deps: ChatCommandDeps): vscode.Disposable[]
     return result;
   };
 
-  const comingSoon = (title: string) => {
-    void vscode.window.showInformationMessage(vscode.l10n.t("{0} is coming in a later version of Pi Atelier.", title));
-  };
-
   const register = (id: string, handler: (...args: never[]) => unknown) =>
     vscode.commands.registerCommand(id, async (...args: never[]) => {
       try {
@@ -137,7 +133,24 @@ export function registerChatCommands(deps: ChatCommandDeps): vscode.Disposable[]
     // alt+p toggles: the keybinding passes { toggle: true } when a chat already has focus.
     register(COMMANDS.focusInput, async (options?: { toggle?: boolean }) => {
       if (options?.toggle) {
-        hub.target()?.link.ui({ t: "blurInput" });
+        const target = hub.target();
+        target?.link.ui({ t: "blurInput" });
+        // A chat tab is itself in an editor group, so "focus the active editor group" would land on the chat
+        // again: go to a text editor shown in another column instead.
+        if (target?.kind === "panel") {
+          const other = vscode.window.visibleTextEditors.find(
+            (editor) => editor.viewColumn !== undefined && editor.viewColumn !== target.viewColumn,
+          );
+          if (other) {
+            await vscode.window.showTextDocument(other.document, {
+              viewColumn: other.viewColumn,
+              preserveFocus: false,
+            });
+          } else {
+            await vscode.commands.executeCommand("workbench.action.focusPreviousGroup");
+          }
+          return;
+        }
         await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
         return;
       }
@@ -202,28 +215,8 @@ export function registerChatCommands(deps: ChatCommandDeps): vscode.Disposable[]
       surface.link.ui({ t: "focusApproval" });
     }),
 
-    // Later wave (src/host/ide): attaching the editor selection needs the editor-context port.
-    register(COMMANDS.addSelectionToChat, () => comingSoon(vscode.l10n.t("Add Selection to Chat"))),
-
-    register(COMMANDS.addFileToChat, async (uri?: vscode.Uri, uris?: vscode.Uri[]) => {
-      const fallback = vscode.window.activeTextEditor?.document.uri;
-      const targets = (uris?.length ? uris : uri ? [uri] : fallback ? [fallback] : []).filter(
-        (item) => item instanceof vscode.Uri && (item.scheme === "file" || item.scheme === "vscode-remote"),
-      );
-      if (targets.length === 0) {
-        void vscode.window.showInformationMessage(vscode.l10n.t("Select a file to add to the chat."));
-        return;
-      }
-      const surface = await hub.ensureChat();
-      if (!surface?.link.session) return;
-      for (const target of targets) {
-        const stat = await vscode.workspace.fs.stat(target);
-        const source = stat.type & vscode.FileType.Directory ? "folder" : "file";
-        const result = await run({ kind: "attach.add", source, path: target.fsPath }, surface);
-        if (!result?.ok) break;
-      }
-      surface.link.ui({ t: "focusInput" });
-    }),
+    // Add to chat: selection, files and folders, terminal selection, `@path#Lx-Ly` (src/host/ide/commands.ts).
+    ...registerIdeCommands({ hub, run, register }),
 
     register(COMMANDS.openSettings, () => actions.openSettings()),
     register(COMMANDS.showLogs, () => actions.showLogs()),

@@ -1,0 +1,207 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { JournalRecord, RestoreConflict } from "@shared/checkpoint";
+import { HASH_ABSENT } from "@shared/protocol/bridge";
+import type { PiEvent } from "@shared/protocol/pi-rpc";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Logger, RewindConflictChoice } from "../ports";
+import { journalPath, nodeFileOps, sha256 } from "./files";
+import { CheckpointRecorder } from "./recorder";
+import { checkpointAt, findChange, planAt, restoreFiles, startSeqAt } from "./restore";
+import { DiskCheckpointStore } from "./store";
+
+const quiet: Logger = { debug() {}, info() {}, warn() {}, error() {} };
+
+let root: string;
+let work: string;
+let store: DiskCheckpointStore;
+let clock: number;
+let recorder: CheckpointRecorder;
+let ids: number;
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), "pia-cp-restore-"));
+  work = path.join(root, "work");
+  fs.mkdirSync(work);
+  store = new DiskCheckpointStore({ dir: path.join(root, "store"), logger: quiet });
+  clock = 1_000;
+  ids = 0;
+  recorder = new CheckpointRecorder({
+    store,
+    fs: nodeFileOps,
+    logger: quiet,
+    now: () => clock,
+    sessionId: () => "s1",
+    enabled: () => true,
+  });
+});
+afterEach(() => {
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+const file = (name: string) => path.join(work, name);
+const read = (name: string) => (fs.existsSync(file(name)) ? fs.readFileSync(file(name)) : null);
+const end = (id: string, name: string) =>
+  ({
+    type: "tool_execution_end",
+    toolCallId: id,
+    toolName: name,
+    result: { content: [] },
+    isError: false,
+  }) as unknown as PiEvent;
+
+/** What the agent does through the gate: snapshot, write, record. */
+async function agentWrites(id: string, name: string, content: string | Buffer): Promise<void> {
+  clock += 10;
+  const abs = file(name);
+  const before = fs.existsSync(abs) ? fs.readFileSync(abs) : null;
+  await recorder.beforeAllow({
+    toolCallId: id,
+    tool: before === null ? "write" : "edit",
+    input: {},
+    preview: {
+      kind: "file",
+      path: abs,
+      beforeHash: before === null ? HASH_ABSENT : sha256(before),
+      before: before === null ? null : before.toString("utf8"),
+      after: content.toString(),
+    },
+  });
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, content);
+  recorder.onEvent(end(id, before === null ? "write" : "edit"));
+  await recorder.flushed();
+}
+
+function restore(fromTs: number, choice: RewindConflictChoice = "skip") {
+  const asked: RestoreConflict[][] = [];
+  const result = restoreFiles(
+    { store, fs: nodeFileOps, logger: quiet, now: () => (clock += 10), newId: () => `r${++ids}` },
+    {
+      sessionId: "s1",
+      fromTs,
+      decide: async (conflicts) => {
+        asked.push(conflicts);
+        return choice;
+      },
+    },
+  );
+  return { result, asked };
+}
+
+describe("restoreFiles", () => {
+  it("puts two turns of edits back to the state before turn 1, byte for byte, and can undo that", async () => {
+    const crlf = Buffer.from("﻿line one\r\nline two\r\n", "utf8");
+    fs.writeFileSync(file("a.txt"), crlf);
+    const turn1 = clock + 1;
+    await agentWrites("t1", "a.txt", "changed in turn 1\n");
+    await agentWrites("t2", "src/new.ts", "export const x = 1;\n");
+    const turn2 = clock + 1;
+    await agentWrites("t3", "a.txt", "changed in turn 2\n");
+
+    // The checkpoint of each user message counts the files a rewind would restore.
+    const records = await store.records();
+    expect(checkpointAt(records, turn1)).toEqual({ id: `cp${startSeqAt(records, turn1)}`, files: 2 });
+    expect(checkpointAt(records, turn2)).toMatchObject({ files: 1 });
+    expect(checkpointAt(records, clock + 1)).toBeUndefined();
+
+    const { result, asked } = restore(turn1);
+    const outcome = await result;
+    expect(asked).toEqual([]);
+    expect(outcome).toMatchObject({ cancelled: false, conflicts: [], failed: [] });
+    expect(outcome.restored.sort()).toEqual([journalPath(file("a.txt")), journalPath(file("src/new.ts"))].sort());
+    expect(read("a.txt")?.equals(crlf)).toBe(true);
+    expect(read("src/new.ts")).toBeNull();
+
+    // The rewind is journaled: rewinding to it again changes nothing, and undoing it restores turn 2's state.
+    const after = await store.records();
+    const restores = after.filter((r) => r.kind === "restore");
+    expect(restores).toHaveLength(2);
+    expect(planAt(after, "s1", turn1).steps).toEqual([]);
+    const first = restores[0] as JournalRecord;
+    const redo = await restore(first.ts).result;
+    expect(redo.restored).toHaveLength(2);
+    expect(read("a.txt")?.toString()).toBe("changed in turn 2\n");
+    expect(read("src/new.ts")?.toString()).toBe("export const x = 1;\n");
+  });
+
+  it("asks about files changed outside the agent: skip leaves them, overwrite restores, cancel does nothing", async () => {
+    fs.writeFileSync(file("a.txt"), "original a\n");
+    fs.writeFileSync(file("b.txt"), "original b\n");
+    const turn = clock + 1;
+    await agentWrites("t1", "a.txt", "agent a\n");
+    await agentWrites("t2", "b.txt", "agent b\n");
+    fs.writeFileSync(file("b.txt"), "the user edited b\n");
+
+    const cancel = restore(turn, "cancel");
+    expect(await cancel.result).toMatchObject({ cancelled: true, restored: [] });
+    expect(cancel.asked[0]).toEqual([
+      {
+        path: journalPath(file("b.txt")),
+        expected: sha256(Buffer.from("agent b\n")),
+        actual: sha256(Buffer.from("the user edited b\n")),
+        kind: "modified",
+      },
+    ]);
+    expect(read("a.txt")?.toString()).toBe("agent a\n");
+
+    const skip = await restore(turn, "skip").result;
+    expect(skip.conflicts).toEqual([journalPath(file("b.txt"))]);
+    expect(skip.restored).toEqual([journalPath(file("a.txt"))]);
+    expect(read("a.txt")?.toString()).toBe("original a\n");
+    expect(read("b.txt")?.toString()).toBe("the user edited b\n");
+
+    const overwrite = await restore(turn, "overwrite").result;
+    expect(overwrite.restored).toEqual([journalPath(file("b.txt"))]);
+    expect(read("b.txt")?.toString()).toBe("original b\n");
+    // The user's version was saved before it was overwritten.
+    expect(await store.readBlob(sha256(Buffer.from("the user edited b\n")))).toBeDefined();
+  });
+
+  it("treats a deleted file as a conflict, and a file already back at the checkpoint as none", async () => {
+    fs.writeFileSync(file("a.txt"), "v1\n");
+    fs.writeFileSync(file("b.txt"), "w1\n");
+    const turn = clock + 1;
+    await agentWrites("t1", "a.txt", "v2\n");
+    await agentWrites("t2", "b.txt", "w2\n");
+    fs.rmSync(file("a.txt"));
+    fs.writeFileSync(file("b.txt"), "w1\n");
+    const { result, asked } = restore(turn, "skip");
+    const outcome = await result;
+    expect(asked[0]?.map((c) => c.kind)).toEqual(["missing"]);
+    expect(outcome.conflicts).toEqual([journalPath(file("a.txt"))]);
+    expect(outcome.restored).toEqual([]);
+  });
+
+  it("reports shell markers in range and a missing blob as a failure", async () => {
+    fs.writeFileSync(file("a.txt"), "v1\n");
+    const turn = clock + 1;
+    await agentWrites("t1", "a.txt", "v2\n");
+    clock += 10;
+    recorder.noteShell("bash");
+    await recorder.flushed();
+    const records = await store.records();
+    expect(checkpointAt(records, turn)).toMatchObject({ files: 1, incomplete: true });
+    fs.rmSync(path.join(root, "store", "blobs"), { recursive: true });
+    const outcome = await restore(turn).result;
+    expect(outcome.untracked).toBe(1);
+    expect(outcome.failed).toEqual([{ path: journalPath(file("a.txt")), error: "the saved content is missing" }]);
+    expect(read("a.txt")?.toString()).toBe("v2\n");
+  });
+});
+
+describe("findChange", () => {
+  it("prefers the record of the same session nearest in time when ids repeat", () => {
+    const base = { kind: "edit", path: "/a", pre: null, postHash: null } as const;
+    const records: JournalRecord[] = [
+      { ...base, seq: 0, ts: 100, sessionId: "s1", toolCallId: "call_0" },
+      { ...base, seq: 1, ts: 5_000, sessionId: "s1", toolCallId: "call_0" },
+      { ...base, seq: 2, ts: 5_001, sessionId: "s2", toolCallId: "call_0" },
+    ];
+    expect(findChange(records, "call_0", "s1", 4_900)?.seq).toBe(1);
+    expect(findChange(records, "call_0", "s1", 150)?.seq).toBe(0);
+    expect(findChange(records, "call_0", "s2", undefined)?.seq).toBe(2);
+    expect(findChange(records, "nope", "s1", 0)).toBeUndefined();
+  });
+});

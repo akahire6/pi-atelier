@@ -1,0 +1,6 @@
+{
+  "diff.category": "Pi Atelier",
+  "diff.command.accept": "提案された変更を承認",
+  "diff.command.reject": "提案された変更を拒否",
+  "diff.command.dialogDone": "完了: テキストを Pi 拡張機能に送信"
+}

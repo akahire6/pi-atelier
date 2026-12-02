@@ -1,0 +1,130 @@
+# Testing Pi Atelier
+
+| Layer | Command | Where it runs |
+| --- | --- | --- |
+| Unit | `npm test` | Vitest, `vscode` stubbed (`test/mocks/vscode.ts`) |
+| End to end without VS Code | `npm run test:e2e` | Vitest, the real Pi (pinned) against the scripted mock model |
+| Webview | `npm run test:webview` | Playwright on the dev harness |
+| **VS Code integration** | `npm run build && npm run test:integration` | A real VS Code window (this document) |
+
+## VS Code integration tests
+
+`npm run test:integration` runs `vscode-test` (`@vscode/test-cli`) with `.vscode-test.mjs`. The tests live in
+`test/integration/` and run **inside the extension host** of a real VS Code window, so they use the real
+`vscode` API, real webviews and the real Pi.
+
+Always build first: the tests load `dist/extension.js`, `dist/pi-extensions/` and `dist/webview/` as they are.
+
+```bash
+npm run build
+npm run test:integration          # about 30 s; a VS Code window opens and closes on its own
+```
+
+### What a run does
+
+1. `scripts/integration-setup.mjs` bundles `test/integration/index.ts` with esbuild into
+   `.vscode-test/out/integration.test.cjs` and creates a temp sandbox (`$TMPDIR/pia-it-*`):
+   - an isolated VS Code profile: fresh `--user-data-dir` and `--extensions-dir`, `--disable-extensions`,
+     `--skip-welcome`, `--skip-release-notes`, `--disable-telemetry`. Your own VS Code profile is never used;
+   - a workspace folder with `notes.txt`;
+   - a Pi agent dir with `models.json` (a `mock` provider) and `settings.json`, and a separate `HOME` for Pi.
+     The real `~/.pi` is never used (the setup refuses paths inside it).
+   `piAtelier.pi.path` (= `node_modules/.bin/pi`, the pinned 1.0.2) and `piAtelier.pi.env`
+   (`PI_CODING_AGENT_DIR`, `PI_OFFLINE=1`, `PI_SKIP_VERSION_CHECK=1`, `PI_TELEMETRY=0`, `HOME`) are written to
+   the **user settings of the isolated profile**. They are `machine`-scoped settings, which VS Code ignores in
+   workspace settings (a test proves it with a marker in the workspace's `.vscode/settings.json`).
+2. VS Code starts with `PIA_TEST_API=1`. Only then does `activate()` return a small test API
+   (`src/host/testApi.ts`): the extension log lines, the context keys the chat hub set, every chat surface (view
+   or tab) with message counters (`ready` received, `snapshot`/`deltas`/`ui` posted…), and the chat sessions.
+   Without the variable `activate()` returns `undefined`.
+3. The tests start the scripted mock model (`test/mocks/openai-server.ts`, port 0) inside the extension host
+   and point the sandbox's `models.json` at it, so every Pi process started afterwards talks to it.
+4. VS Code is started with `--remote-debugging-port=0`. The tests attach Playwright (`playwright-core`) to the
+   workbench through the DevTools protocol to look **inside the webviews** without changing webview code:
+   rendered text, focus, Shiki / KaTeX output, console messages and log entries. A CSP violation is reported
+   by Chromium as a log entry ("Refused to …"), so it is caught even though the webview does not report it
+   itself; `Log.enable` on a webview's target replays what was logged before the tests attached.
+5. The sandbox is deleted when the run passes and kept (path printed) when it fails or with `PIA_IT_KEEP=1`.
+   VS Code's own logs are in `<sandbox>/ud/logs/`; the extension's log is captured by the test API.
+
+### What is covered
+
+| Suite | Checks |
+| --- | --- |
+| activation | activates with no `error` line in the log; finds Pi through `piAtelier.pi.path` (`source: setting`); machine-scoped `pi.*` values in workspace settings are ignored; every contributed command has a handler and every view has its `<viewId>.focus` command; keybindings and menus only name contributed commands; `piAtelier.chatInPrimary` matches the VS Code version |
+| chat view in the side bar | `<viewId>.focus` resolves the view in the secondary side bar (≥ 1.106) or the activity bar (older); the webview posts `ready` and gets a snapshot; Pi starts; no CSP violation, no uncaught error; closing that side bar hides it and closing the other does not; hidden then shown keeps the page (`retainContextWhenHidden`: no second `ready`) and sends a fresh snapshot; the other view stays hidden; `chat.preferredLocation: primary` moves the same chat to the activity bar view and back |
+| chat in an editor tab | `piAtelier.openInEditor` opens a tab (the target of commands) whose webview gets a snapshot; a prompt sent through the session is answered by the mock model through the real Pi, the snapshot settles with the text, deltas reach the webview, and the page renders it with Shiki highlighting and KaTeX under the CSP; in Ask mode `read` runs without an approval while `write` waits in the approval dock (`approvalPending` context key, the dock in the page, no file yet) and runs once allowed; a tab covered by another editor keeps its page and gets a fresh snapshot when shown again; alt+p round trips from a text editor to the chat input and back (sidebar chat, chat tab); no CSP violation and no error anywhere |
+| restore | see below |
+
+### Restore after "Developer: Reload Window"
+
+This cannot be checked in the test window itself: in a test run VS Code keeps all storage in memory (no
+workspace `state.vscdb` is written) and exits as soon as its extension host stops, which a reload does (we
+tried: exit code 1). So the restore suite starts a **second VS Code** from the same installation as a normal
+Extension Development Host (no test runner) with its own temp profile and workspace, attaches to it through
+the DevTools protocol and drives it like a user: command palette → "Pi Atelier: Open Chat in New Tab", type a
+prompt in the composer and press Enter, wait for the answer, "Developer: Reload Window", then check that the
+tab comes back with the conversation, that it is the only tab, that a new prompt reaches the mock model with
+the earlier conversation (Pi resumed the same session file), and that the restored page logged no CSP
+violation or exception. A second VS Code window appears briefly during this test.
+
+### Options
+
+| Variable | Effect |
+| --- | --- |
+| `PIA_IT_GREP=<regexp>` | run only the tests whose full title matches (for example `PIA_IT_GREP="chat in an editor tab"`) |
+| `PIA_IT_VSCODE_PATH=<executable>` | VS Code to run (default on macOS: `/Applications/Visual Studio Code.app`) |
+| `PIA_IT_VSCODE_VERSION=<version>` | download that version into `.vscode-test/` instead (for example `1.100.0`, the minimum in `engines.vscode`); also the default where no local installation is found (`stable`) |
+| `PIA_IT_EXTENSION_PATH=<folder>` | test another copy of the built extension, for example an unpacked VSIX (`extension/` folder) |
+| `PIA_IT_KEEP=1` | keep the sandbox after a passing run |
+
+On Linux CI, run under a display server: `xvfb-run -a npm run test:integration`.
+
+Workspace Trust: `@vscode/test-electron` always passes `--disable-workspace-trust`, so the test window is
+trusted. No integration test is about trust (Restricted Mode is covered by unit tests).
+
+### Writing a test
+
+- Add a `*.test.ts` file that exports a `describe` block in a function and call it from `index.ts` (order
+  matters: later suites use what earlier ones opened). Use `node:assert/strict`.
+- Get the extension through `api()` (`env.ts`); poll with `until()` instead of sleeping.
+- Use the session API (`api().session(slot).handleIntent(...)`) to act and `snapshot()` to observe. Use
+  `devtools()` only for what only the page can show (rendering, focus, CSP).
+- Queue the model's turns on `mockModel()` before sending (see `test/mocks/README.md`).
+- Type check: `npx tsc -p test/integration/tsconfig.json`.
+
+## Manual smoke checklist
+
+Things the integration tests cannot see. Run them on the lowest supported VS Code (1.100) and on the current
+stable, in English and Japanese (`Configure Display Language`), before a release. Start with **Run Pi Atelier**
+(F5) or by installing the VSIX into a clean profile (`code --profile pia-smoke`).
+
+**Layout and visuals**
+
+- [ ] On ≥ 1.106 the chat appears in the secondary side bar next to other chat views; on 1.100 in the
+      activity bar. Dragging the view to another container keeps working after a reload.
+- [ ] The sidebar chat is readable at 300 px width; the editor tab chat respects `chat.maxContentWidth`.
+- [ ] Every theme kind: Dark Modern, Light Modern, High Contrast Dark, High Contrast Light. Code blocks,
+      diffs, the approval dock, focus rings and the context meter stay legible; no hard-coded colors.
+- [ ] Codicons render (no empty boxes); KaTeX fonts render; long lines in code blocks scroll horizontally.
+- [ ] Window zoom (`Ctrl/Cmd +`, `-`) and `editor.fontSize` / `chat.editor.fontSize` changes.
+- [ ] Screen reader (VoiceOver / NVDA): the transcript, the approval dock and run status are announced.
+
+**Input**
+
+- [ ] Japanese IME (macOS Kotoeri, Windows MS-IME): compose with Enter to confirm a candidate — the message is
+      not sent; the next Enter sends. Same with `chat.sendKey: modEnter`.
+- [ ] macOS: alt+p from the composer does not type "π" into it while moving focus (the test can only send a
+      plain "p" with Alt).
+- [ ] alt+p, alt+shift+p, alt+l, alt+t, ctrl+o (macOS) / ctrl+alt+o, alt+a while the chat has focus and while
+      an editor has focus; they do not fire twice (VS Code keybinding and webview handler).
+- [ ] Paste an image and drag a file into the composer (drag needs Shift in VS Code).
+
+**Lifecycle**
+
+- [ ] "Developer: Reload Window" with a chat tab **in a background tab of its group** (the tests cover the active
+      tab): it comes back when selected.
+- [ ] Quit and restart VS Code with a sidebar chat and two chat tabs open: all three come back.
+- [ ] Remote (SSH / WSL / Dev Container): the extension runs on the remote side and finds Pi there.
+- [ ] Restricted Mode (open an untrusted folder): only Ask and Plan are offered; trusting the folder updates the
+      chat without a reload.

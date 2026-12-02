@@ -1,0 +1,71 @@
+{
+  "contributes": {
+    "commands": [
+      {
+        "command": "piAtelier.approval.acceptDiff",
+        "title": "%diff.command.accept%",
+        "category": "%diff.category%",
+        "icon": "$(check)"
+      },
+      {
+        "command": "piAtelier.approval.rejectDiff",
+        "title": "%diff.command.reject%",
+        "category": "%diff.category%",
+        "icon": "$(close)"
+      },
+      {
+        "command": "piAtelier.dialog.done",
+        "title": "%diff.command.dialogDone%",
+        "category": "%diff.category%",
+        "icon": "$(check)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "piAtelier.approval.acceptDiff",
+          "when": "resourceScheme == pia-diff && piAtelier.viewingProposedDiff",
+          "group": "navigation@1"
+        },
+        {
+          "command": "piAtelier.approval.rejectDiff",
+          "when": "resourceScheme == pia-diff && piAtelier.viewingProposedDiff",
+          "group": "navigation@2"
+        },
+        {
+          "command": "piAtelier.dialog.done",
+          "when": "piAtelier.editingDialogText",
+          "group": "navigation@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "piAtelier.approval.acceptDiff",
+          "when": "resourceScheme == pia-diff && piAtelier.viewingProposedDiff"
+        },
+        {
+          "command": "piAtelier.approval.rejectDiff",
+          "when": "resourceScheme == pia-diff && piAtelier.viewingProposedDiff"
+        },
+        {
+          "command": "piAtelier.dialog.done",
+          "when": "piAtelier.editingDialogText"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "piAtelier.approval.acceptDiff",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "resourceScheme == pia-diff && piAtelier.viewingProposedDiff"
+      },
+      {
+        "command": "piAtelier.approval.rejectDiff",
+        "key": "ctrl+shift+backspace",
+        "mac": "cmd+shift+backspace",
+        "when": "resourceScheme == pia-diff && piAtelier.viewingProposedDiff"
+      }
+    ]
+  }
+}

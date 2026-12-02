@@ -8,6 +8,7 @@
 //   src/host/session   implements ChatSession, ChatSessionFactory
 //   src/host/webview   consumes ChatSession (one per chat view or tab)
 
+import type { BlobHash, JournalRecord } from "@shared/checkpoint";
 import type {
   Body,
   BridgeConfig,
@@ -32,6 +33,7 @@ import type {
   RpcResult,
 } from "@shared/protocol/pi-rpc";
 import type { ChatSnapshot } from "@shared/protocol/viewmodel";
+import type { IdeContext } from "./ide/types";
 
 export type Unsubscribe = () => void;
 
@@ -404,7 +406,20 @@ export interface DiffRequest {
   title: string;
   /** Set while the change is still waiting for approval, so the editor can offer accept / reject. */
   approvalId?: string;
+  /** Identifies the editor: opening the same key again reveals it, and `HostActions.closeDiff(key)` closes it. */
+  key?: string;
+  /**
+   * Set for a proposal waiting for approval: the right side is editable and the editor offers Accept / Reject,
+   * which call this once (`content` is the right side's text when the user changed it).
+   */
+  onDecision?(decision: DiffDecision): void;
 }
+
+/** The user's decision on a proposal shown in the native diff editor. */
+export type DiffDecision = { accept: true; content?: string } | { accept: false };
+
+/** What to do with files that changed outside the agent before a rewind overwrites them. */
+export type RewindConflictChoice = "overwrite" | "skip" | "cancel";
 
 /**
  * Something about a chat that deserves a native notification. The session sends data only; the VS Code layer
@@ -448,6 +463,46 @@ export interface HostActions {
   openInstallGuide(): Promise<void>;
   /** Opens VS Code's Workspace Trust editor (`workbench.trust.manage`). */
   manageTrust(): Promise<void>;
+  /** Closes the diff editor opened with `DiffRequest.key` (for example: its approval was decided in the chat). */
+  closeDiff?(key: string): void;
+  /**
+   * Asks before a rewind overwrites files that changed outside the agent (`files` are display paths). Without
+   * this method such files are left alone.
+   */
+  confirmRewindConflicts?(files: string[]): Promise<RewindConflictChoice>;
+  /**
+   * Opens the text of a Pi extension's `editor` dialog in an editor tab. Resolves with the final text when the
+   * user is done (the Done action, or closing the tab); undefined when no editor could be opened.
+   */
+  editDialogText?(request: { title: string; text: string }): Promise<string | undefined>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Checkpoints (src/host/checkpoint)
+// ---------------------------------------------------------------------------------------------
+
+/** The checkpoint journal and blobs of one working directory, shared by every chat in it (core.md §7). */
+export interface CheckpointStore {
+  /** Journal records in physical order, including what other chats and windows appended since the last read. */
+  records(): Promise<readonly JournalRecord[]>;
+  /** The records as of the last read, without touching the disk. */
+  cachedRecords(): readonly JournalRecord[];
+  /** Stores file content and resolves with its hash. */
+  saveBlob(data: Uint8Array): Promise<BlobHash>;
+  /** Stored content, or undefined when the blob is missing or damaged. */
+  readBlob(hash: BlobHash): Promise<Uint8Array | undefined>;
+  /**
+   * Appends the records `build` makes for the next free `seq`, serialized with every other append. Resolves with
+   * the records written.
+   */
+  append(build: (startSeq: number) => JournalRecord[]): Promise<JournalRecord[]>;
+  /** The records changed (an append here, or new records found on disk). */
+  onDidChange(listener: () => void): Unsubscribe;
+}
+
+export interface CheckpointService {
+  /** The store of a working directory. */
+  forCwd(cwd: string): CheckpointStore;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -532,6 +587,17 @@ export interface SessionDeps {
   userStorage: KeyValueStore;
   /** Cryptographically random hex string of the given byte length (bridge token, ids). */
   randomHex(bytes: number): string;
+  /**
+   * Persistent checkpoints (`createCheckpointService` in src/host/checkpoint). Without it nothing is recorded and
+   * code rewinds are unavailable; conversation rewinds still work.
+   */
+  checkpoints?: CheckpointService;
+  /**
+   * The editor context (`createVscodeIdeContext` in src/host/ide): selection, active file, problems, terminal
+   * selection, workspace files and symbols, for the attachment tray and `@` search. Without it the tray has no
+   * editor chips and `@` search lists the workspace folders from the disk.
+   */
+  ide?: IdeContext;
 }
 
 export interface KeyValueStore {

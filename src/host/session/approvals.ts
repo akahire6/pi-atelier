@@ -92,6 +92,13 @@ export interface ApprovalDeps {
   /** "Deny and stop": end the run after answering. */
   stopRun(): void;
   newId(): string;
+  /**
+   * Called before a call is allowed (by the user or the policy). When it returns a promise, the `allow` reply waits
+   * for it: the checkpoint of the file the call changes is saved first (core.md §7.1).
+   */
+  beforeAllow?(gate: PendingGate): Promise<void> | undefined;
+  /** True when the VS Code layer can show a proposal in an editable diff editor (`ApprovalVM.canEdit`). */
+  editableProposals?(): boolean;
 }
 
 interface Pending {
@@ -208,7 +215,7 @@ export class Approvals {
   private answer(gate: PendingGate, request: ApprovalRequest, decision: Decision): void {
     const toolCallId = gate.request.toolCallId;
     if (decision.action === "allow") {
-      gate.reply(allowReply(gate));
+      this.sendAllow(gate);
       const call = this.deps.transcript.getTool(toolCallId)?.call;
       if (call?.phase === "approval") {
         this.deps.transcript.patchTool(toolCallId, { phase: "running", t0: this.deps.clock.now() }, ["approvalId"]);
@@ -244,6 +251,24 @@ export class Approvals {
     this.deps.onWaitingChanged(this.pending.size);
   }
 
+  /** Answers `allow`, after `beforeAllow` (the checkpoint) when there is one. */
+  private sendAllow(gate: PendingGate, content?: string): void {
+    const reply = allowReply(gate, content);
+    let before: Promise<void> | undefined;
+    try {
+      before = this.deps.beforeAllow?.(gate);
+    } catch (error) {
+      this.deps.logger.error("preparing an allowed call failed", error);
+    }
+    if (!before) {
+      gate.reply(reply);
+      return;
+    }
+    void before
+      .catch((error: unknown) => this.deps.logger.error("preparing an allowed call failed", error))
+      .then(() => gate.reply(reply));
+  }
+
   // ---------------------------------------------------------------------------------------------
   // The user's answer
   // ---------------------------------------------------------------------------------------------
@@ -251,7 +276,8 @@ export class Approvals {
   resolve(
     id: ApprovalId,
     decision: ApprovalDecision,
-    options: { ruleId?: string; feedback?: string; similar?: boolean },
+    /** `content`: the user's own version of the proposal (native diff editor); applies to `id` only. */
+    options: { ruleId?: string; feedback?: string; similar?: boolean; content?: string },
   ): ResolveResult {
     const entry = this.pending.get(id);
     if (!entry) return { ok: false, error: { code: "notFound", message: `approval ${id} is not pending` } };
@@ -281,8 +307,13 @@ export class Approvals {
       this.remove(target.vm.id);
       const toolCallId = target.vm.toolCallId;
       if (decision === "allow" || decision === "allowRule") {
-        target.gate.reply(allowReply(target.gate));
-        this.deps.transcript.patchTool(toolCallId, { phase: "running", t0: this.deps.clock.now() }, ["approvalId"]);
+        const content = target === entry ? options.content : undefined;
+        this.sendAllow(target.gate, content);
+        this.deps.transcript.patchTool(
+          toolCallId,
+          { phase: "running", t0: this.deps.clock.now(), ...(content !== undefined ? { userEdited: true } : {}) },
+          ["approvalId"],
+        );
       } else {
         const feedback = options.feedback?.trim();
         const reason = userRejectedReason(target.request, feedback);
@@ -352,6 +383,12 @@ export class Approvals {
     return this.pending.get(id)?.vm;
   }
 
+  /** The gate behind a pending approval (its exact preview, for the native diff editor). */
+  pendingGate(id: ApprovalId): PendingGate | undefined {
+    const gate = this.pending.get(id)?.gate;
+    return gate?.pending ? gate : undefined;
+  }
+
   // ---------------------------------------------------------------------------------------------
   // View model
   // ---------------------------------------------------------------------------------------------
@@ -375,7 +412,14 @@ export class Approvals {
       title: this.title(request, kind),
       reasons: reasonsFor(decision.code, request, g.hints ?? this.deps.toolHints(g.tool)),
       suggestedRules: [],
-      canEdit: false,
+      // The proposal can be edited in the native diff editor when its full text is known (core.md §6.4).
+      canEdit:
+        (this.deps.editableProposals?.() ?? false) &&
+        (kind === "edit" || kind === "write") &&
+        g.preview !== undefined &&
+        g.preview.omitted === undefined &&
+        g.preview.after !== undefined &&
+        (kind === "write" || typeof g.preview.before === "string"),
       rev: g.rev,
       ts: this.deps.clock.now(),
     };
@@ -429,9 +473,17 @@ export class Approvals {
   }
 }
 
-function allowReply(gate: PendingGate): { t: "gateReply"; d: "allow"; expect?: string } {
+function allowReply(
+  gate: PendingGate,
+  content?: string,
+): { t: "gateReply"; d: "allow"; expect?: string; content?: string } {
   const expect = gate.request.preview?.beforeHash;
-  return expect === undefined ? { t: "gateReply", d: "allow" } : { t: "gateReply", d: "allow", expect };
+  return {
+    t: "gateReply",
+    d: "allow",
+    ...(expect !== undefined ? { expect } : {}),
+    ...(content !== undefined ? { content } : {}),
+  };
 }
 
 function deniedBy(code: DecisionCode): DeniedVM["by"] {

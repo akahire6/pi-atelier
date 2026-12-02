@@ -34,6 +34,8 @@ export interface ChatSurface {
   /** For a tab: it is the active editor. For the sidebar: it is visible. */
   readonly active: boolean;
   readonly lastActive: number;
+  /** The editor column of a chat tab; undefined for the sidebar. */
+  readonly viewColumn?: number;
   reveal(preserveFocus: boolean): void;
 }
 
@@ -448,6 +450,9 @@ export class ChatHub implements vscode.Disposable {
       active: panel.active,
       lastActive: Date.now(),
       link: undefined as unknown as WebviewLink,
+      get viewColumn() {
+        return panel.viewColumn;
+      },
       reveal: (preserveFocus) => panel.reveal(panel.viewColumn, preserveFocus),
     };
     surface.link = this.createLink(panelPort(panel), rendered, slot, {

@@ -1,0 +1,6 @@
+{
+  "Select some text in a file to add it to the chat.": "チャットに追加するには、ファイル内のテキストを選択してください。",
+  "Select a file to add to the chat.": "チャットに追加するファイルを選択してください。",
+  "Select text in a terminal to add it to the chat.": "チャットに追加するには、ターミナルのテキストを選択してください。",
+  "Open a file in the editor to mention it in the chat.": "チャットでメンションするには、エディターでファイルを開いてください。"
+}

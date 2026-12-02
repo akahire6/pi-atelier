@@ -1,11 +1,11 @@
 // HostActions: the things only the VS Code layer can do for a chat session (ports.ts).
 // Thin adapter; the link policy and the terminal command line are tested in ./webview/helpers.
 
-import path from "node:path";
-import { DIFF_SCHEME } from "@shared/identity";
 import type { SettingsTab } from "@shared/protocol/intents";
 import * as vscode from "vscode";
-import type { DiffRequest, HostActions, HostNotice, Logger, PiSettings } from "./ports";
+import { createDialogEditor } from "./diff/dialogEditor";
+import { createDiffEditor, diffEditorSupported } from "./diff/editor";
+import type { DiffRequest, HostActions, HostNotice, Logger, PiSettings, RewindConflictChoice } from "./ports";
 import { buildPiTerminalCommand, isAllowedExternalLink, shellKindOf, terminalProgram } from "./webview/helpers";
 
 /** Pi's installation instructions (the `openInstallGuide` onboarding action). */
@@ -13,14 +13,6 @@ export const PI_INSTALL_URL = "https://pi.dev";
 
 /** An identical notice shown again within this time is dropped (several chats reporting the same thing). */
 const NOTICE_REPEAT_MS = 3_000;
-
-/**
- * Scheme of the interim read-only diff documents. The diff lane owns `pia-diff` (with accept / reject in the
- * editor title); this one never shows those actions. Replaced in a later wave.
- */
-export const READONLY_DIFF_SCHEME = `${DIFF_SCHEME}-ro`;
-
-const MAX_DIFF_DOCUMENTS = 100;
 
 export interface HostActionsDeps {
   /** `context.extension.id`, for the settings filter. */
@@ -36,6 +28,11 @@ export interface HostActionsDeps {
   setPiPath(executable: string): Promise<void>;
   /** `piAtelier.pi.path` was changed from here: forget the cached binary and look again. */
   onPiPathChanged(): void;
+  /**
+   * Opens the settings webview (src/host/webview/settingsPanel.ts) on a tab. Without it, `openSettings` falls back
+   * to VS Code's settings editor filtered to this extension.
+   */
+  openSettingsPanel?(tab?: SettingsTab): void;
   now?(): number;
 }
 
@@ -70,18 +67,12 @@ export interface HostActionsHandle {
 }
 
 export function createHostActions(deps: HostActionsDeps): HostActionsHandle {
-  const diffDocuments = new Map<string, string>();
-  let diffCounter = 0;
   const recentNotices = new Map<string, number>();
   const now = () => deps.now?.() ?? Date.now();
-  const subscriptions: vscode.Disposable[] = [
-    vscode.workspace.registerTextDocumentContentProvider(READONLY_DIFF_SCHEME, {
-      provideTextDocumentContent: (uri) => diffDocuments.get(uri.toString()) ?? "",
-    }),
-    vscode.workspace.onDidCloseTextDocument((document) => {
-      if (document.uri.scheme === READONLY_DIFF_SCHEME) diffDocuments.delete(document.uri.toString());
-    }),
-  ];
+  // The native diff (`pia-diff`, with Accept / Reject) and the editor for extension dialogs (src/host/diff).
+  // Absent under the unit-test stub of `vscode`.
+  const diffEditor = diffEditorSupported() ? createDiffEditor({ logger: deps.logger }) : undefined;
+  const dialogEditor = diffEditorSupported() ? createDialogEditor({ logger: deps.logger }) : undefined;
 
   const actions: HostActions = {
     async openFile(filePath, range) {
@@ -116,22 +107,41 @@ export function createHostActions(deps: HostActionsDeps): HostActionsHandle {
     },
 
     async openDiff(request: DiffRequest) {
-      const id = String(++diffCounter);
-      const name = path.basename(request.path) || "file";
-      const left = vscode.Uri.from({ scheme: READONLY_DIFF_SCHEME, path: `/${id}/before/${name}` });
-      const right = vscode.Uri.from({ scheme: READONLY_DIFF_SCHEME, path: `/${id}/after/${name}` });
-      diffDocuments.set(left.toString(), request.before ?? "");
-      diffDocuments.set(right.toString(), request.after);
-      while (diffDocuments.size > MAX_DIFF_DOCUMENTS) {
-        const oldest = diffDocuments.keys().next().value;
-        if (oldest === undefined) break;
-        diffDocuments.delete(oldest);
-      }
-      await vscode.commands.executeCommand("vscode.diff", left, right, request.title, { preview: true });
+      if (!diffEditor) throw new Error("the diff editor is not available");
+      await diffEditor.openDiff(request);
+    },
+
+    closeDiff(key: string) {
+      diffEditor?.closeDiff(key);
+    },
+
+    async confirmRewindConflicts(files: string[]): Promise<RewindConflictChoice> {
+      const shown = files.slice(0, 10).join("\n") + (files.length > 10 ? "\n…" : "");
+      const overwrite = vscode.l10n.t("Overwrite");
+      const keep = vscode.l10n.t("Keep Their Changes");
+      const choice = await vscode.window.showWarningMessage(
+        files.length === 1
+          ? vscode.l10n.t("1 file changed outside the agent after this checkpoint.")
+          : vscode.l10n.t("{0} files changed outside the agent after this checkpoint.", files.length),
+        {
+          modal: true,
+          detail: `${vscode.l10n.t("Overwrite them with the checkpoint, or keep their current content?")}\n\n${shown}`,
+        },
+        overwrite,
+        keep,
+      );
+      return choice === overwrite ? "overwrite" : choice === keep ? "skip" : "cancel";
+    },
+
+    async editDialogText(request) {
+      return dialogEditor ? dialogEditor.edit(request) : undefined;
     },
 
     async openSettings(tab?: SettingsTab) {
-      // The settings webview arrives in a later wave; until then, the extension's VS Code settings.
+      if (deps.openSettingsPanel) {
+        deps.openSettingsPanel(tab);
+        return;
+      }
       const query = tab === "permissions" ? `@ext:${deps.extensionId} approval` : `@ext:${deps.extensionId}`;
       await vscode.commands.executeCommand("workbench.action.openSettings", query);
     },
@@ -203,8 +213,8 @@ export function createHostActions(deps: HostActionsDeps): HostActionsHandle {
   return {
     actions,
     dispose: () => {
-      for (const subscription of subscriptions) subscription.dispose();
-      diffDocuments.clear();
+      diffEditor?.dispose();
+      dialogEditor?.dispose();
     },
   };
 }

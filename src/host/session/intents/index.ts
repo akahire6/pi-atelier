@@ -4,11 +4,15 @@
 import type { IntentKind, IntentOf } from "@shared/protocol/intents";
 import type { IntentResult } from "../../ports";
 import { approvalHandlers } from "./approval";
+import { attachmentHandlers } from "./attachments";
 import { errorReply, type Handler, type HandlerTable, type SessionContext } from "./context";
 import { conversationHandlers } from "./conversation";
+import { diffHandlers } from "./diff";
 import { laterHandlers } from "./later";
 import { modelHandlers } from "./model";
+import { planHandlers } from "./plan";
 import { queueHandlers } from "./queue";
+import { rewindHandlers } from "./rewind";
 import { setupHandlers } from "./setup";
 import { viewHandlers } from "./view";
 
@@ -20,6 +24,10 @@ const HANDLERS: HandlerTable = {
   ...viewHandlers,
   ...setupHandlers,
   ...laterHandlers,
+  ...attachmentHandlers,
+  ...rewindHandlers,
+  ...diffHandlers,
+  ...planHandlers,
 };
 
 export async function dispatchIntent<K extends IntentKind>(

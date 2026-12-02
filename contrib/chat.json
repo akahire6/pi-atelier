@@ -113,16 +113,6 @@
         "category": "%chat.category%"
       },
       {
-        "command": "piAtelier.addSelectionToChat",
-        "title": "%chat.command.addSelectionToChat%",
-        "category": "%chat.category%"
-      },
-      {
-        "command": "piAtelier.addFileToChat",
-        "title": "%chat.command.addFileToChat%",
-        "category": "%chat.category%"
-      },
-      {
         "command": "piAtelier.openSettings",
         "title": "%chat.command.openSettings%",
         "category": "%chat.category%",
@@ -155,11 +145,6 @@
       {
         "command": "piAtelier.openInEditor",
         "key": "alt+shift+p"
-      },
-      {
-        "command": "piAtelier.addSelectionToChat",
-        "key": "alt+l",
-        "when": "editorTextFocus"
       },
       {
         "command": "piAtelier.cycleDensity",
@@ -217,27 +202,6 @@
           "command": "piAtelier.openInEditor",
           "when": "activeWebviewPanelId != 'piAtelier.chatPanel'",
           "group": "navigation@100"
-        }
-      ],
-      "editor/context": [
-        {
-          "command": "piAtelier.addSelectionToChat",
-          "when": "editorHasSelection",
-          "group": "9_piAtelier@1"
-        }
-      ],
-      "explorer/context": [
-        {
-          "command": "piAtelier.addFileToChat",
-          "when": "resourceScheme == file || resourceScheme == vscode-remote",
-          "group": "5_chat@10"
-        }
-      ],
-      "scm/resourceState/context": [
-        {
-          "command": "piAtelier.addFileToChat",
-          "when": "resourceScheme == file || resourceScheme == vscode-remote",
-          "group": "z_chat@10"
         }
       ],
       "commandPalette": [

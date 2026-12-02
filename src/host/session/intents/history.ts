@@ -1,0 +1,774 @@
+// Checkpoints, the session tree and plan completion for one chat: the logic behind the `rewind`, `fork`,
+// `branch.switch`, `tree.navigate`, `label.set`, `plan.resolve`, `retry`, `approval.openDiff`, `open.diff` and
+// `dialog.openInEditor` intents, plus the hooks the chat session calls (docs/design/core.md §6–8).
+//
+//   beforeAllow   the approval engine is about to allow an edit / write: snapshot the file first
+//   onPiEvent     the recorder follows tool calls; a new run removes the plan card
+//   decorate      rows built from the session file get their checkpoint (`UserRowVM.checkpoint`)
+//   afterRun      after a run settled and was reconciled: plan card, checkpoints, branch pagers
+//   onApprovals   the approval list changed: close the diff editors of proposals decided elsewhere
+
+import path from "node:path";
+import type { RestoreConflict } from "@shared/checkpoint";
+import type { BridgeOp, BridgeOpName, BridgeOpResultMap } from "@shared/protocol/bridge";
+import type { EntryId, PermissionMode, ToolCallId } from "@shared/protocol/common";
+import type { UiDelta } from "@shared/protocol/delta";
+import type { PlanAction, ReplyError, RewindTarget, SendDelivery, SummarizeMode } from "@shared/protocol/intents";
+import type { UiAction } from "@shared/protocol/messages";
+import type { SessionEntry, SessionTreeNode } from "@shared/protocol/pi-rpc";
+import type {
+  ApprovalId,
+  ApprovalVM,
+  AssistantRowVM,
+  ChatSnapshot,
+  DialogId,
+  RowId,
+  RowVM,
+  UserRowVM,
+} from "@shared/protocol/viewmodel";
+import { displayPath, type FileOps, nodeFileOps } from "../../checkpoint/files";
+import { CheckpointRecorder } from "../../checkpoint/recorder";
+import { checkpointAt, findChange, restoreFiles, sameCheckpoint } from "../../checkpoint/restore";
+import {
+  BridgeNotReadyError,
+  BridgeOpError,
+  type CheckpointStore,
+  type DiffDecision,
+  type IntentResult,
+  type PendingGate,
+  type PiConnection,
+  type RewindConflictChoice,
+  type SessionDeps,
+  type Unsubscribe,
+} from "../../ports";
+import type { Approvals, ResolveResult } from "../approvals";
+import type { Clock } from "../clock";
+import type { ExtUi } from "../extui";
+import type { Transcript } from "../transcript";
+import { done, errorReply, type Failure, fail } from "./context";
+
+/** The visible message that starts carrying out a plan. English: the model reads it. */
+export const EXECUTE_PLAN_TEXT = "Implement the plan.";
+/** The visible message that asks the model to go on after its output was cut off. */
+export const CONTINUE_TEXT = "Continue.";
+
+/** Delay before checkpoints are recomputed after the journal changed. */
+const REFRESH_DELAY_MS = 150;
+
+/** What the history needs from the chat session (ChatSessionImpl implements it). */
+export interface HistoryHost {
+  readonly key: string;
+  readonly cwd: string;
+  readonly busy: boolean;
+  readonly deps: SessionDeps;
+  readonly transcript: Pick<Transcript, "addNotice" | "getTool" | "patchTool">;
+  readonly approvals: Pick<Approvals, "pendingGate" | "pendingVM" | "resolve">;
+  readonly extui: Pick<ExtUi, "answerValue">;
+  current(): ChatSnapshot;
+  connection(): PiConnection | undefined;
+  ready(): Promise<{ ok: true; connection: PiConnection } | { ok: false; error: ReplyError }>;
+  send(text: string, delivery: SendDelivery): Promise<IntentResult<"send">>;
+  setMode(mode: PermissionMode): Promise<IntentResult<"mode.set">>;
+  uiAction(action: UiAction): void;
+  applyDeltas(deltas: UiDelta[]): void;
+  bridgeOp<N extends BridgeOpName>(op: Extract<BridgeOp, { name: N }>): Promise<BridgeOpResultMap[N]>;
+  /** Resolves when the session updates queued so far (reloads after navigation, a session switch) have run. */
+  settled(): Promise<void>;
+}
+
+export interface HistoryOptions {
+  clock: Clock;
+  fs?: FileOps;
+}
+
+type NavigateOp = Extract<BridgeOp, { name: "navigate" }>;
+
+export class SessionHistory {
+  readonly recorder: CheckpointRecorder | undefined;
+  private readonly store: CheckpointStore | undefined;
+  private readonly fs: FileOps;
+  private readonly clock: Clock;
+  /** Navigations started here that put their own draft back (the tree event's editor text is ignored). */
+  private quietNavigations = 0;
+  /** The session has (or may have) sibling branches: keep the branch pagers of new rows up to date. */
+  private branchy = false;
+  private readonly openDiffs = new Map<ApprovalId, { key: string; rev: number }>();
+  private readonly unsubscribe: Unsubscribe | undefined;
+  private refreshTimer: unknown;
+  private disposed = false;
+
+  constructor(
+    private readonly host: HistoryHost,
+    options: HistoryOptions,
+  ) {
+    this.clock = options.clock;
+    this.fs = options.fs ?? nodeFileOps;
+    const store = host.deps.checkpoints?.forCwd(host.cwd);
+    this.store = store;
+    if (store) {
+      this.recorder = new CheckpointRecorder({
+        store,
+        fs: this.fs,
+        logger: host.deps.logger,
+        now: () => this.clock.now(),
+        sessionId: () => host.current().session?.id,
+        enabled: () => host.deps.getConfig().checkpointsEnabled,
+      });
+      this.unsubscribe = store.onDidChange(() => this.scheduleRefresh());
+      // Records from earlier windows: load them, then show the checkpoints of the rows already on screen.
+      this.scheduleRefresh();
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.unsubscribe?.();
+    if (this.refreshTimer !== undefined) this.clock.clearTimeout(this.refreshTimer);
+    this.refreshTimer = undefined;
+    for (const { key } of this.openDiffs.values()) this.host.deps.actions.closeDiff?.(key);
+    this.openDiffs.clear();
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Hooks called by the chat session
+  // ---------------------------------------------------------------------------------------------
+
+  /** True while a navigation started here runs: the session must not put the tree event's text in the composer. */
+  get ownsNavigation(): boolean {
+    return this.quietNavigations > 0;
+  }
+
+  /** The approval engine is about to allow a call. Resolves once the file it changes is saved. */
+  beforeAllow(gate: PendingGate): Promise<void> | undefined {
+    const recorder = this.recorder;
+    const request = gate.request;
+    if (!recorder || (request.tool !== "edit" && request.tool !== "write")) return undefined;
+    if (!this.host.deps.getConfig().checkpointsEnabled) return undefined;
+    return recorder.beforeAllow(request);
+  }
+
+  onPiEvent(event: { type: string }): void {
+    this.recorder?.onEvent(event as never);
+    if (event.type === "agent_start" && this.host.current().plan) this.host.applyDeltas([{ t: "unset", key: "plan" }]);
+  }
+
+  /** The user ran `!cmd`: its changes cannot be rewound. */
+  noteUserShell(): void {
+    this.recorder?.noteShell("bash");
+  }
+
+  /** The session tree moved (our navigation or someone else's). */
+  noteTreeMoved(): void {
+    this.branchy = true;
+  }
+
+  onModeChanged(mode: PermissionMode): void {
+    if (mode !== "plan" && this.host.current().plan) this.host.applyDeltas([{ t: "unset", key: "plan" }]);
+  }
+
+  /** Rows rebuilt from the session file: give user rows their checkpoints (synchronously, from the cache). */
+  decorate(rows: RowVM[]): void {
+    const records = this.store?.cachedRecords() ?? [];
+    for (const row of rows) {
+      if (row.kind !== "user") continue;
+      if (row.branch) this.branchy = true;
+      const vm = row.ts === undefined || records.length === 0 ? undefined : checkpointAt(records, row.ts);
+      if (vm) row.checkpoint = vm;
+      else delete row.checkpoint;
+    }
+  }
+
+  /** After a reload: pick up journal records written meanwhile. */
+  afterLoad(): void {
+    this.scheduleRefresh();
+  }
+
+  /** A run settled and its entries were reconciled. */
+  async afterRun(): Promise<void> {
+    this.publishPlan();
+    await this.refreshCheckpoints();
+    await this.refreshBranches();
+  }
+
+  onApprovals(): void {
+    for (const [id, open] of [...this.openDiffs]) {
+      const vm = this.host.approvals.pendingVM(id);
+      if (vm && vm.rev === open.rev) continue;
+      this.openDiffs.delete(id);
+      this.host.deps.actions.closeDiff?.(open.key);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Checkpoints and branch pagers on user rows
+  // ---------------------------------------------------------------------------------------------
+
+  private scheduleRefresh(): void {
+    if (this.disposed || !this.store || this.refreshTimer !== undefined) return;
+    this.refreshTimer = this.clock.setTimeout(() => {
+      this.refreshTimer = undefined;
+      void this.refreshCheckpoints().catch((error: unknown) =>
+        this.host.deps.logger.warn("updating checkpoints failed", error),
+      );
+    }, REFRESH_DELAY_MS);
+  }
+
+  async refreshCheckpoints(): Promise<void> {
+    const store = this.store;
+    if (!store || this.disposed) return;
+    await this.recorder?.flushed();
+    const records = await store.records();
+    if (this.disposed) return;
+    const deltas: UiDelta[] = [];
+    for (const row of this.host.current().rows) {
+      if (row.kind !== "user") continue;
+      const vm = row.ts === undefined ? undefined : checkpointAt(records, row.ts);
+      if (sameCheckpoint(vm, row.checkpoint)) continue;
+      deltas.push(
+        vm
+          ? { t: "row.patch", id: row.id, patch: { checkpoint: vm } }
+          : { t: "row.patch", id: row.id, patch: {}, clear: ["checkpoint"] },
+      );
+    }
+    if (deltas.length > 0) this.host.applyDeltas(deltas);
+  }
+
+  /** Sibling counts of the user rows on screen, from Pi's tree (only once branches can exist). */
+  private async refreshBranches(): Promise<void> {
+    if (!this.branchy) return;
+    const connection = this.host.connection();
+    if (!connection) return;
+    let tree: SessionTreeNode[];
+    try {
+      tree = (await connection.request("get_tree", {})).tree;
+    } catch (error) {
+      this.host.deps.logger.warn("get_tree failed", error);
+      return;
+    }
+    const siblings = userSiblings(tree);
+    const deltas: UiDelta[] = [];
+    for (const row of this.host.current().rows) {
+      if (row.kind !== "user" || row.entryId === undefined) continue;
+      const branch = siblings.get(row.entryId);
+      const same =
+        branch === undefined
+          ? row.branch === undefined
+          : row.branch?.index === branch.index && row.branch.count === branch.count;
+      if (same) continue;
+      deltas.push(
+        branch
+          ? { t: "row.patch", id: row.id, patch: { branch } }
+          : { t: "row.patch", id: row.id, patch: {}, clear: ["branch"] },
+      );
+    }
+    if (deltas.length > 0) this.host.applyDeltas(deltas);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Rewind, fork, tree
+  // ---------------------------------------------------------------------------------------------
+
+  private findRow(rowId: RowId): RowVM | undefined {
+    return this.host.current().rows.find((row) => row.id === rowId);
+  }
+
+  private userRow(rowId: RowId): UserRowVM | Failure {
+    const row = this.findRow(rowId);
+    if (!row) return fail("notFound", `row ${rowId} is not loaded`);
+    if (row.kind !== "user") return fail("invalid", `row ${rowId} is not a user message`);
+    return row;
+  }
+
+  private idle(what: string): Failure | undefined {
+    return this.host.busy ? fail("busy", `${what} is only possible while the agent is idle`) : undefined;
+  }
+
+  async rewind(rowId: RowId, what: RewindTarget): Promise<IntentResult<"rewind">> {
+    const row = this.userRow(rowId);
+    if ("ok" in row) return row;
+    const busy = this.idle("rewind");
+    if (busy) return busy;
+    let restoredFiles = 0;
+    let conflicts: string[] = [];
+    if (what === "code" || what === "both") {
+      const code = await this.rewindCode(row);
+      if ("ok" in code) return code;
+      if (code.cancelled) return { ok: true, data: { restoredFiles: 0, conflicts: [], cancelled: true } };
+      restoredFiles = code.restored;
+      conflicts = code.conflicts;
+    }
+    if (what === "conversation" || what === "both") {
+      const conversation = await this.rewindConversation(row);
+      if (!conversation.ok) return conversation;
+      if (conversation.data.cancelled) return { ok: true, data: { restoredFiles, conflicts, cancelled: true } };
+    }
+    return { ok: true, data: { restoredFiles, conflicts, cancelled: false } };
+  }
+
+  private async rewindCode(
+    row: UserRowVM,
+  ): Promise<{ restored: number; conflicts: string[]; cancelled: boolean } | Failure> {
+    const store = this.store;
+    if (!store) return fail("failed", "checkpoints are not available");
+    if (row.ts === undefined) return fail("notFound", "the message has no time to rewind to");
+    await this.recorder?.flushed();
+    const outcome = await restoreFiles(
+      {
+        store,
+        fs: this.fs,
+        logger: this.host.deps.logger,
+        now: () => this.clock.now(),
+        newId: () => this.host.deps.randomHex(8),
+      },
+      {
+        sessionId: this.host.current().session?.id ?? "",
+        fromTs: row.ts,
+        decide: (found) => this.decideConflicts(found),
+      },
+    );
+    if (outcome.cancelled) return { restored: 0, conflicts: [], cancelled: true };
+    const cwd = this.host.cwd;
+    const conflicts = [...outcome.conflicts, ...outcome.failed.map((f) => f.path)].map((p) => displayPath(p, cwd));
+    for (const failure of outcome.failed) {
+      this.host.deps.logger.warn(`rewind: ${failure.path} was not restored: ${failure.error}`);
+    }
+    if (outcome.restored.length > 0) this.host.transcript.addNotice("rewound", { files: outcome.restored.length });
+    if (conflicts.length > 0) {
+      this.host.uiAction({
+        t: "toast",
+        toast: {
+          level: "warning",
+          code: "rewindConflicts",
+          params: { files: conflicts.length },
+          text: conflicts.join("\n"),
+          sticky: true,
+        },
+      });
+    } else if (outcome.restored.length > 0) {
+      this.host.uiAction({
+        t: "toast",
+        toast: { level: "info", code: "rewound", params: { files: outcome.restored.length } },
+      });
+    }
+    await this.refreshCheckpoints();
+    return { restored: outcome.restored.length, conflicts, cancelled: false };
+  }
+
+  private async decideConflicts(conflicts: RestoreConflict[]): Promise<RewindConflictChoice> {
+    const actions = this.host.deps.actions;
+    if (!actions.confirmRewindConflicts) return "skip";
+    try {
+      return await actions.confirmRewindConflicts(conflicts.map((c) => displayPath(c.path, this.host.cwd)));
+    } catch (error) {
+      this.host.deps.logger.warn("asking about rewind conflicts failed", error);
+      return "cancel";
+    }
+  }
+
+  private async rewindConversation(row: UserRowVM): Promise<IntentResult<"tree.navigate">> {
+    if (row.entryId === undefined) return fail("notFound", "the message is not in the session file yet");
+    // Navigating to a user message moves the leaf to the entry before it (Pi's own rule).
+    const result = await this.navigate({ name: "navigate", targetId: row.entryId }, true);
+    if (!result.ok || result.data.cancelled) return result;
+    this.host.uiAction({ t: "setDraft", text: row.text });
+    return result;
+  }
+
+  /** Runs a navigation op and waits for the reload it causes. `quiet`: the caller sets the draft itself. */
+  private async navigate(op: NavigateOp, quiet: boolean): Promise<IntentResult<"tree.navigate">> {
+    if (quiet) this.quietNavigations += 1;
+    try {
+      const result = await this.host.bridgeOp(op);
+      this.branchy = true;
+      await this.host.settled();
+      return { ok: true, data: { cancelled: result.cancelled } };
+    } catch (error) {
+      return bridgeFailure(error);
+    } finally {
+      if (quiet) this.quietNavigations -= 1;
+    }
+  }
+
+  async fork(rowId: RowId): Promise<IntentResult<"fork">> {
+    const row = this.userRow(rowId);
+    if ("ok" in row) return row;
+    if (row.entryId === undefined) return fail("notFound", "the message is not in the session file yet");
+    return this.forkEntry(row.entryId, row.text);
+  }
+
+  /**
+   * RPC `fork` from a user message entry (loaded as a row or not): a new session with the history before it; the
+   * message's text comes back as the draft.
+   */
+  async forkEntry(entryId: EntryId, typed?: string): Promise<IntentResult<"fork.entry">> {
+    const busy = this.idle("fork");
+    if (busy) return busy;
+    const ready = await this.host.ready();
+    if (!ready.ok) return { ok: false, error: ready.error };
+    const parent = this.host.current().session;
+    let result: { text?: string; cancelled: boolean };
+    try {
+      result = await ready.connection.request("fork", { entryId });
+    } catch (error) {
+      return errorReply(error);
+    }
+    if (result.cancelled) return { ok: true, data: { cancelled: true } };
+    // The new session's hello queued a full reload; wait for it before adding to the transcript.
+    await this.host.settled();
+    if (parent) this.host.transcript.addNotice("forked", { parent: parent.name ?? parent.id });
+    const draft = typed ?? result.text;
+    if (draft !== undefined && draft !== "") this.host.uiAction({ t: "setDraft", text: draft });
+    return { ok: true, data: { cancelled: false } };
+  }
+
+  async switchBranch(rowId: RowId, index: number): Promise<IntentResult<"branch.switch">> {
+    const row = this.userRow(rowId);
+    if ("ok" in row) return row;
+    const busy = this.idle("switching branches");
+    if (busy) return busy;
+    if (row.entryId === undefined) return fail("notFound", "the message is not in the session file yet");
+    const ready = await this.host.ready();
+    if (!ready.ok) return { ok: false, error: ready.error };
+    let tree: SessionTreeNode[];
+    try {
+      tree = (await ready.connection.request("get_tree", {})).tree;
+    } catch (error) {
+      return errorReply(error);
+    }
+    const target = siblingAt(tree, row.entryId, index);
+    if (!target) return fail("notFound", `branch ${index} does not exist`);
+    if (target.entry.id === row.entryId) return { ok: true, data: { cancelled: false } };
+    const leaf = latestLeaf(target);
+    return this.navigate({ name: "navigate", targetId: leaf.id }, true);
+  }
+
+  async navigateTree(
+    entryId: EntryId,
+    summarize: SummarizeMode,
+    instructions: string | undefined,
+  ): Promise<IntentResult<"tree.navigate">> {
+    const busy = this.idle("tree navigation");
+    if (busy) return busy;
+    const custom = instructions?.trim();
+    if (summarize === "custom" && !custom) return fail("invalid", "custom summaries need instructions");
+    const op: NavigateOp = { name: "navigate", targetId: entryId };
+    if (summarize !== "none") op.summarize = true;
+    if (summarize === "custom" && custom) op.customInstructions = custom;
+    return this.navigate(op, false);
+  }
+
+  async setLabel(rowId: RowId, label: string | null): Promise<IntentResult<"label.set">> {
+    const row = this.findRow(rowId);
+    if (!row) return fail("notFound", `row ${rowId} is not loaded`);
+    if (row.entryId === undefined) return fail("notFound", "the row is not in the session file yet");
+    return this.setEntryLabel(row.entryId, label);
+  }
+
+  /** Sets or clears the label of any entry (bridge op `label`); a loaded row of that entry shows it at once. */
+  async setEntryLabel(entryId: EntryId, label: string | null): Promise<IntentResult<"label.setEntry">> {
+    const busy = this.idle("labelling");
+    if (busy) return busy;
+    const text = label?.trim() ?? "";
+    try {
+      await this.host.bridgeOp({ name: "label", targetId: entryId, ...(text !== "" ? { label: text } : {}) });
+    } catch (error) {
+      return bridgeFailure(error);
+    }
+    const deltas: UiDelta[] = [];
+    for (const row of this.host.current().rows) {
+      if (row.entryId !== entryId) continue;
+      deltas.push(
+        text !== ""
+          ? { t: "row.patch", id: row.id, patch: { label: text } }
+          : { t: "row.patch", id: row.id, patch: {}, clear: ["label"] },
+      );
+    }
+    if (deltas.length > 0) this.host.applyDeltas(deltas);
+    return done();
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Plan mode
+  // ---------------------------------------------------------------------------------------------
+
+  /** A run settled in plan mode: its final answer is offered as the plan (core.md §8). */
+  private publishPlan(): void {
+    const snap = this.host.current();
+    if (snap.mode !== "plan" || snap.plan) return;
+    let last: AssistantRowVM | undefined;
+    for (let i = snap.rows.length - 1; i >= 0; i--) {
+      const row = snap.rows[i];
+      if (row?.kind === "user") break;
+      if (row?.kind === "assistant") {
+        last = row;
+        break;
+      }
+    }
+    if (last?.status !== "stop") return;
+    const markdown = last.blocks
+      .flatMap((block) => (block.kind === "text" ? [block.text] : []))
+      .join("\n\n")
+      .trim();
+    if (markdown === "") return;
+    this.host.applyDeltas([{ t: "set", key: "plan", value: { rowId: last.id, markdown } }]);
+  }
+
+  async resolvePlan(action: PlanAction, feedback: string | undefined): Promise<IntentResult<"plan.resolve">> {
+    const busy = this.idle("acting on the plan");
+    if (busy) return busy;
+    const dismiss = () => {
+      if (this.host.current().plan) this.host.applyDeltas([{ t: "unset", key: "plan" }]);
+    };
+    switch (action) {
+      case "keepPlanning":
+        dismiss();
+        return done();
+      case "revise": {
+        const text = feedback?.trim() ?? "";
+        if (text === "") return fail("invalid", "a revision needs feedback");
+        dismiss();
+        if (this.host.current().mode !== "plan") {
+          const mode = await this.host.setMode("plan");
+          if (!mode.ok) return mode;
+        }
+        const sent = await this.host.send(text, "auto");
+        return sent.ok ? done() : sent;
+      }
+      case "execute":
+      case "executeAcceptEdits": {
+        const mode: PermissionMode = action === "execute" ? "ask" : "acceptEdits";
+        if (!this.host.current().modes.includes(mode)) return fail("refused", `mode ${mode} is not available here`);
+        dismiss();
+        const switched = await this.host.setMode(mode);
+        if (!switched.ok) return switched;
+        const sent = await this.host.send(EXECUTE_PLAN_TEXT, "auto");
+        return sent.ok ? done() : sent;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Retry
+  // ---------------------------------------------------------------------------------------------
+
+  async retry(rowId: RowId, how: "again" | "continue"): Promise<IntentResult<"retry">> {
+    const rows = this.host.current().rows;
+    const at = rows.findIndex((row) => row.id === rowId);
+    const row = rows[at];
+    if (!row) return fail("notFound", `row ${rowId} is not loaded`);
+    if (row.kind !== "assistant") return fail("invalid", `row ${rowId} is not an assistant message`);
+    const busy = this.idle("retrying");
+    if (busy) return busy;
+
+    if (how === "continue") {
+      if (row.status !== "length") return fail("invalid", "only a reply cut off by the length limit can continue");
+      const sent = await this.host.send(CONTINUE_TEXT, "auto");
+      return sent.ok ? done() : sent;
+    }
+
+    if (row.status !== "error" && row.status !== "aborted")
+      return fail("invalid", "only a failed reply can be retried");
+    let user: UserRowVM | undefined;
+    for (let i = at - 1; i >= 0; i--) {
+      const candidate = rows[i];
+      if (candidate?.kind === "user") {
+        user = candidate;
+        break;
+      }
+    }
+    if (!user) return fail("notFound", "no request to send again");
+    const text = user.sentText !== "" ? user.sentText : user.text;
+    const isLast = !rows.slice(at + 1).some((r) => r.kind === "user" || r.kind === "assistant");
+    if (isLast && user.entryId !== undefined) {
+      // The failed turn is the latest one: go back to just before its request and send it again, so the model sees
+      // the request once. The failed attempt stays in the session as a sibling branch.
+      const moved = await this.navigate({ name: "navigate", targetId: user.entryId }, true);
+      if (!moved.ok) return moved;
+      if (moved.data.cancelled) return done();
+    }
+    const sent = await this.host.send(text, "auto");
+    return sent.ok ? done() : sent;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Native diff
+  // ---------------------------------------------------------------------------------------------
+
+  async openApprovalDiff(id: ApprovalId): Promise<IntentResult<"approval.openDiff">> {
+    const gate = this.host.approvals.pendingGate(id);
+    const vm = this.host.approvals.pendingVM(id);
+    if (!gate || !vm) return fail("notFound", `approval ${id} is not pending`);
+    const preview = gate.request.preview;
+    if (!preview || preview.omitted !== undefined || preview.after === undefined) {
+      return fail("refused", "no diff is available for this change (no preview, too large, or binary)");
+    }
+    const key = `${this.host.key}/${id}`;
+    const rev = vm.rev;
+    this.openDiffs.set(id, { key, rev });
+    try {
+      await this.host.deps.actions.openDiff({
+        path: preview.path,
+        before: preview.before ?? null,
+        after: preview.after,
+        title: displayPath(preview.path, this.host.cwd),
+        approvalId: id,
+        key,
+        onDecision: (decision) => this.decideFromEditor(id, rev, decision),
+      });
+    } catch (error) {
+      this.openDiffs.delete(id);
+      return errorReply(error);
+    }
+    return done();
+  }
+
+  /** Accept / Reject in the diff editor: the same approval the dock shows. */
+  private decideFromEditor(id: ApprovalId, rev: number, decision: DiffDecision): void {
+    const vm: ApprovalVM | undefined = this.host.approvals.pendingVM(id);
+    if (!vm || vm.rev !== rev) {
+      this.host.deps.logger.info(`diff editor decision for ${id} ignored: the proposal changed or was decided`);
+      return;
+    }
+    const result: ResolveResult = decision.accept
+      ? this.host.approvals.resolve(id, "allow", decision.content !== undefined ? { content: decision.content } : {})
+      : this.host.approvals.resolve(id, "deny", {});
+    if (!result.ok) this.host.deps.logger.warn(`resolving ${id} from the diff editor failed: ${result.error.message}`);
+  }
+
+  async openToolDiff(toolCallId: ToolCallId): Promise<IntentResult<"open.diff">> {
+    const tool = this.host.transcript.getTool(toolCallId);
+    const approvalId = tool?.call.approvalId;
+    if (approvalId !== undefined && this.host.approvals.pendingVM(approvalId)) return this.openApprovalDiff(approvalId);
+    const store = this.store;
+    if (!store) return fail("notFound", "checkpoints are not available");
+    await this.recorder?.flushed();
+    const records = await store.records();
+    const rowTs = tool ? this.findRow(tool.rowId)?.ts : undefined;
+    const change = findChange(records, toolCallId, this.host.current().session?.id, tool?.call.t0 ?? rowTs);
+    if (!change) return fail("notFound", "this change has no checkpoint");
+    const before = change.pre === null ? null : await store.readBlob(change.pre);
+    if (before === undefined) return fail("notFound", "the content before the change is no longer stored");
+    const after = change.postHash === null ? null : await store.readBlob(change.postHash);
+    if (after === undefined) return fail("notFound", "the content after the change is not stored");
+    try {
+      await this.host.deps.actions.openDiff({
+        path: change.path,
+        before: before === null ? null : Buffer.from(before).toString("utf8"),
+        after: after === null ? "" : Buffer.from(after).toString("utf8"),
+        title: displayPath(path.normalize(change.path), this.host.cwd),
+        key: `${this.host.key}/tool/${toolCallId}`,
+      });
+    } catch (error) {
+      return errorReply(error);
+    }
+    return done();
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Extension dialogs
+  // ---------------------------------------------------------------------------------------------
+
+  openDialogInEditor(id: DialogId): IntentResult<"dialog.openInEditor"> {
+    const dialog = this.host.current().dialogs.find((d) => d.id === id);
+    if (!dialog) return fail("notFound", `dialog ${id} is not open`);
+    if (dialog.method !== "editor") return fail("invalid", "only editor dialogs open in an editor");
+    if (dialog.expired) return fail("expired", `dialog ${id} timed out`);
+    const actions = this.host.deps.actions;
+    if (!actions.editDialogText) return fail("failed", "editing in an editor tab is not available");
+    void actions.editDialogText({ title: dialog.title, text: dialog.prefill ?? "" }).then(
+      (text) => {
+        if (text === undefined) return;
+        const answered = this.host.extui.answerValue(id, text);
+        if (!answered.ok)
+          this.host.deps.logger.info(`dialog ${id} was not answered from the editor: ${answered.error.message}`);
+      },
+      (error: unknown) => this.host.deps.logger.warn("editing a dialog's text failed", error),
+    );
+    return done();
+  }
+}
+
+/** Maps a failed bridge op to a reply. */
+function bridgeFailure(error: unknown): Failure {
+  if (error instanceof BridgeNotReadyError) return fail("notReady", error.message);
+  if (error instanceof BridgeOpError) return fail("failed", `${error.op}: ${error.message}`);
+  return errorReply(error);
+}
+
+function isUserMessage(entry: SessionEntry): boolean {
+  return entry.type === "message" && (entry as { message?: { role?: unknown } }).message?.role === "user";
+}
+
+/** For every user message in the tree with siblings: its 1-based position among the user children of its parent. */
+export function userSiblings(tree: readonly SessionTreeNode[]): Map<EntryId, { index: number; count: number }> {
+  const groups = new Map<EntryId | null, EntryId[]>();
+  const add = (parent: EntryId | null, node: SessionTreeNode) => {
+    if (!isUserMessage(node.entry)) return;
+    const list = groups.get(parent) ?? [];
+    list.push(node.entry.id);
+    groups.set(parent, list);
+  };
+  const queue: SessionTreeNode[] = [];
+  for (const root of tree) {
+    add(null, root);
+    queue.push(root);
+  }
+  for (let i = 0; i < queue.length; i++) {
+    const node = queue[i];
+    if (!node) continue;
+    for (const child of node.children) {
+      add(node.entry.id, child);
+      queue.push(child);
+    }
+  }
+  const out = new Map<EntryId, { index: number; count: number }>();
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    for (const [index, id] of list.entries()) out.set(id, { index: index + 1, count: list.length });
+  }
+  return out;
+}
+
+/** The `index`-th (1-based) user message among the siblings of `entryId`. */
+export function siblingAt(
+  tree: readonly SessionTreeNode[],
+  entryId: EntryId,
+  index: number,
+): SessionTreeNode | undefined {
+  let found: SessionTreeNode[] | undefined;
+  const visit: { node: SessionTreeNode; siblings: readonly SessionTreeNode[] }[] = tree.map((node) => ({
+    node,
+    siblings: tree,
+  }));
+  while (visit.length > 0 && !found) {
+    const item = visit.pop();
+    if (!item) break;
+    if (item.node.entry.id === entryId) {
+      found = item.siblings.filter((n) => isUserMessage(n.entry));
+      break;
+    }
+    for (const child of item.node.children) visit.push({ node: child, siblings: item.node.children });
+  }
+  return found?.[index - 1];
+}
+
+/** The most recently written leaf below a node: where its branch currently ends. */
+export function latestLeaf(node: SessionTreeNode): SessionEntry {
+  let best: { entry: SessionEntry; ts: number; order: number } | undefined;
+  let order = 0;
+  const stack: SessionTreeNode[] = [node];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) break;
+    order += 1;
+    if (current.children.length === 0) {
+      const ts = Date.parse(current.entry.timestamp);
+      const score = Number.isFinite(ts) ? ts : 0;
+      if (!best || score > best.ts || (score === best.ts && order > best.order)) {
+        best = { entry: current.entry, ts: score, order };
+      }
+    }
+    for (const child of current.children) stack.push(child);
+  }
+  return best?.entry ?? node.entry;
+}

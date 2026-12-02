@@ -4,23 +4,7 @@
 import type { IntentKind } from "@shared/protocol/intents";
 import { fail, type HandlerTable } from "./context";
 
-export const LATER_INTENTS = [
-  "rewind",
-  "fork",
-  "branch.switch",
-  "tree.navigate",
-  "label.set",
-  "mention.search",
-  "attach.add",
-  "attach.addImage",
-  "attach.set",
-  "attach.remove",
-  "plan.resolve",
-  "approval.openDiff",
-  "open.diff",
-  "dialog.openInEditor",
-  "retry",
-] as const satisfies readonly IntentKind[];
+export const LATER_INTENTS = [] as const satisfies readonly IntentKind[];
 
 type LaterKind = (typeof LATER_INTENTS)[number];
 

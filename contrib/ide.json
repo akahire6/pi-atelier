@@ -1,0 +1,136 @@
+{
+  "contributes": {
+    "commands": [
+      {
+        "command": "piAtelier.addSelectionToChat",
+        "title": "%ide.command.addSelectionToChat%",
+        "category": "%ide.category%",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "piAtelier.addFileToChat",
+        "title": "%ide.command.addFileToChat%",
+        "category": "%ide.category%",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "piAtelier.addTerminalSelectionToChat",
+        "title": "%ide.command.addTerminalSelectionToChat%",
+        "category": "%ide.category%"
+      },
+      {
+        "command": "piAtelier.insertMention",
+        "title": "%ide.command.insertMention%",
+        "category": "%ide.category%"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "piAtelier.addSelectionToChat",
+        "key": "alt+l",
+        "when": "editorTextFocus"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "piAtelier.addSelectionToChat",
+          "when": "editorHasSelection && resourceScheme == file",
+          "group": "9_piAtelier@1"
+        },
+        {
+          "command": "piAtelier.insertMention",
+          "when": "resourceScheme == file",
+          "group": "9_piAtelier@2"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "piAtelier.addFileToChat",
+          "when": "resourceScheme == file",
+          "group": "9_piAtelier@1"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "piAtelier.addFileToChat",
+          "when": "resourceScheme == file",
+          "group": "9_piAtelier@1"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "piAtelier.addFileToChat",
+          "when": "resourceScheme == file || resourceScheme == vscode-remote",
+          "group": "5_chat@10"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "piAtelier.addFileToChat",
+          "when": "resourceScheme == file || resourceScheme == vscode-remote",
+          "group": "z_chat@10"
+        }
+      ],
+      "terminal/context": [
+        {
+          "command": "piAtelier.addTerminalSelectionToChat",
+          "when": "terminalTextSelected",
+          "group": "9_piAtelier@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "piAtelier.addTerminalSelectionToChat",
+          "when": "terminalIsOpen"
+        }
+      ]
+    },
+    "configuration": [
+      {
+        "id": "piAtelier.context",
+        "title": "%ide.config.title%",
+        "order": 4,
+        "properties": {
+          "piAtelier.context.attachSelection": {
+            "type": "string",
+            "enum": ["off", "suggest", "auto"],
+            "enumDescriptions": [
+              "%ide.config.attachSelection.off%",
+              "%ide.config.attachSelection.suggest%",
+              "%ide.config.attachSelection.auto%"
+            ],
+            "default": "auto",
+            "markdownDescription": "%ide.config.attachSelection%",
+            "order": 1
+          },
+          "piAtelier.context.attachActiveFile": {
+            "type": "string",
+            "enum": ["off", "suggest", "auto"],
+            "enumDescriptions": [
+              "%ide.config.attachActiveFile.off%",
+              "%ide.config.attachActiveFile.suggest%",
+              "%ide.config.attachActiveFile.auto%"
+            ],
+            "default": "suggest",
+            "markdownDescription": "%ide.config.attachActiveFile%",
+            "order": 2
+          },
+          "piAtelier.context.selectionAutoMaxTokens": {
+            "type": "number",
+            "minimum": 0,
+            "default": 8000,
+            "markdownDescription": "%ide.config.selectionAutoMaxTokens%",
+            "order": 3
+          },
+          "piAtelier.context.respectGitIgnore": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%ide.config.respectGitIgnore%",
+            "order": 4
+          }
+        }
+      }
+    ]
+  }
+}

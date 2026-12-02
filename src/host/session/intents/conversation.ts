@@ -1,12 +1,14 @@
 // Conversation intents: send, stop, user shell commands, compaction, built-in slash commands.
 
 import { PERMISSION_MODES, type PermissionMode } from "@shared/protocol/common";
+import { sendWithAttachments } from "./attachments";
 import { done, fail, type HandlerTable, withConnection } from "./context";
 
 export const conversationHandlers = {
   send: (ctx, intent) => {
     if (intent.text.trim() === "") return fail("invalid", "send: empty message");
-    return ctx.send(intent.text, intent.delivery);
+    // The tray's `on` chips are expanded into the message (src/host/ide/prompt.ts).
+    return sendWithAttachments(ctx, intent);
   },
 
   abort: async (ctx) => {

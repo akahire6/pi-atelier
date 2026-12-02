@@ -1,0 +1,123 @@
+// File access for checkpoints: hashing, snapshots with the size and binary limits, writes for a restore.
+// Everything goes through `FileOps` so tests can use an in-memory file system.
+
+import { createHash } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { type BlobHash, CHECKPOINT_LIMITS } from "@shared/checkpoint";
+
+export interface FileOps {
+  /** File bytes, or null when the file does not exist. Other failures throw. */
+  read(abs: string): Promise<Buffer | null>;
+  /** Size of a regular file, or null when there is none (missing, or a directory). */
+  size(abs: string): Promise<number | null>;
+  /** Writes the bytes, creating parent folders. An existing file keeps its permissions. */
+  write(abs: string, data: Buffer): Promise<void>;
+  /** Deletes a file; a missing file is not an error. */
+  remove(abs: string): Promise<void>;
+}
+
+function isMissing(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
+export const nodeFileOps: FileOps = {
+  async read(abs) {
+    try {
+      return await fs.readFile(abs);
+    } catch (error) {
+      if (isMissing(error)) return null;
+      throw error;
+    }
+  },
+  async size(abs) {
+    try {
+      const stat = await fs.stat(abs);
+      return stat.isFile() ? stat.size : null;
+    } catch (error) {
+      if (isMissing(error)) return null;
+      throw error;
+    }
+  },
+  async write(abs, data) {
+    await fs.mkdir(path.dirname(abs), { recursive: true });
+    await fs.writeFile(abs, data);
+  },
+  async remove(abs) {
+    try {
+      await fs.unlink(abs);
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+    }
+  },
+};
+
+export function sha256(data: Uint8Array): BlobHash {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
+
+/** NUL bytes in the first 8000 bytes, or bytes that are not valid UTF-8 (the bridge uses the same test). */
+export function isBinary(data: Uint8Array): boolean {
+  if (data.subarray(0, 8000).includes(0)) return true;
+  try {
+    strictUtf8.decode(data);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/** The form paths take in the journal: absolute, forward slashes. */
+export function journalPath(abs: string): string {
+  return path.resolve(abs).replace(/\\/g, "/");
+}
+
+/** What a file holds right now, as far as checkpoints are concerned. */
+export type FileSnapshot =
+  | { kind: "absent" }
+  /** Text within the size limit: can be stored as a blob. */
+  | { kind: "content"; data: Buffer; hash: BlobHash }
+  /** Too large or binary: never stored. `hash` is the content hash (for conflict checks). */
+  | { kind: "tooLarge"; hash: BlobHash }
+  | { kind: "binary"; hash: BlobHash }
+  | { kind: "unreadable"; error: string };
+
+export async function snapshotFile(
+  ops: FileOps,
+  abs: string,
+  maxBytes: number = CHECKPOINT_LIMITS.maxFileBytes,
+): Promise<FileSnapshot> {
+  let data: Buffer | null;
+  try {
+    data = await ops.read(abs);
+  } catch (error) {
+    return { kind: "unreadable", error: error instanceof Error ? error.message : String(error) };
+  }
+  if (data === null) return { kind: "absent" };
+  const hash = sha256(data);
+  if (data.length > maxBytes) return { kind: "tooLarge", hash };
+  if (isBinary(data)) return { kind: "binary", hash };
+  return { kind: "content", data, hash };
+}
+
+/** Current content hash: null when the file does not exist, undefined when it cannot be read. */
+export function snapshotHash(snapshot: FileSnapshot): BlobHash | null | undefined {
+  switch (snapshot.kind) {
+    case "absent":
+      return null;
+    case "unreadable":
+      return undefined;
+    default:
+      return snapshot.hash;
+  }
+}
+
+/** `path` relative to `cwd` when it is inside it (forward slashes), otherwise unchanged. For display. */
+export function displayPath(abs: string, cwd: string): string {
+  const rel = path.relative(cwd, abs);
+  if (rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)) return rel.replace(/\\/g, "/");
+  return abs;
+}

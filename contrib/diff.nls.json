@@ -1,0 +1,6 @@
+{
+  "diff.category": "Pi Atelier",
+  "diff.command.accept": "Accept Proposed Change",
+  "diff.command.reject": "Reject Proposed Change",
+  "diff.command.dialogDone": "Done: Send the Text to the Pi Extension"
+}

@@ -10,6 +10,7 @@ const projects = [
   "src/pi-extensions/tsconfig.json",
   "src/webview/tsconfig.json",
   "test/tsconfig.json",
+  "test/integration/tsconfig.json",
 ];
 
 const only = process.argv.slice(2);

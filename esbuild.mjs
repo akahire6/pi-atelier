@@ -28,6 +28,9 @@ const hostConfig = {
   format: "cjs",
   target: "node20",
   external: ["vscode"],
+  // Prefer ESM entries: jsonc-parser's UMD "main" loads ./impl/* with a runtime require that bundling breaks
+  // (the extension failed to activate in VS Code with "Cannot find module './impl/format'").
+  mainFields: ["module", "main"],
 };
 
 /**

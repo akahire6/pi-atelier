@@ -1,0 +1,11 @@
+{
+  "This diff has no proposal waiting for a decision.": "この差分には判断待ちの提案がありません。",
+  "{0} (current ↔ proposed by Pi)": "{0} (現在 ↔ Pi の提案)",
+  "{0} (before ↔ after Pi's change)": "{0} (Pi の変更前 ↔ 変更後)",
+  "$(check) Done: answer “{0}”": "$(check) 完了: 「{0}」に回答",
+  "Overwrite": "上書き",
+  "Keep Their Changes": "現在の内容を残す",
+  "1 file changed outside the agent after this checkpoint.": "このチェックポイントの後、エージェント以外によって 1 個のファイルが変更されています。",
+  "{0} files changed outside the agent after this checkpoint.": "このチェックポイントの後、エージェント以外によって {0} 個のファイルが変更されています。",
+  "Overwrite them with the checkpoint, or keep their current content?": "チェックポイントの内容で上書きしますか？それとも現在の内容を残しますか？"
+}

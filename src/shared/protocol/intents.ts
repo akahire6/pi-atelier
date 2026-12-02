@@ -187,6 +187,10 @@ export type Intent =
   | { kind: "tree.navigate"; entryId: EntryId; summarize: SummarizeMode; instructions?: string }
   /** Set or clear (`null`) the label of a row's entry. */
   | { kind: "label.set"; rowId: RowId; label: string | null }
+  /** Set or clear (`null`) the label of any session entry, loaded as a row or not (the session tree view). */
+  | { kind: "label.setEntry"; entryId: EntryId; label: string | null }
+  /** Start a new session from a user message entry, loaded as a row or not (the session tree view). */
+  | { kind: "fork.entry"; entryId: EntryId }
 
   // --- attachments ----------------------------------------------------------------------------
   | { kind: "mention.search"; query: string; limit?: number }
@@ -233,6 +237,7 @@ export interface IntentReplies {
   /** `conflicts` lists files that changed outside the agent and were left alone. */
   rewind: { restoredFiles: number; conflicts: string[]; cancelled: boolean };
   fork: { cancelled: boolean };
+  "fork.entry": { cancelled: boolean };
   "tree.navigate": { cancelled: boolean };
   "branch.switch": { cancelled: boolean };
 }
@@ -359,6 +364,8 @@ const INTENT_FIELDS: { [K in IntentKind]: FieldsOf<K> } = {
   "branch.switch": { rowId: req(id), index: req(int(1, 10_000)) },
   "tree.navigate": { entryId: req(id), summarize: req(oneOf(SUMMARIZE_MODES)), instructions: opt(text) },
   "label.set": { rowId: req(id), label: req(nullable(str(INTENT_LIMITS.idChars))) },
+  "label.setEntry": { entryId: req(id), label: req(nullable(str(INTENT_LIMITS.idChars))) },
+  "fork.entry": { entryId: req(id) },
 
   "mention.search": { query: req(str(INTENT_LIMITS.idChars)), limit: opt(int(1, 200)) },
   "attach.add": { source: req(oneOf(ATTACH_SOURCES)), path: opt(str(INTENT_LIMITS.pathChars, 1)) },
