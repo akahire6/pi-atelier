@@ -1,0 +1,15 @@
+# Allow-list: exclude everything, then re-include only what ships.
+**
+!dist/**
+!media/**
+!l10n/**
+!package.json
+!package.nls.json
+!package.nls.*.json
+!README.md
+!README.ja.md
+!CHANGELOG.md
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+dist/**/*.map
+dist/meta/**

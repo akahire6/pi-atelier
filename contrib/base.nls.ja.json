@@ -1,0 +1,5 @@
+{
+  "extension.displayName": "Pi Atelier",
+  "extension.description": "Pi コーディングエージェントのためのチャット作業場。diff 承認、チェックポイント、ローカル LLM 設定、Web 検索、MCP に対応。",
+  "capabilities.untrustedWorkspaces": "信頼されていないワークスペースでは、プロジェクト内の Pi リソース(.pi)を読み込まず、ツール呼び出しを自動承認しません。"
+}

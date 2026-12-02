@@ -1,0 +1,5 @@
+{
+  "capabilities.untrustedWorkspaces": "In untrusted workspaces Pi Atelier ignores project-local Pi resources (.pi) and never auto-approves tool calls.",
+  "extension.description": "A chat workbench for the Pi coding agent: diff approvals, checkpoints, local LLM setup, web search and MCP.",
+  "extension.displayName": "Pi Atelier"
+}
