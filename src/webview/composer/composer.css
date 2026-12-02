@@ -1,0 +1,674 @@
+/* Composer (lane 7). Tokens only (`--pia-*`), VS Code font variables and codicons. */
+
+.pia-composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-3);
+  min-width: 0;
+}
+
+/* --- queue strip ----------------------------------------------------------------------------- */
+
+.pia-queue__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pia-queue__item {
+  display: flex;
+  gap: var(--pia-space-3);
+  align-items: center;
+  min-width: 0;
+  padding: var(--pia-space-1) var(--pia-space-2) var(--pia-space-1) var(--pia-space-3);
+  border: 1px dashed var(--pia-border);
+  border-radius: var(--pia-radius);
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-queue__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pia-queue__edit {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--pia-space-2);
+  min-width: 0;
+}
+
+.pia-queue__field {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+}
+
+.pia-queue__edit-actions {
+  display: flex;
+  gap: var(--pia-space-2);
+  justify-content: flex-end;
+}
+
+/* --- frame: tray + editor -------------------------------------------------------------------- */
+
+.pia-composer__frame {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-2);
+  padding: var(--pia-space-2);
+  border: 1px solid var(--pia-input-border);
+  border-radius: var(--pia-radius-lg);
+  background: var(--pia-input-bg);
+  color: var(--pia-input-fg);
+}
+
+.pia-composer__frame:focus-within {
+  border-color: var(--pia-focus);
+}
+
+/* --- tray ------------------------------------------------------------------------------------ */
+
+.pia-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pia-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  height: 22px;
+  border: 1px solid var(--pia-border);
+  border-radius: var(--pia-radius);
+  background: var(--pia-mention-bg);
+  color: var(--pia-mention-fg);
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-chip.is-suggested {
+  border-style: dashed;
+  background: transparent;
+  color: var(--pia-fg-muted);
+}
+
+.pia-chip.is-warning {
+  border-color: var(--pia-warning-border);
+}
+
+.pia-chip__main {
+  display: inline-flex;
+  gap: var(--pia-space-1);
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  padding: 0 var(--pia-space-1) 0 var(--pia-space-3);
+  border: 0;
+  border-radius: var(--pia-radius) 0 0 var(--pia-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+span.pia-chip__main {
+  cursor: default;
+}
+
+button.pia-chip__main:hover {
+  background: var(--pia-toolbar-hover-bg);
+}
+
+.pia-chip__main .pia-codicon {
+  font-size: 14px;
+}
+
+.pia-chip.is-warning .pia-chip__main > .pia-codicon:first-child {
+  color: var(--pia-warning);
+}
+
+.pia-chip__label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pia-chip__tooltip {
+  white-space: pre-line;
+}
+
+.pia-chip .pia-chip__remove {
+  width: 20px;
+  height: 20px;
+  color: inherit;
+}
+
+/* --- editor: textarea over its highlight underlay (README §10 b) ------------------------------- */
+
+.pia-composer__box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-1);
+  border-radius: var(--pia-radius);
+}
+
+.pia-composer__box.is-dragging {
+  outline: 1px dashed var(--pia-focus);
+  outline-offset: 2px;
+}
+
+.pia-editor {
+  position: relative;
+  min-width: 0;
+}
+
+/* Both layers MUST share this box model, or the highlights drift from the text. */
+.pia-editor__layer {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: var(--pia-space-2) var(--pia-space-3);
+  border: 1px solid transparent;
+  font-family: var(--pia-font);
+  font-size: var(--pia-font-size);
+  font-weight: var(--pia-font-weight);
+  line-height: var(--pia-line-height);
+  letter-spacing: normal;
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  line-break: strict;
+  text-rendering: auto;
+  scrollbar-gutter: stable;
+}
+
+.pia-editor[data-mode="shell"] .pia-editor__layer {
+  font-family: var(--pia-mono);
+  font-size: var(--pia-mono-size);
+}
+
+.pia-editor__mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: transparent;
+  pointer-events: none;
+  user-select: none;
+}
+
+.pia-editor__input {
+  position: relative;
+  display: block;
+  min-height: calc(var(--pia-font-size) * var(--pia-line-height) + 2 * var(--pia-space-2) + 2px);
+  max-height: min(40vh, 320px);
+  overflow-y: auto;
+  resize: none;
+  outline: none;
+  background: transparent;
+  color: var(--pia-input-fg);
+  caret-color: var(--pia-input-fg);
+  field-sizing: content;
+}
+
+/* The frame around the editor shows focus (`:focus-within`); no second ring inside it. */
+.pia-composer .pia-editor__input:focus-visible {
+  outline: none;
+}
+
+.pia-editor__input::placeholder {
+  color: var(--pia-input-placeholder);
+  opacity: 1;
+}
+
+/* Tokens are tinted, not recolored: the textarea keeps drawing its own text (and the IME preedit). Padding would
+   change the line layout, so the visual padding is a box-shadow. */
+.pia-editor__token {
+  padding: 0;
+  border-radius: 3px;
+  background: var(--pia-mention-bg);
+  box-shadow: 0 0 0 1px var(--pia-mention-bg);
+  color: transparent;
+}
+
+.pia-editor__token[data-token="shell"],
+.pia-editor__token[data-token="command"] {
+  background: var(--pia-info-bg);
+  box-shadow: 0 0 0 1px var(--pia-info-border);
+}
+
+.pia-editor__anchor {
+  display: inline;
+}
+
+.pia-composer__hint {
+  display: flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+  padding: 0 var(--pia-space-3);
+  color: var(--pia-fg-muted);
+  font-size: var(--pia-font-size-sm);
+}
+
+/* --- controls row ---------------------------------------------------------------------------- */
+
+.pia-composer__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-2);
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.pia-composer__pickers {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: nowrap;
+  gap: var(--pia-space-1);
+  align-items: center;
+  min-width: 0;
+}
+
+.pia-composer__send {
+  display: flex;
+  flex: none;
+  gap: var(--pia-space-2);
+  align-items: center;
+  margin-left: auto;
+}
+
+.pia-picker.pia-button {
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 var(--pia-space-3);
+  color: var(--pia-fg-muted);
+}
+
+.pia-picker.pia-button:hover:not(:disabled),
+.pia-picker.pia-button[data-popup-open] {
+  color: var(--pia-fg);
+}
+
+.pia-picker .pia-button__label {
+  display: inline-flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.pia-picker__label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pia-picker--model {
+  flex: 0 1 auto;
+  max-width: 220px;
+}
+
+.pia-picker--thinking,
+.pia-composer__mode {
+  flex: none;
+}
+
+.pia-composer__mode {
+  display: inline-flex;
+  align-items: center;
+}
+
+.pia-picker__chevron {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.pia-health {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--vscode-contrastBorder, transparent);
+  border-radius: 50%;
+  background: var(--pia-fg-muted);
+}
+
+.pia-health[data-health="ok"] {
+  background: var(--pia-success);
+}
+
+.pia-health[data-health="down"],
+.pia-health[data-health="authFailed"] {
+  background: var(--pia-error);
+}
+
+.pia-health[data-health="loading"] {
+  background: var(--pia-warning);
+}
+
+/* Narrow sidebars: pickers shrink to their essentials. */
+@container pia-app (max-width: 360px) {
+  .pia-composer__pickers {
+    flex-wrap: wrap;
+  }
+
+  .pia-picker--model {
+    max-width: 100%;
+  }
+
+  .pia-picker--thinking .pia-picker__label {
+    display: none;
+  }
+}
+
+/* --- caret popups (portal on <body>; tokens come from .pia-popup) ----------------------------- */
+
+.pia-suggest {
+  z-index: var(--pia-z-popup);
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: 220px;
+  padding: var(--pia-space-2);
+}
+
+.pia-suggest__list {
+  overflow: auto;
+}
+
+.pia-suggest__status {
+  padding: var(--pia-space-2) var(--pia-space-3);
+  color: var(--pia-fg-muted);
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-suggest__message {
+  display: inline-flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+}
+
+.pia-suggest__option {
+  display: flex;
+  gap: var(--pia-space-3);
+  align-items: flex-start;
+  padding: 3px var(--pia-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--pia-radius);
+  cursor: default;
+}
+
+.pia-suggest__option[data-active] {
+  border-color: var(--pia-highlight-border);
+  background: var(--pia-highlight-bg);
+  color: var(--pia-highlight-fg);
+  outline: 1px dotted var(--pia-contrast-active-border);
+  outline-offset: -1px;
+}
+
+.pia-suggest__option.is-dimmed {
+  color: var(--pia-fg-disabled);
+}
+
+.pia-suggest__option.is-dimmed[data-active] {
+  color: var(--pia-highlight-fg);
+  opacity: 0.8;
+}
+
+.pia-suggest__icon {
+  margin-top: 2px;
+}
+
+.pia-suggest__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pia-suggest__label,
+.pia-suggest__detail {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pia-suggest__detail,
+.pia-suggest__arg {
+  color: var(--pia-fg-muted);
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-suggest__option[data-active] .pia-suggest__detail,
+.pia-suggest__option[data-active] .pia-suggest__arg {
+  color: inherit;
+  opacity: 0.85;
+}
+
+.pia-suggest__badges {
+  display: flex;
+  flex: none;
+  gap: var(--pia-space-1);
+  align-items: center;
+}
+
+/* --- model picker popover -------------------------------------------------------------------- */
+
+.pia-model-picker.pia-popover {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-2);
+  width: min(380px, calc(100vw - 16px));
+  padding: var(--pia-space-3);
+}
+
+.pia-model-picker__search {
+  width: 100%;
+}
+
+.pia-model-picker__list {
+  max-height: 300px;
+  overflow: auto;
+}
+
+.pia-model-picker__provider {
+  padding: var(--pia-space-2) var(--pia-space-3) var(--pia-space-1);
+  color: var(--pia-fg-muted);
+  font-size: var(--pia-font-size-xs);
+  font-weight: var(--pia-font-weight-strong);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.pia-model-option {
+  display: flex;
+  gap: var(--pia-space-3);
+  align-items: flex-start;
+  padding: 3px var(--pia-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--pia-radius);
+  cursor: default;
+}
+
+.pia-model-option.is-active {
+  border-color: var(--pia-highlight-border);
+  background: var(--pia-highlight-bg);
+  color: var(--pia-highlight-fg);
+  outline: 1px dotted var(--pia-contrast-active-border);
+  outline-offset: -1px;
+}
+
+.pia-model-option__check {
+  margin-top: 2px;
+}
+
+.pia-model-option__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pia-model-option__name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pia-model-option__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--pia-space-3);
+  color: var(--pia-fg-muted);
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-model-option.is-active .pia-model-option__meta {
+  color: inherit;
+  opacity: 0.85;
+}
+
+.pia-model-option__badges {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--pia-space-1);
+  justify-content: flex-end;
+  max-width: 45%;
+}
+
+.pia-model-picker__status {
+  display: flex;
+  gap: var(--pia-space-3);
+  align-items: center;
+  color: var(--pia-fg-muted);
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-model-picker__status:empty {
+  display: none;
+}
+
+/* --- context meter (footer) ------------------------------------------------------------------ */
+
+.pia-meter {
+  display: inline-flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+  height: 18px;
+  padding: 0 var(--pia-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--pia-radius);
+  background: transparent;
+  color: var(--pia-fg-muted);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.pia-meter:hover,
+.pia-meter[data-popup-open] {
+  background: var(--pia-toolbar-hover-bg);
+  color: var(--pia-fg);
+}
+
+.pia-meter__bar {
+  position: relative;
+  width: 48px;
+  height: 4px;
+  overflow: hidden;
+  border: 1px solid var(--vscode-contrastBorder, transparent);
+  border-radius: 2px;
+  background: var(--pia-border);
+}
+
+.pia-meter__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--pia-progress);
+}
+
+.pia-meter[data-tone="warning"] .pia-meter__fill {
+  background: var(--pia-warning);
+}
+
+.pia-meter[data-tone="error"] .pia-meter__fill {
+  background: var(--pia-error);
+}
+
+.pia-meter[data-tone="error"] {
+  color: var(--pia-error);
+}
+
+.pia-meter[data-tone="unknown"] .pia-meter__bar {
+  border-style: dashed;
+}
+
+@container pia-app (max-width: 360px) {
+  .pia-meter__bar {
+    width: 28px;
+  }
+}
+
+.pia-meter-popover.pia-popover {
+  width: min(300px, calc(100vw - 16px));
+}
+
+.pia-meter-details__list {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--pia-space-1) var(--pia-space-5);
+  margin: 0 0 var(--pia-space-4);
+  font-variant-numeric: tabular-nums;
+}
+
+.pia-meter-details__list dt {
+  color: var(--pia-fg-muted);
+}
+
+.pia-meter-details__list dd {
+  margin: 0;
+  text-align: end;
+}
+
+.pia-meter-details__toggle {
+  display: flex;
+  gap: var(--pia-space-3);
+  align-items: flex-start;
+  margin-bottom: var(--pia-space-4);
+}
+
+.pia-meter-details__toggle input {
+  margin: 3px 0 0;
+  accent-color: var(--pia-focus);
+}
+
+.pia-meter-details__toggle label {
+  display: flex;
+  flex-direction: column;
+}
+
+.pia-meter-details__hint {
+  color: var(--pia-fg-muted);
+  font-size: var(--pia-font-size-sm);
+  line-break: strict;
+  overflow-wrap: anywhere;
+}
+
+.pia-meter-details__actions {
+  display: flex;
+  justify-content: flex-end;
+}

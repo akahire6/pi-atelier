@@ -1,6 +1,28 @@
-// PLACEHOLDER (lane 4). Lane 7 replaces this file; keep the export names and props. See src/webview/README.md.
-import type { ReactNode } from "react";
-import { useLocalUi } from "../platform";
+// The composer (design §9, wireframe §6.1): queue strip, attachment tray, the editor, and the controls row
+// (mode picker from lane 8, model picker, thinking level picker, send / stop). `ContextMeter` is the footer slot.
+//
+//   ┌ Queue: [Steer] also fix the tests [edit][×]   [Follow-up] PR text … ┐
+//   │ ┌──────────────────────────────────────────────────────────────┐   │
+//   │ │ [auth.ts ×] [image1 ×]  (+ session.ts)                        │   │  tray
+//   │ │ Message Pi (@ to mention a file, / for commands, ! for shell) │   │  editor
+//   │ └──────────────────────────────────────────────────────────────┘   │
+//   │ [Ask ▾] [● qwen3-coder ▾] [Medium ▾]                    [send] [Stop] │  controls
+//   └─────────────────────────────────────────────────────────────────────┘
+
+import * as l10n from "@vscode/l10n";
+import { memo, type ReactNode } from "react";
+import { useConfig, useLocalUi, useSnapshot } from "../platform";
+import { Button, IconButton } from "../ui";
+import { AttachmentTray } from "./AttachmentTray";
+import { type ComposerActions, useComposerActions } from "./actions";
+import { EditorBox } from "./EditorBox";
+import { ModelPicker } from "./ModelPicker";
+import { QueueStrip } from "./QueueStrip";
+import { ThinkingPicker } from "./ThinkingPicker";
+import { leadingShell } from "./text";
+import "./composer.css";
+
+export { ContextMeter } from "./ContextMeter";
 
 export interface ComposerProps {
   /** False while sending is impossible (not connected, blocking onboarding, switching session). Typing stays allowed. */
@@ -9,22 +31,72 @@ export interface ComposerProps {
   modePicker: ReactNode;
 }
 
-/** Region: queue strip, attachment tray, editor, and the controls row (mode / model / thinking pickers, send / stop). */
-export function Composer({ modePicker }: ComposerProps) {
-  const draft = useLocalUi((l) => l.draft.text);
+const SendControls = memo(function SendControls({ canSend, actions }: { canSend: boolean; actions: ComposerActions }) {
+  const hasText = useLocalUi((l) => l.draft.text.trim() !== "");
+  const shell = useLocalUi((l) => leadingShell(l.draft.text) !== null);
+  const running = useSnapshot((s) => s.run.phase !== "idle");
+  const sendKey = useConfig((c) => c.sendKey);
+  const enterWhileStreaming = useConfig((c) => c.enterWhileStreaming);
+  const chord = sendKey === "enter" ? "enter" : "mod+enter";
+
+  const sendLabel = shell
+    ? l10n.t("Run the shell command")
+    : !running
+      ? l10n.t("Send")
+      : enterWhileStreaming === "steer"
+        ? l10n.t("Steer: deliver during this run")
+        : l10n.t("Follow-up: deliver after this run");
+  const disabledReason = !canSend ? l10n.t("Pi is not ready yet.") : null;
+
   return (
-    <div
-      data-placeholder="composer"
-      className="pia-mono"
-      style={{ border: "1px dashed var(--pia-border)", padding: 8, minHeight: 48 }}
-    >
-      {draft}
-      {modePicker}
+    <div className="pia-composer__send">
+      {(!running || hasText) && (
+        <IconButton
+          icon={shell ? "terminal" : "send"}
+          variant={running ? "ghost" : "primary"}
+          size="md"
+          className="pia-composer__send-button"
+          label={sendLabel}
+          tooltip={disabledReason ?? sendLabel}
+          shortcut={chord}
+          disabled={!canSend || !hasText}
+          onClick={() => actions.submit("primary")}
+        />
+      )}
+      {running && (
+        <Button
+          variant="secondary"
+          size="sm"
+          icon="debug-stop"
+          className="pia-composer__stop"
+          title={l10n.t("Stop the agent (Esc in an empty message)")}
+          onClick={actions.stop}
+        >
+          {l10n.t("Stop")}
+        </Button>
+      )}
     </div>
   );
-}
+});
 
-/** Footer slot: the context meter (design §10). */
-export function ContextMeter(): ReactNode {
-  return null;
+/** Region: queue strip, attachment tray, editor, and the controls row (mode / model / thinking pickers, send / stop). */
+export function Composer({ canSend, modePicker }: ComposerProps) {
+  const actions = useComposerActions(canSend);
+  return (
+    <section className="pia-composer" aria-label={l10n.t("Message composer")}>
+      <QueueStrip />
+      <div className="pia-composer__frame">
+        <AttachmentTray />
+        <EditorBox canSend={canSend} actions={actions} />
+      </div>
+      <div className="pia-composer__controls">
+        <div className="pia-composer__pickers">
+          {modePicker && <span className="pia-composer__mode">{modePicker}</span>}
+          <ModelPicker />
+          <ThinkingPicker />
+        </div>
+        <SendControls canSend={canSend} actions={actions} />
+      </div>
+    </section>
+  );
 }
