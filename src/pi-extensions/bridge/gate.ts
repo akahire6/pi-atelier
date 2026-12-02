@@ -12,7 +12,7 @@ import {
   parseGateReply,
 } from "@shared/protocol/bridge";
 import { createTwoFilesPatch } from "diff";
-import { autoAllows, isBuiltin, type ToolInfoLike, toolHints } from "./policy";
+import { autoAllows, isBuiltin, readScope, type ToolInfoLike, toolHints } from "./policy";
 import {
   buildFilePreview,
   type DryRunResult,
@@ -60,6 +60,8 @@ export interface ToolResultEventLike {
 }
 
 export interface GateContextLike {
+  /** The session's working directory: reads that stay below it (or below the configured roots) need no gate. */
+  readonly cwd?: string;
   readonly hasUI: boolean;
   readonly signal: AbortSignal | undefined;
   readonly ui: {
@@ -184,7 +186,7 @@ export class Gatekeeper {
     const { state } = this.deps;
     const tool = event.toolName;
     const info = this.deps.toolInfo(tool);
-    if (autoAllows(state.config.autoAllow, tool, info)) return undefined;
+    if (autoAllows(state.config.autoAllow, tool, info, event.input, readScope(state.config, ctx.cwd))) return undefined;
 
     const token = state.token;
     if (token === undefined) return block(REASON.noToken);

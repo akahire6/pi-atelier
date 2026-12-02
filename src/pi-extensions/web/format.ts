@@ -126,3 +126,18 @@ export function formatFetchPage(frame: PageFrame, body: string): string {
   const content = body.trim() === "" ? "(no text content)" : body;
   return `${frameLines(frame).join("\n")}\n\n${content}`;
 }
+
+/** Longest redirect target repeated to the model; a longer one is named as too long instead. */
+export const MAX_REDIRECT_URL_CHARS = 2048;
+
+/**
+ * The result for a redirect to another origin, which `web_fetch` does not follow: the model can fetch the
+ * target with a new call, and that call goes through the approval gate.
+ */
+export function formatCrossOriginRedirect(host: string, target: string): string {
+  const where =
+    target.length <= MAX_REDIRECT_URL_CHARS
+      ? `Redirected to another site: ${target}\nNot followed. To read it, call web_fetch with that URL.`
+      : `Redirected to another site with a URL longer than ${MAX_REDIRECT_URL_CHARS} characters. Not followed.`;
+  return `${untrustedContentHeader(host)}\n${where}`;
+}

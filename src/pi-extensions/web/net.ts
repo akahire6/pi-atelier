@@ -7,13 +7,18 @@
 //      answer that changes between the check and the connection — DNS rebinding — cannot redirect us),
 // with an overall deadline of 15 s and a 5 MB cap on the decoded body.
 //
+// Redirects are followed only within the origin the call asked for. A redirect to another origin is not
+// followed: the result carries the target (`redirectTo`) so the model can call `web_fetch` with it, and that
+// new call goes through the host's approval gate like any other URL (a public page that redirects to
+// 127.0.0.1 must not skip the question the user would get for 127.0.0.1).
+//
 // Private and local destinations follow `allowLocalFetch`:
 //   never   refused (default)
 //   always  allowed
 //   ask     allowed only when the host NAME already looks local (`isPrivateHost`): the host's approval
 //           gate has asked the user about exactly those URLs. A public-looking name that resolves to a
 //           private address was never shown to the user as local, so it is refused.
-// The configured SearXNG origin is always allowed.
+// The configured SearXNG origin is allowed on the first hop only (the URL the gate saw).
 
 import dns from "node:dns";
 import http from "node:http";
@@ -58,12 +63,17 @@ export interface SafeFetchOptions {
 export interface FetchedResponse {
   /** The URL that was asked for. */
   url: string;
-  /** The URL after redirects. */
+  /** The URL after redirects (the last URL requested). */
   finalUrl: string;
   status: number;
   contentType: string;
   body: Buffer;
   redirects: number;
+  /**
+   * Set when the server redirected to another origin. That target was NOT requested: `body` is empty and the
+   * caller should tell the model to fetch it with a new call.
+   */
+  redirectTo?: string;
 }
 
 const DEFAULT_USER_AGENT = "Mozilla/5.0 (compatible; PiAtelier-WebFetch/1.0)";
@@ -87,8 +97,8 @@ export function parseFetchUrl(raw: string, base?: string): URL {
   return url;
 }
 
-function privateAllowed(url: URL, options: SafeFetchOptions): boolean {
-  if (options.exemptOrigins?.includes(url.origin)) return true;
+function privateAllowed(url: URL, options: SafeFetchOptions, firstHop: boolean): boolean {
+  if (firstHop && options.exemptOrigins?.includes(url.origin)) return true;
   switch (options.localPolicy) {
     case "always":
       return true;
@@ -101,16 +111,21 @@ function privateAllowed(url: URL, options: SafeFetchOptions): boolean {
 
 /**
  * Resolves the destination and checks every address. Returns the addresses to connect to.
- * Throws `blocked-private` or `network`.
+ * Throws `blocked-private` or `network`. `firstHop` is false for a redirect target: `exemptOrigins` then
+ * no longer applies.
  */
-export async function checkDestination(url: URL, options: SafeFetchOptions): Promise<ResolvedAddress[]> {
+export async function checkDestination(
+  url: URL,
+  options: SafeFetchOptions,
+  firstHop = true,
+): Promise<ResolvedAddress[]> {
   const host = bareHost(url.hostname);
   let addresses: ResolvedAddress[];
   if (isIpLiteral(host)) {
     addresses = [{ address: host, family: host.includes(":") ? 6 : 4 }];
   } else {
     // A name that always means this machine is refused before any lookup when local access is off.
-    if (isLocalHostname(host) && !privateAllowed(url, options)) throw new WebToolError("blocked-private");
+    if (isLocalHostname(host) && !privateAllowed(url, options, firstHop)) throw new WebToolError("blocked-private");
     try {
       addresses = await (options.resolve ?? systemResolver)(host);
     } catch {
@@ -119,7 +134,7 @@ export async function checkDestination(url: URL, options: SafeFetchOptions): Pro
   }
   if (addresses.length === 0) throw new WebToolError("network");
   const anyPrivate = isLocalHostname(host) || addresses.some((entry) => isPrivateAddress(entry.address));
-  if (anyPrivate && !privateAllowed(url, options)) throw new WebToolError("blocked-private");
+  if (anyPrivate && !privateAllowed(url, options, firstHop)) throw new WebToolError("blocked-private");
   return addresses;
 }
 
@@ -235,7 +250,7 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions): Prom
   for (let redirects = 0; ; redirects++) {
     let response: http.IncomingMessage;
     try {
-      const addresses = await checkDestination(url, options);
+      const addresses = await checkDestination(url, options, redirects === 0);
       if (signal.aborted) throw abortError();
       response = await requestOnce(url, addresses, signal, options);
     } catch (error) {
@@ -247,11 +262,25 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions): Prom
     if (REDIRECT_STATUSES.has(status) && location !== "") {
       response.resume();
       if (redirects >= maxRedirects) throw new WebToolError("too-many-redirects");
+      let next: URL;
       try {
-        url = parseFetchUrl(location, url.href);
+        next = parseFetchUrl(location, url.href);
       } catch (error) {
         return fail(error);
       }
+      if (next.origin !== url.origin) {
+        // Another origin: not requested here (see the top of this file).
+        return {
+          url: original,
+          finalUrl: url.href,
+          status,
+          contentType: "",
+          body: Buffer.alloc(0),
+          redirects,
+          redirectTo: next.href,
+        };
+      }
+      url = next;
       continue;
     }
     if (status >= 400 || status < 200) {

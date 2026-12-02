@@ -1,6 +1,6 @@
 import { applyBatch, applyDeltas, type DeltaBatch, type UiDelta } from "@shared/protocol/delta";
 import { assistantRow, readySnapshot, textBlock, toolBlock, toolCall, userRow } from "@shared/protocol/fixtures";
-import type { ChatSnapshot } from "@shared/protocol/viewmodel";
+import { type ChatSnapshot, UI_LIMITS } from "@shared/protocol/viewmodel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { realClock } from "./clock";
 import { mergePatches, SnapshotStore } from "./store";
@@ -111,6 +111,27 @@ describe("SnapshotStore", () => {
     });
     let mirror = initial;
     for (const batch of batches) mirror = applyBatch(mirror, batch).snapshot;
+    expect(mirror).toEqual(store.snapshot());
+  });
+
+  // Correctness review F17: two terminal appends in one batch interval, the first one filling the tail.
+  it("keeps the mirror's terminal tail equal to the host's when appends are batched", () => {
+    const initial = readySnapshot("k", {
+      rows: [
+        assistantRow("a1", [
+          toolBlock(toolCall("t1", "bash", "bash", { phase: "running", preview: { t: "terminal", tail: "" } })),
+        ]),
+      ],
+    });
+    const { store } = setup(initial);
+    let mirror = store.snapshot();
+    store.onBatch((batch) => {
+      mirror = applyBatch(mirror, batch).snapshot;
+    });
+    const max = UI_LIMITS.terminalTailChars;
+    store.apply([{ t: "tool.patch", rowId: "a1", toolId: "t1", appendTail: `aa\nbbb\ncc\n${"d".repeat(max - 7)}` }]);
+    store.apply([{ t: "tool.patch", rowId: "a1", toolId: "t1", appendTail: "eeee" }]);
+    vi.advanceTimersByTime(100);
     expect(mirror).toEqual(store.snapshot());
   });
 

@@ -67,6 +67,36 @@ describe("RequestTracker", () => {
     expect(tracker.settle({ type: "reply", reqId: reqIdOf(0), ok: true, data: null })).toBe(false);
   });
 
+  // Correctness review F9: these are answered when the command, the compaction or the extension command ends.
+  it("never times out intents the host answers when the work is done", async () => {
+    const { tracker, reqIdOf } = setup();
+    const outcomes: string[] = [];
+    const watch = (promise: Promise<unknown>, name: string) =>
+      promise.then(
+        () => outcomes.push(`${name}:ok`),
+        (e: RequestError) => outcomes.push(`${name}:${e.code}`),
+      );
+    void watch(tracker.request({ kind: "bash", command: "npm test", excludeFromContext: false }), "bash");
+    void watch(tracker.request({ kind: "compact" }), "compact");
+    void watch(tracker.request({ kind: "slash.run", name: "compact" }), "slash");
+    void watch(tracker.request({ kind: "send", text: " /deploy now", delivery: "auto" }), "command");
+    void watch(tracker.request({ kind: "send", text: "hello", delivery: "auto" }), "text");
+    void watch(tracker.request({ kind: "slash.run", name: "copy" }), "copy");
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(outcomes.sort()).toEqual(["copy:timeout", "text:timeout"]);
+    expect(tracker.size).toBe(4);
+    tracker.settle({ type: "reply", reqId: reqIdOf(0), ok: true, data: null });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(outcomes).toContain("bash:ok");
+    // An explicit timeout still applies; `null` waits for any request.
+    const limited = tracker.request({ kind: "compact" }, { timeoutMs: 100 }).catch((e: RequestError) => e.code);
+    const unlimited = tracker.request({ kind: "model.list" }, { timeoutMs: null }).catch((e: RequestError) => e.code);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect(limited).resolves.toBe("timeout");
+    tracker.dispose();
+    await expect(unlimited).resolves.toBe("disposed");
+  });
+
   it("honors a custom timeout and rejects pending requests on dispose", async () => {
     const { tracker } = setup();
     const short = tracker.request({ kind: "model.list" }, { timeoutMs: 100 }).catch((e: RequestError) => e.code);

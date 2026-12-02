@@ -8,6 +8,7 @@ import type { UiAction } from "@shared/protocol/messages";
 import type { AgentMessage, AssistantContent, AssistantMessage, PiEvent, SessionEntry } from "@shared/protocol/pi-rpc";
 import type { ChatSnapshot, RowVM } from "@shared/protocol/viewmodel";
 import { expect, vi } from "vitest";
+import type { IdeContext } from "../../ide/types";
 import type { IntentResult } from "../../ports";
 import { ChatSessionImpl } from "../chatSession";
 import {
@@ -57,6 +58,8 @@ export interface HarnessOptions extends DepsOptions {
   /** File contents for provisional previews, by absolute path (missing → new file). */
   files?: Record<string, string>;
   setup?: (connection: FakeConnection, index: number) => void;
+  /** The editor context behind the tray (a `FakeIde` from src/host/ide/testing). */
+  ide?: IdeContext;
 }
 
 export async function createHarness(options: HarnessOptions = {}) {
@@ -65,7 +68,7 @@ export async function createHarness(options: HarnessOptions = {}) {
   const files = options.files ?? {};
   const session = new ChatSessionImpl(
     { cwd: "/work/app", key: "k1", ...(options.sessionFile ? { sessionFile: options.sessionFile } : {}) },
-    env.deps,
+    options.ide ? { ...env.deps, ide: options.ide } : env.deps,
     { readFile: async (abs) => (abs in files ? (files[abs] ?? null) : null) },
   );
   const mirror = new Mirror(session);

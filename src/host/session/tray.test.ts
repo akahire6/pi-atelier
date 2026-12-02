@@ -161,6 +161,32 @@ describe("intents on chips", () => {
     expect(r.tray.remove("nope")).toBe(false);
   });
 
+  it("a chip the user changed stays removed: × after attach.set does not bring it back switched on", () => {
+    const r = rig();
+    r.ide.select(selectionOf(A, 3, ["secret = 1", "token = 2"]));
+    const id = r.chips[0]?.id as string;
+    r.tray.set(id, "suggested"); // "do not send this" (pins the chip)
+    r.tray.remove(id); // then ×
+    expect(r.chips).toEqual([]);
+    expect(r.tray.prepare("fix the bug")).toBeUndefined();
+    // Accepting a suggestion and then removing it behaves the same, for a selection and for the active file.
+    r.ide.configure({ attachSelection: "suggest" });
+    r.ide.select(selectionOf(B, 1, ["x"]));
+    r.tray.set(r.chips[0]?.id as string, "on");
+    r.tray.remove(r.chips[0]?.id as string);
+    expect(r.chips).toEqual([]);
+    r.ide.select(undefined);
+    r.ide.activate({ abs: B });
+    expect(r.brief()).toEqual(["file:b.ts:suggested:auto"]);
+    r.tray.set(r.chips[0]?.id as string, "on");
+    r.tray.remove(r.chips[0]?.id as string);
+    expect(r.chips).toEqual([]);
+    // Once the editor moves on, the editor is offered again.
+    r.ide.select(selectionOf(B, 2, ["y"]));
+    r.ide.activate({ abs: A });
+    expect(r.brief()).toEqual(["selection:b.ts:2:suggested:auto", "file:a.ts:suggested:auto"]);
+  });
+
   it("lists on chips first, then suggestions", () => {
     const r = rig();
     r.ide.activate({ abs: B });

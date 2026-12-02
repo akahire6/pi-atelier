@@ -4,9 +4,11 @@
 // visible yet (another window, a chat that just started).
 
 import { createHash } from "node:crypto";
+import fs from "node:fs/promises";
 import path from "node:path";
 import { CHECKPOINT_LAYOUT, CHECKPOINT_LIMITS } from "@shared/checkpoint";
 import type { CheckpointService, Logger } from "../ports";
+import { makePrivate } from "./files";
 import { DiskCheckpointStore } from "./store";
 
 export interface CheckpointServiceOptions {
@@ -37,11 +39,30 @@ export function cwdHash(cwd: string): string {
   return createHash("sha256").update(path.resolve(cwd)).digest("hex").slice(0, 16);
 }
 
+/**
+ * Checkpoints can hold any file the agent changed (`.env` included). Everything the store writes is created private
+ * (folders 0700, files 0600); this fixes the stores of every folder written by earlier versions.
+ */
+export async function restrictCheckpointPermissions(storageDir: string, logger: Logger): Promise<void> {
+  const root = path.join(storageDir, CHECKPOINT_LAYOUT.rootDir);
+  await makePrivate(root);
+  const names = await fs.readdir(root).catch(() => [] as string[]);
+  for (const name of names) {
+    const dir = path.join(root, name);
+    const stat = await fs.lstat(dir).catch(() => undefined);
+    if (!stat?.isDirectory()) continue;
+    await new DiskCheckpointStore({ dir, logger }).restrictPermissions();
+  }
+}
+
 export function createCheckpointService(options: CheckpointServiceOptions): CheckpointServiceHandle {
   const stores = new Map<string, DiskCheckpointStore>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const gcDelay = options.gcDelayMs ?? 30_000;
   const dirFor = (cwd: string) => path.join(options.storageDir, CHECKPOINT_LAYOUT.rootDir, cwdHash(cwd));
+  void restrictCheckpointPermissions(options.storageDir, options.logger).catch((error: unknown) =>
+    options.logger.warn("making the checkpoints private failed", error),
+  );
 
   const collect = async (cwd: string, store: DiskCheckpointStore) => {
     const found = await options.liveSessionIds?.(cwd).catch(() => undefined);

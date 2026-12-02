@@ -14,6 +14,7 @@ import { createConfigReaders, onDidChangeConfig, setPiPath, setUiPref } from "./
 import { createVscodeIdeContext } from "./ide/vscodeIde";
 import { createLogger } from "./log";
 import { createPiLauncher } from "./pi";
+import { createSecretsHandoff } from "./pi/secretsFile";
 import type { ChatSession, KeyValueStore } from "./ports";
 import { resolveAgentDir } from "./services/agentDir";
 import { activateMcpServices } from "./services/mcp/vscode";
@@ -104,16 +105,19 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
   });
   context.subscriptions.push(host);
 
-  let extensionPaths: string[] | undefined;
+  // Checked before every launch: an installed file that no longer matches the shipped one is put back (S7).
+  let extensionDir: string | undefined;
   const getExtensionPaths = (): string[] => {
-    if (extensionPaths) return extensionPaths;
     try {
       const installed = installPiExtensions({
         sourceDir: path.join(context.extensionPath, "dist", "pi-extensions"),
         targetRoot: path.join(context.globalStorageUri.fsPath, "pi-ext"),
       });
-      log.info(`Pi extensions: ${installed.dir}`);
-      extensionPaths = installed.paths;
+      if (installed.dir !== extensionDir) log.info(`Pi extensions: ${installed.dir}`);
+      extensionDir = installed.dir;
+      if (installed.repaired.length > 0) {
+        log.warn(`Pi extensions: replaced files that had been changed: ${installed.repaired.join(", ")}`);
+      }
       return installed.paths;
     } catch (err) {
       log.error(`could not prepare the bundled Pi extensions: ${err instanceof Error ? err.message : String(err)}`);
@@ -124,10 +128,13 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
   // --- services: local models + guard, web tools, MCP ---------------------------------------------------
   // Chats are created further down; the services only call `forEachSession` long after activation.
   let forEachSession: (fn: (session: ChatSession) => void) => void = () => {};
+  // Only the strongest follow-up is sent: a restart covers a reload, and a reload covers a model refresh.
   const applyFollowUps = (followUp: readonly ("refresh-models" | "reload-session" | "restart-session")[]) => {
-    forEachSession((session) => {
-      for (const change of followUp) session.applyConfigChange(change);
-    });
+    const strongest = (["restart-session", "reload-session", "refresh-models"] as const).find((change) =>
+      followUp.includes(change),
+    );
+    if (!strongest) return;
+    forEachSession((session) => session.applyConfigChange(strongest));
   };
   const piCli = () => launcher.cliEnvironment();
 
@@ -162,7 +169,20 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     ...mcp.disposables,
     // New keys or web settings reach Pi only through a new process (the variables are read at startup).
     web.onDidChangeLaunchEnv(() => applyFollowUps(["restart-session"])),
+    // mcp.json follow-ups come from the MCP service once `pi mcp list` accepted the file (or after a rollback);
+    // the consent flow above does not send them. A changed MCP variable needs a new process as well.
+    mcp.api.onDidWrite((event) => applyFollowUps(event.followUp)),
+    mcp.api.onDidChangeLaunchEnv(() => applyFollowUps(["restart-session"])),
   );
+  // The guard reads its settings when Pi starts: restart chats when they change.
+  let guardEnv = JSON.stringify(models.api.guardLaunchEnv());
+  const restartIfGuardChanged = () => {
+    const next = JSON.stringify(models.api.guardLaunchEnv());
+    if (next === guardEnv) return;
+    guardEnv = next;
+    log.info("the output guard settings changed; restarting chats so Pi uses them");
+    applyFollowUps(["restart-session"]);
+  };
   const settings = activateSettingsPanel(context, {
     logger: log,
     extensionVersion: version,
@@ -198,8 +218,21 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
   const ide = createVscodeIdeContext({ logger: log });
   context.subscriptions.push({ dispose: () => checkpoints.dispose() }, ide);
 
+  // The bridge token and the web keys reach Pi in one-time files (0600, private 0700 folder), not in its
+  // environment, which the agent's commands could read. The folder goes away with the extension host.
+  const secretsHandoff = createSecretsHandoff({ logger: log });
+  const removeSecretsFolder = () => secretsHandoff.disposeAll();
+  process.once("exit", removeSecretsFolder);
+  context.subscriptions.push({
+    dispose: () => {
+      process.removeListener("exit", removeSecretsFolder);
+      removeSecretsFolder();
+    },
+  });
+
   const factory = createChatSessionFactory({
     getLaunchEnv,
+    handOffSecrets: (env) => secretsHandoff.handOff(env),
     checkpoints,
     ide,
     launcher,
@@ -257,6 +290,7 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
       }
       if (change.ui) hub?.refreshUi();
       if (change.location) hub?.updateLocationContext();
+      if (change.guard) restartIfGuardChanged();
     }),
     vscode.workspace.onDidGrantWorkspaceTrust(() => {
       log.info(

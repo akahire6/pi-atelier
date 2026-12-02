@@ -1,9 +1,14 @@
 // Process-wide bridge state.
 //
 // Pi replaces the whole extension runtime on `/reload` (and re-imports this module), but the host's token,
-// trust decision, configuration and plan mode must survive that: the environment variables are deleted
-// after the first read, so they can only be recovered from here. The state lives on `globalThis` under a
-// registered symbol, which every copy of this module resolves to the same slot.
+// trust decision, configuration and plan mode must survive that: the host's values are read once (and
+// removed), so they can only be recovered from here. The state lives on `globalThis` under a registered
+// symbol, which every copy of this module resolves to the same slot.
+//
+// The host hands the token over in its one-time secrets file (../common/secretsFile.ts), not in the
+// environment: Pi's original environment block stays readable by its children (`ps eww $PPID`,
+// `/proc/$PPID/environ`) whatever `process.env` says. `PIA_BRIDGE_TOKEN` in the environment is still accepted
+// (tests and manual runs) and removed from `process.env`.
 //
 // The token is not a secret from other Pi extensions (they share the process); it prevents accidents and
 // spoofing through dialog titles, and keeps the value out of `bash` tool children (see `readEnvironment`).
@@ -15,6 +20,7 @@ import {
   DEFAULT_BRIDGE_CONFIG,
   isValidToken,
 } from "@shared/protocol/bridge";
+import { takeHandedOver } from "../common/secretsFile";
 
 /** The host's project-trust decision. `:remember` asks Pi to save it for this folder. */
 export type TrustDecision = "yes" | "no" | "yes:remember" | "no:remember" | "undecided";
@@ -44,10 +50,13 @@ const STATE_KEY = Symbol.for("pi-atelier.bridge.state.v1");
 
 type Env = Record<string, string | undefined>;
 
-/** Reads the host's environment once and removes it, so child processes of the `bash` tool never see it. */
-export function readEnvironment(env: Env): Pick<BridgeState, "token" | "tokenProblem" | "trust"> {
-  const rawToken = env[BRIDGE_ENV.token];
-  const rawTrust = env[BRIDGE_ENV.projectTrust];
+/**
+ * Reads the host's values once — from the secrets file (`handed`) first, else from the environment — and
+ * removes them from the environment, so child processes of the `bash` tool never inherit them.
+ */
+export function readEnvironment(env: Env, handed: Env = {}): Pick<BridgeState, "token" | "tokenProblem" | "trust"> {
+  const rawToken = handed[BRIDGE_ENV.token] ?? env[BRIDGE_ENV.token];
+  const rawTrust = handed[BRIDGE_ENV.projectTrust] ?? env[BRIDGE_ENV.projectTrust];
   delete env[BRIDGE_ENV.token];
   delete env[BRIDGE_ENV.projectTrust];
 
@@ -78,7 +87,7 @@ export function bridgeState(env: Env = process.env): BridgeState {
   let state = slot[STATE_KEY];
   if (!state) {
     state = {
-      ...readEnvironment(env),
+      ...readEnvironment(env, takeHandedOver([BRIDGE_ENV.token, BRIDGE_ENV.projectTrust], env)),
       config: { ...DEFAULT_BRIDGE_CONFIG },
       plan: { active: false, hideWriteTools: false },
       opSeen: false,

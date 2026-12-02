@@ -52,8 +52,16 @@ function preview(file: string, before: string | null, after: string): GateFilePr
 const ev = (event: Record<string, unknown>) => event as unknown as PiEvent;
 const start = (id: string, name: string) =>
   ev({ type: "tool_execution_start", toolCallId: id, toolName: name, args: {} });
-const end = (id: string, name: string, isError = false) =>
-  ev({ type: "tool_execution_end", toolCallId: id, toolName: name, result: { content: [] }, isError });
+/** `ran`: the tool's code ran (Pi sets `durationMs`); a blocked, denied or aborted-before-running call has none. */
+const end = (id: string, name: string, isError = false, ran = true) =>
+  ev({
+    type: "tool_execution_end",
+    toolCallId: id,
+    toolName: name,
+    result: { content: [] },
+    isError,
+    ...(ran ? { durationMs: 3 } : {}),
+  });
 const user = (timestamp: number) => ev({ type: "message_start", message: { role: "user", content: "hi", timestamp } });
 
 async function records() {
@@ -169,5 +177,95 @@ describe("CheckpointRecorder", () => {
     await recorder.beforeAllow({ toolCallId: "x1", tool: "edit", input: {}, preview: preview(file, "keep", "lost") });
     recorder.onEvent(ev({ type: "agent_settled" }));
     expect(await records()).toEqual([]);
+  });
+});
+
+describe("CheckpointRecorder: only calls that really ran are recorded (F1)", () => {
+  const gate = (id: string, file: string, before: string | null, after: string) => ({
+    toolCallId: id,
+    tool: "edit",
+    input: {},
+    preview: preview(file, before, after),
+  });
+
+  it("drops the snapshot of a re-issued gate: the user's own edit is never recorded as the agent's", async () => {
+    const file = path.join(work, "app.txt");
+    fs.writeFileSync(file, "one\n");
+    // Allow rev 0, but the user changed the file meanwhile: the bridge re-issues the gate, and the user denies it.
+    fs.writeFileSync(file, "one\nuser line\n");
+    await recorder.beforeAllow(gate("ed1", file, "one\n", "ONE\n"));
+    recorder.discard("ed1"); // the re-issued gate arrived
+    recorder.onEvent(end("ed1", "edit", true, false)); // blocked: never ran
+    expect(await records()).toEqual([]);
+
+    // Without the re-issue hook, the blocked end alone is enough.
+    await recorder.beforeAllow(gate("ed2", file, "one\n", "ONE\n"));
+    recorder.onEvent(end("ed2", "edit", true, false));
+    expect(await records()).toEqual([]);
+  });
+
+  it("re-allowing a re-issued gate snapshots the file again, with the user's change", async () => {
+    const file = path.join(work, "app.txt");
+    fs.writeFileSync(file, "one\n");
+    await recorder.beforeAllow(gate("ed1", file, "one\n", "ONE\n"));
+    fs.writeFileSync(file, "one\nuser line\n");
+    recorder.discard("ed1");
+    await recorder.beforeAllow(gate("ed1", file, "one\nuser line\n", "ONE\nuser line\n"));
+    fs.writeFileSync(file, "ONE\nuser line\n");
+    recorder.onEvent(end("ed1", "edit"));
+    const [record] = (await records()) as FileChangeRecord[];
+    expect(record).toMatchObject({ pre: sha256(Buffer.from("one\nuser line\n")) });
+  });
+
+  it("keeps nothing when the gate went away while the file was being saved (Stop)", async () => {
+    const file = path.join(work, "s.txt");
+    fs.writeFileSync(file, "base\n");
+    let live = true;
+    const saving = recorder.beforeAllow(gate("st1", file, "base\n", "agent\n"), () => live);
+    live = false; // Stop: the bridge denied the gate before the allow could be sent
+    await saving;
+    fs.writeFileSync(file, "base\nthe user typed this\n");
+    recorder.onEvent(end("st1", "edit")); // an unrelated call that reuses the id (low-entropy ids)
+    expect(await records()).toEqual([]);
+  });
+
+  it("forgets every prepared call when the process exits", async () => {
+    const file = path.join(work, "p.txt");
+    fs.writeFileSync(file, "base\n");
+    await recorder.beforeAllow(gate("call_0", file, "base\n", "agent\n"));
+    recorder.reset();
+    fs.writeFileSync(file, "user\n");
+    recorder.onEvent(end("call_0", "edit"));
+    expect(await records()).toEqual([]);
+  });
+
+  it("a call that failed after running counts only when the file holds exactly what it was going to write", async () => {
+    const a = path.join(work, "a.txt");
+    const b = path.join(work, "b.txt");
+    fs.writeFileSync(a, "a\n");
+    fs.writeFileSync(b, "b\n");
+    await recorder.beforeAllow(gate("x1", a, "a\n", "A\n"));
+    await recorder.beforeAllow(gate("x2", b, "b\n", "B\n"));
+    fs.writeFileSync(a, "A\n"); // written, then "Operation aborted"
+    fs.writeFileSync(b, "b\nby the user\n"); // not written by the call
+    recorder.onEvent(end("x1", "edit", true));
+    recorder.onEvent(end("x2", "edit", true));
+    const list = await records();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ toolCallId: "x1", postHash: sha256(Buffer.from("A\n")) });
+  });
+
+  it("records the folders a new file's write creates", async () => {
+    const file = path.join(work, "new/deep/x.ts");
+    await recorder.beforeAllow({ toolCallId: "w1", tool: "write", input: {}, preview: preview(file, null, "x") });
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "x");
+    recorder.onEvent(end("w1", "write"));
+    const [record] = await records();
+    expect(record).toMatchObject({
+      kind: "write",
+      pre: null,
+      createdDirs: [journalPath(path.join(work, "new/deep")), journalPath(path.join(work, "new"))],
+    });
   });
 });

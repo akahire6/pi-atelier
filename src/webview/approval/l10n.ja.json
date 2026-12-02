@@ -23,6 +23,8 @@
   "URL written by the model": "モデルが作成した URL",
   "Private network address": "プライベートネットワークのアドレス",
   "Untrusted workspace": "信頼されていないワークスペース",
+  "Leads elsewhere through a symbolic link": "シンボリックリンクで別の場所を指しています",
+  "→ {0}": "→ {0}",
   "any call": "すべての呼び出し",
   "exact match": "完全一致",
   "prefix match": "前方一致",

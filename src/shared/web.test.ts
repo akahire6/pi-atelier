@@ -179,6 +179,15 @@ describe("isPrivateAddress", () => {
     "ff02::1",
     "198.18.0.1",
     "192.0.0.8",
+    // IPv4-translated (SIIT), local-use NAT64, deprecated site-local, Teredo
+    "::ffff:0:8.8.8.8",
+    "::ffff:0:7f00:1",
+    "64:ff9b:1::808:808",
+    "64:ff9b:1:ffff::1",
+    "fec0::1",
+    "feff::1",
+    "2001::1",
+    "2001:0:4136:e378:8000:63bf:3fff:fdd2",
   ];
   const allowed = [
     "8.8.8.8",
@@ -198,7 +207,9 @@ describe("isPrivateAddress", () => {
     "::ffff:8.8.8.8",
     "64:ff9b::808:808",
     "2002:0808:0808::1",
-    "fec0::1",
+    // Public ranges next to the newly blocked ones (Teredo is 2001:0::/32 only).
+    "2001:4860:4860::8844",
+    "2a00:1450:4001:80b::200e",
   ];
 
   for (const ip of blocked) it(`blocks ${ip}`, () => expect(isPrivateAddress(ip)).toBe(true));

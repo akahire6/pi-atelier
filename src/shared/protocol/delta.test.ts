@@ -419,6 +419,49 @@ describe("coalesceDeltas", () => {
     ];
     expect(coalesceDeltas(deltas)).toEqual(deltas);
   });
+
+  // Correctness review F17: the tail is trimmed after each append, so merged appends could cut elsewhere.
+  it("never merges two terminal appends, so the trimmed tail matches the one built delta by delta", () => {
+    const max = UI_LIMITS.terminalTailChars;
+    const chunk1 = `aa\nbbb\ncc\n${"d".repeat(max - 7)}`; // fills the tail; a newline sits just after the cut
+    const deltas: UiDelta[] = [
+      { t: "tool.patch", rowId: "a2", toolId: "t2", appendTail: chunk1 },
+      { t: "tool.patch", rowId: "a2", toolId: "t2", appendTail: "eeee" },
+    ];
+    expect(coalesceDeltas(deltas)).toEqual(deltas);
+    const s = base();
+    expect(applyDeltas(s, coalesceDeltas(deltas))).toEqual(applyDeltas(s, deltas));
+    // An argument append still merges into a neighbouring tail append.
+    const mixed: UiDelta[] = [
+      { t: "tool.patch", rowId: "a2", toolId: "t2", appendArgs: "x" },
+      { t: "tool.patch", rowId: "a2", toolId: "t2", appendTail: "y" },
+      { t: "tool.patch", rowId: "a2", toolId: "t2", appendArgs: "z" },
+    ];
+    expect(coalesceDeltas(mixed)).toEqual([
+      { t: "tool.patch", rowId: "a2", toolId: "t2", appendArgs: "xz", appendTail: "y" },
+    ]);
+  });
+
+  it("keeps the trimmed tail identical under realistic bursts of output (fuzz)", () => {
+    let seed = 11;
+    const rnd = (n: number) => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed % n;
+    };
+    let direct = base();
+    let coalesced = base();
+    for (let b = 0; b < 600; b++) {
+      const batch: UiDelta[] = [];
+      for (let i = 0, n = 2 + rnd(4); i < n; i++) {
+        let chunk = "";
+        for (let j = 0, l = 1 + rnd(3); j < l; j++) chunk += `${"x".repeat(rnd(80 + (b % 7) * 400))}\n`;
+        batch.push({ t: "tool.patch", rowId: "a2", toolId: "t2", appendTail: chunk });
+      }
+      direct = applyDeltas(direct, batch);
+      coalesced = applyDeltas(coalesced, coalesceDeltas(batch));
+      expect(coalesced).toEqual(direct);
+    }
+  });
 });
 
 describe("trimTail", () => {

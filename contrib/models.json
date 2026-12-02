@@ -45,6 +45,7 @@
         "properties": {
           "piAtelier.guard.enabled": {
             "type": "boolean",
+            "scope": "application",
             "default": true,
             "markdownDescription": "%models.config.guardEnabled%",
             "order": 1
@@ -52,6 +53,7 @@
           "piAtelier.guard.capTokens": {
             "type": "integer",
             "minimum": 0,
+            "scope": "application",
             "default": 0,
             "markdownDescription": "%models.config.guardCapTokens%",
             "order": 2

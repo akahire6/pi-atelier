@@ -5,8 +5,13 @@
 //   1. a `ConfigProposal` is computed by edits.ts,
 //   2. `apply` asks for consent (diff + Save / Cancel), writes with the hash check and a backup,
 //   3. runs `pi mcp list --json` and offers a rollback when Pi reports configuration errors in that file,
-//   4. tells the integrator to reload idle sessions (`onDidWrite`, follow-up `reload-session`).
+//   4. only then tells the integrator to reload sessions (`onDidWrite`, follow-up `reload-session`) — after a
+//      rollback as well, so no session keeps the rejected file. When the variables sessions get from
+//      SecretStorage changed (a stored key, or an enabled server that refers to one), the follow-up is
+//      `restart-session`: Pi reads its environment only when it starts.
+// Storing or deleting a variable outside a write fires `onDidChangeLaunchEnv` when sessions need a restart.
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -116,6 +121,8 @@ export interface McpApplyHooks {
 export interface McpWriteEvent {
   proposal: ConfigProposal;
   followUp: ProposalFollowUp[];
+  /** The write was rolled back: sessions reload to drop anything they read from the rejected file. */
+  rolledBack?: boolean;
 }
 
 export interface ImportRequest {
@@ -161,6 +168,12 @@ class Emitter<T> {
   }
 }
 
+/** A fingerprint of variables and their values (never logged or shown). */
+function envKey(env: Record<string, string>): string {
+  const sorted = Object.entries(env).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return createHash("sha256").update(JSON.stringify(sorted)).digest("hex");
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -179,6 +192,9 @@ export class McpService {
   private sessionReplacement: McpReplacement | null | undefined;
   private readonly changed = new Emitter<void>();
   private readonly written = new Emitter<McpWriteEvent>();
+  private readonly launchEnvChanged = new Emitter<void>();
+  /** Fingerprint of the variables the last session launch got (`getLaunchEnv`); undefined before any launch. */
+  private sessionEnvKey: string | undefined;
   private counter = 0;
 
   constructor(deps: McpServiceDeps) {
@@ -194,9 +210,20 @@ export class McpService {
     return this.changed.on(listener);
   }
 
-  /** A configuration file was written: idle sessions should run the bridge op `reload`. */
+  /**
+   * A configuration file was written and Pi accepted it (or the write was rolled back): sessions should act on
+   * `followUp` (the bridge op `reload`, or a restart when their variables changed).
+   */
   onDidWrite(listener: (event: McpWriteEvent) => void): () => void {
     return this.written.on(listener);
+  }
+
+  /**
+   * A variable stored in SecretStorage changed and running sessions have the old environment: restart them (Pi
+   * reads `${VAR}` from its environment, which is fixed when it starts).
+   */
+  onDidChangeLaunchEnv(listener: () => void): () => void {
+    return this.launchEnvChanged.on(listener);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -298,7 +325,7 @@ export class McpService {
     this.statusState = "refreshing";
     this.changed.fire();
     const run = (async () => {
-      const env = await this.getLaunchEnv().catch(() => ({}));
+      const env = await this.variablesForPi().catch(() => ({}));
       const result = await runMcpList(this.deps.cli, { cwd: this.cwd(), env }, this.deps.now ?? Date.now);
       this.statusResult = result;
       this.statusState = result.ok ? "done" : "failed";
@@ -568,7 +595,7 @@ export class McpService {
     this.changed.fire();
 
     if (hooks.skipVerify) {
-      this.written.fire({ proposal, followUp: proposal.followUp });
+      this.written.fire({ proposal, followUp: await this.followUpAfterWrite(proposal) });
       return { result, verifyErrors: [], rolledBack: false, recommendations: [] };
     }
     const status = await this.refreshStatus();
@@ -582,6 +609,8 @@ export class McpService {
           this.statusResult = undefined;
           this.statusState = "never";
           this.changed.fire();
+          // A session that started while the rejected file was on disk read it: reload with the restored file.
+          this.written.fire({ proposal, followUp: await this.followUpAfterWrite(proposal), rolledBack: true });
           return {
             result: {
               ok: false,
@@ -597,7 +626,7 @@ export class McpService {
         }
       }
     }
-    this.written.fire({ proposal, followUp: proposal.followUp });
+    this.written.fire({ proposal, followUp: await this.followUpAfterWrite(proposal) });
     const recommendations =
       proposal.kind === "add-mcp-server" || proposal.kind === "import-mcp-servers"
         ? await this.recommendations(names, status)
@@ -648,22 +677,62 @@ export class McpService {
   // Secrets, sign-in
   // -------------------------------------------------------------------------------------------
 
-  /** Variables from SecretStorage that enabled servers refer to. `SessionDeps.getLaunchEnv` includes these. */
+  /**
+   * Variables from SecretStorage that enabled servers refer to, for a session launch (`SessionDeps.getLaunchEnv`
+   * includes these). They stay in Pi's environment: Pi resolves `${VAR}` from it when it connects. The service
+   * remembers what sessions got, to tell when they need a restart.
+   */
   async getLaunchEnv(): Promise<Record<string, string>> {
+    const env = await this.variablesForPi();
+    this.sessionEnvKey = envKey(env);
+    return env;
+  }
+
+  /** The same variables for `pi mcp …` runs (does not count as a session launch). */
+  private async variablesForPi(): Promise<Record<string, string>> {
     const view = await this.load();
     return buildLaunchEnv(this.deps.secrets, view.servers);
+  }
+
+  /**
+   * Whether running sessions got other variables than they would get now. Only true once a session launched;
+   * the new state counts as what sessions have from then on (they are about to restart).
+   */
+  private async sessionEnvChanged(): Promise<boolean> {
+    if (this.sessionEnvKey === undefined) return false;
+    const next = envKey(await this.variablesForPi().catch(() => ({})));
+    if (next === this.sessionEnvKey) return false;
+    this.sessionEnvKey = next;
+    return true;
+  }
+
+  /** The proposal's follow-ups, plus a restart when the write changed the variables sessions need. */
+  private async followUpAfterWrite(proposal: ConfigProposal): Promise<ProposalFollowUp[]> {
+    const restart = await this.sessionEnvChanged();
+    return restart && !proposal.followUp.includes("restart-session")
+      ? [...proposal.followUp, "restart-session"]
+      : [...proposal.followUp];
+  }
+
+  private async afterSecretChange(): Promise<void> {
+    if (await this.sessionEnvChanged()) {
+      this.deps.logger.info("mcp: the variables for MCP servers changed; restarting sessions so Pi gets them");
+      this.launchEnvChanged.fire();
+    }
   }
 
   async storeSecret(variable: string, value: string): Promise<void> {
     await this.deps.secrets.set(variable, value);
     this.deps.logger.info(`mcp: stored ${variable} in SecretStorage`);
     this.changed.fire();
+    await this.afterSecretChange();
   }
 
   async deleteSecret(variable: string): Promise<void> {
     await this.deps.secrets.delete(variable);
     this.deps.logger.info(`mcp: removed ${variable} from SecretStorage`);
     this.changed.fire();
+    await this.afterSecretChange();
   }
 
   /**
@@ -678,7 +747,7 @@ export class McpService {
       openExternal(url: string): Promise<unknown>;
     },
   ): Promise<McpSignInOutcome> {
-    const env = await this.getLaunchEnv().catch(() => ({}));
+    const env = await this.variablesForPi().catch(() => ({}));
     this.deps.logger.info(`mcp: sign-in to ${name} (${options.sendSlashCommand ? "session" : "pi mcp login"})`);
     const outcome = await signInMcpServer(this.deps.cli, {
       name,

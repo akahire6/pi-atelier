@@ -183,6 +183,45 @@ describe("createCheckpointService", () => {
   });
 });
 
+describe.skipIf(process.platform === "win32")("checkpoint permissions (they can hold .env contents)", () => {
+  const mode = (p: string) => fs.statSync(p).mode & 0o777;
+
+  it("creates folders 0700 and the journal and blobs 0600", async () => {
+    const storeDir = path.join(dir, "checkpoints", "abc");
+    const store = new DiskCheckpointStore({ dir: storeDir, logger: quiet });
+    const hash = await store.saveBlob(Buffer.from("SECRET=1\n"));
+    await store.append((seq) => [edit(seq, 1)]);
+    expect(mode(path.join(dir, "checkpoints"))).toBe(0o700);
+    expect(mode(storeDir)).toBe(0o700);
+    expect(mode(path.join(storeDir, "blobs"))).toBe(0o700);
+    expect(mode(path.dirname(path.join(storeDir, blobRelativePath(hash))))).toBe(0o700);
+    expect(mode(path.join(storeDir, blobRelativePath(hash)))).toBe(0o600);
+    expect(mode(path.join(storeDir, "journal.jsonl"))).toBe(0o600);
+  });
+
+  it("makes the stores of earlier versions private when the service starts", async () => {
+    const storeDir = path.join(dir, "checkpoints", "old");
+    const store = new DiskCheckpointStore({ dir: storeDir, logger: quiet });
+    const hash = await store.saveBlob(Buffer.from("TOKEN=abc\n"));
+    await store.append((seq) => [edit(seq, 1)]);
+    const blob = path.join(storeDir, blobRelativePath(hash));
+    const journal = path.join(storeDir, "journal.jsonl");
+    for (const p of [path.join(dir, "checkpoints"), storeDir, path.join(storeDir, "blobs"), path.dirname(blob)]) {
+      fs.chmodSync(p, 0o755);
+    }
+    fs.chmodSync(blob, 0o644);
+    fs.chmodSync(journal, 0o644);
+
+    const service = createCheckpointService({ storageDir: dir, logger: quiet, gcDelayMs: -1 });
+    await until(() => mode(journal) === 0o600 && mode(blob) === 0o600);
+    expect(mode(path.join(dir, "checkpoints"))).toBe(0o700);
+    expect(mode(storeDir)).toBe(0o700);
+    expect(mode(path.join(storeDir, "blobs"))).toBe(0o700);
+    expect(mode(path.dirname(blob))).toBe(0o700);
+    service.dispose();
+  });
+});
+
 async function until(check: () => boolean | Promise<boolean>, timeoutMs = 2_000): Promise<void> {
   const started = Date.now();
   while (!(await check())) {

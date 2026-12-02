@@ -40,6 +40,9 @@ const getUserOnly: ConfigGet = (key) => {
 export function createConfigReaders(): ConfigReaders {
   return {
     pi: () => readPiSettings(get),
+    // `approval.defaultMode`, `checkpoints.enabled` and `guard.*` are declared with `"scope": "application"`
+    // (contrib/chat.json, contrib/models.json): VS Code takes them from user settings only, so a repository's
+    // .vscode/settings.json cannot switch a trusted workspace to `auto` or turn checkpoints or the guard off.
     session: () => readSessionConfig(get, getUserOnly, vscode.workspace.isTrusted),
     ui: () => readUiConfig(get),
     preferredLocation: () => readPreferredLocation(get),
@@ -50,6 +53,8 @@ export interface ConfigChange {
   pi: boolean;
   ui: boolean;
   location: boolean;
+  /** `piAtelier.guard.*`: read by the guard when Pi starts. */
+  guard: boolean;
 }
 
 /** Calls `listener` when a `piAtelier.*` setting changes, with the areas affected. */
@@ -60,6 +65,7 @@ export function onDidChangeConfig(listener: (change: ConfigChange) => void): vsc
       pi: event.affectsConfiguration(`${NS}.pi`),
       ui: UI_CONFIG_SECTIONS.some((name) => event.affectsConfiguration(name)),
       location: event.affectsConfiguration(`${NS}.chat.preferredLocation`),
+      guard: event.affectsConfiguration(`${NS}.guard`),
     });
   });
 }

@@ -8,8 +8,11 @@ import {
   findEquivalentServer,
   importLocations,
   parseLenientJson,
+  REDACTED_VALUE,
   reconvertWithUrlOverrides,
+  redactUrl,
   scanImportCandidates,
+  toCandidateVM,
 } from "./importScan";
 
 let root: string;
@@ -198,6 +201,63 @@ describe("scanImportCandidates", () => {
     put(path.join(home, ".cursor", "mcp.json"), "{ not json");
     put(path.join(home, ".copilot", "mcp-config.json"), { something: "else" });
     expect(scanImportCandidates(env())).toEqual([]);
+  });
+});
+
+describe("what the settings webview gets", () => {
+  it("redacts env and header values, credentials in URLs and arguments, and keeps variable references", () => {
+    put(path.join(home, ".claude.json"), {
+      mcpServers: {
+        gh: {
+          command: "npx",
+          args: ["-y", "gh-mcp", "--token", "ghp_ArgSecret111", "--api-key=argsecret222", "--port", "3000"],
+          env: { GITHUB_TOKEN: "ghp_EnvSecret333", HOME_DIR: "${HOME}", MIXED: "Bearer ${TOKEN}" },
+        },
+        remote: {
+          type: "http",
+          url: "https://user:pw444@mcp.example.com/mcp?key=urlsecret555&v=1",
+          headers: { Authorization: "Bearer sk-HeaderSecret666", "X-Ref": "${API_KEY}" },
+        },
+        legacy: { type: "sse", url: "https://mcp.example.com/sse?token=ssesecret777" },
+      },
+    });
+    const [candidate] = scanImportCandidates({ homeDir: home, platform: "linux" });
+    if (!candidate) throw new Error("nothing found");
+    const vm = toCandidateVM(candidate);
+    const json = JSON.stringify(vm);
+    for (const secret of [
+      "ArgSecret111",
+      "argsecret222",
+      "EnvSecret333",
+      "pw444",
+      "urlsecret555",
+      "HeaderSecret666",
+      "ssesecret777",
+    ]) {
+      expect(json, secret).not.toContain(secret);
+    }
+    const gh = vm.servers.find((s) => s.name === "gh")?.config as unknown as Record<string, unknown>;
+    expect(gh.args).toEqual([
+      "-y",
+      "gh-mcp",
+      "--token",
+      REDACTED_VALUE,
+      `--api-key=${REDACTED_VALUE}`,
+      "--port",
+      "3000",
+    ]);
+    expect(gh.env).toEqual({ GITHUB_TOKEN: REDACTED_VALUE, HOME_DIR: "${HOME}", MIXED: REDACTED_VALUE });
+    const remote = vm.servers.find((s) => s.name === "remote")?.config as unknown as Record<string, unknown>;
+    expect(remote.headers).toEqual({ Authorization: REDACTED_VALUE, "X-Ref": "${API_KEY}" });
+    // The host keeps the real entries for the import itself.
+    expect(JSON.stringify(candidate.servers)).toContain("ghp_EnvSecret333");
+  });
+
+  it("redacts URL credentials and query values only", () => {
+    expect(redactUrl("https://a:b@h.example/p?x=1&y=2#f")).toBe(
+      "https://redacted:redacted@h.example/p?x=redacted&y=redacted#f",
+    );
+    expect(redactUrl("https://h.example/mcp")).toBe("https://h.example/mcp");
   });
 });
 

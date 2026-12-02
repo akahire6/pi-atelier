@@ -153,11 +153,17 @@ describe("applyJsonEdits (golden)", () => {
 `);
   });
 
-  it("keeps CRLF, tabs, a BOM and a missing final newline", () => {
-    const text = '﻿{\r\n\t"a": 1\r\n}';
-    expect(applyJsonEdits(text, [{ path: ["b"], value: [1] }], "json")).toBe(
-      '﻿{\r\n\t"a": 1,\r\n\t"b": [\r\n\t\t1\r\n\t]\r\n}',
-    );
+  it("keeps CRLF, tabs and a missing final newline, and drops a BOM (Pi's JSON.parse fails on one)", () => {
+    const bom = String.fromCharCode(0xfeff);
+    const text = `${bom}{\r\n\t"a": 1\r\n}`;
+    const after = applyJsonEdits(text, [{ path: ["b"], value: [1] }], "json");
+    expect(after).toBe('{\r\n\t"a": 1,\r\n\t"b": [\r\n\t\t1\r\n\t]\r\n}');
+    expect(JSON.parse(after)).toEqual({ a: 1, b: [1] });
+    for (const format of ["json", "jsonc"] as const) {
+      const out = applyJsonEdits(`${bom}{\n  "mcpServers": {}\n}\n`, [{ path: ["x"], value: 1 }], format);
+      expect(out.charCodeAt(0)).not.toBe(0xfeff);
+      expect(() => JSON.parse(out)).not.toThrow();
+    }
   });
 
   it("writes a new file with two-space indentation and a final newline", () => {
@@ -182,6 +188,83 @@ describe("applyJsonEdits (golden)", () => {
       '{\n  "a": 1,\n  "b": [\n    2\n  ],\n  "c": 3\n}\n',
     );
     expect(applyJsonEdits(text, [{ path: ["missing"], value: undefined }], "json")).toBe(text);
+  });
+
+  describe("removing leaves the neighbours' text and comments alone", () => {
+    const models = `{
+  // my local server
+  "providers": {
+    "llama": {
+      "baseUrl": "http://127.0.0.1:8080/v1", // llama.cpp
+      "api": "openai-completions",
+      "models": [
+        { "id": "a", "contextWindow": 8192 }, // A
+        { "id": "b", "contextWindow": 8192 }, // B
+        { "id": "c", "contextWindow": 8192 } // C
+      ]
+    }
+  }
+}
+`;
+    const at = (i: number) => [{ path: ["providers", "llama", "models", i], value: undefined }];
+
+    it("a middle model", () => {
+      expect(applyJsonEdits(models, at(1), "jsonc")).toBe(
+        models.replace('        { "id": "b", "contextWindow": 8192 }, // B\n', ""),
+      );
+    });
+
+    it("the last model: the previous one loses only its comma", () => {
+      expect(applyJsonEdits(models, at(2), "jsonc")).toBe(
+        models
+          .replace('        { "id": "c", "contextWindow": 8192 } // C\n', "")
+          .replace('{ "id": "b", "contextWindow": 8192 }, // B', '{ "id": "b", "contextWindow": 8192 } // B'),
+      );
+    });
+
+    it("the first model, with comment lines and a trailing comma around it", () => {
+      const text = `{
+  "providers": {
+    "a": {
+      "models": [
+        // first
+        { "id": "m1" },
+        // second
+        { "id": "m2" },
+      ],
+    },
+  },
+}
+`;
+      expect(applyJsonEdits(text, [{ path: ["providers", "a", "models", 0], value: undefined }], "jsonc")).toBe(
+        text.replace('        { "id": "m1" },\n', ""),
+      );
+      // The last one in trailing-comma style: the comma before it stays (Pi strips trailing commas).
+      expect(applyJsonEdits(text, [{ path: ["providers", "a", "models", 1], value: undefined }], "jsonc")).toBe(
+        text.replace('        { "id": "m2" },\n', ""),
+      );
+    });
+
+    it("a multi-line server in mcp.json (strict JSON, CRLF), first and last", () => {
+      const text =
+        '{\r\n  "mcpServers": {\r\n    "x": {\r\n      "command": "a"\r\n    },\r\n    "y": { "command": "b" }\r\n  }\r\n}\r\n';
+      expect(applyJsonEdits(text, [{ path: ["mcpServers", "x"], value: undefined }], "json")).toBe(
+        '{\r\n  "mcpServers": {\r\n    "y": { "command": "b" }\r\n  }\r\n}\r\n',
+      );
+      expect(applyJsonEdits(text, [{ path: ["mcpServers", "y"], value: undefined }], "json")).toBe(
+        '{\r\n  "mcpServers": {\r\n    "x": {\r\n      "command": "a"\r\n    }\r\n  }\r\n}\r\n',
+      );
+    });
+
+    it("an element that shares its line", () => {
+      const text = '{\n  "args": ["-y", "pkg", "--flag"], // keep\n  "n": 1\n}\n';
+      expect(applyJsonEdits(text, [{ path: ["args", 1], value: undefined }], "jsonc")).toBe(
+        '{\n  "args": ["-y", "--flag"], // keep\n  "n": 1\n}\n',
+      );
+      expect(applyJsonEdits(text, [{ path: ["args", 2], value: undefined }], "jsonc")).toBe(
+        '{\n  "args": ["-y", "pkg"], // keep\n  "n": 1\n}\n',
+      );
+    });
   });
 
   it("never emits block comments and refuses files that have them", () => {

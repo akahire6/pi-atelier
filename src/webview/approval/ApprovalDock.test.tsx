@@ -275,7 +275,7 @@ describe("ApprovalDock: keys", () => {
     expect(position()).toBe("1/2");
   });
 
-  it("'apply to all similar' sends similar: true and is toggled with A", () => {
+  it("'apply to all similar' sends similar: true with the ids shown, and is toggled with A", () => {
     const view = mount(
       readySnapshot("t", {
         approvals: [editApproval("ap1"), bashApproval("ap2"), editApproval("ap3", { title: "src/b.ts" })],
@@ -295,6 +295,8 @@ describe("ApprovalDock: keys", () => {
       id: "ap1",
       decision: "allow",
       similar: true,
+      // Only what the dock showed: an approval that arrives later is not covered (S13).
+      similarIds: ["ap1", "ap3"],
     });
   });
 

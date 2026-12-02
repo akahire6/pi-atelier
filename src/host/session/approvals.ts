@@ -14,8 +14,10 @@ import {
   decide,
   escapeGlob,
   normalizePath,
+  READ_PATH_TOOLS,
   type RuleMatcher,
   type RuleSuggestion,
+  readToolPath,
   suggestRules,
   type ToolAnnotations,
   toRule,
@@ -75,6 +77,11 @@ export interface ApprovalDeps {
   workspaceFolders(): readonly string[];
   /** Always-confirm globs (`hostProtectedGlobs`). */
   protectedGlobs: readonly string[];
+  /**
+   * Resolves symbolic links (the real path of an absolute path, or of its nearest existing parent plus the rest).
+   * Decisions about paths use the real path (core.md §5); without it only the text of a path is judged.
+   */
+  realPath?(absolute: string): string | undefined;
   apply(deltas: { t: "set"; key: "approvals"; value: ApprovalVM[] }[]): void;
   mode(): PermissionMode;
   workspaceTrusted(): boolean;
@@ -186,6 +193,7 @@ export class Approvals {
         home: this.deps.paths.home,
         workspaceFolders: this.deps.workspaceFolders(),
         protectedGlobs: this.deps.protectedGlobs,
+        ...(this.deps.realPath ? { realPath: (p: string) => this.deps.realPath?.(p) } : {}),
         seenUrlKeys: this.deps.seenUrlKeys(),
         ...(annotations ? { annotations } : {}),
         ...(mcp ? { mcp } : {}),
@@ -277,7 +285,13 @@ export class Approvals {
     id: ApprovalId,
     decision: ApprovalDecision,
     /** `content`: the user's own version of the proposal (native diff editor); applies to `id` only. */
-    options: { ruleId?: string; feedback?: string; similar?: boolean; content?: string },
+    options: {
+      ruleId?: string;
+      feedback?: string;
+      similar?: boolean;
+      similarIds?: readonly ApprovalId[];
+      content?: string;
+    },
   ): ResolveResult {
     const entry = this.pending.get(id);
     if (!entry) return { ok: false, error: { code: "notFound", message: `approval ${id} is not pending` } };
@@ -289,9 +303,13 @@ export class Approvals {
     if (entry.vm.stale && (decision === "allow" || decision === "allowRule")) {
       return { ok: false, error: { code: "refused", message: "the proposal is being recomputed" } };
     }
-    let targets = [entry];
+    const targets = [entry];
     if (options.similar) {
-      targets = [...this.pending.values()].filter((p) => p.vm.kind === entry.vm.kind && p.gate.pending);
+      // Only approvals the user saw in the dock (their ids come with the intent), never ones that arrived later.
+      const seen = new Set(options.similarIds ?? []);
+      for (const p of this.pending.values()) {
+        if (p !== entry && seen.has(p.vm.id) && p.vm.kind === entry.vm.kind && p.gate.pending) targets.push(p);
+      }
     }
 
     if (decision === "allowRule") {
@@ -433,6 +451,7 @@ export class Approvals {
       vm.cwd = this.deps.paths.cwd;
     }
     if (kind === "webFetch" && request.url) vm.url = request.url.href;
+    if (request.textPath !== undefined && request.path !== undefined) vm.realPath = request.path.absolute;
     if (kind === "mcp" && request.mcp) vm.server = request.mcp.server;
     if (kind === "mcp" || kind === "tool") {
       const text = safeJson(g.input, 2);
@@ -467,8 +486,11 @@ export class Approvals {
         return request.url?.href ?? request.toolName;
       case "mcp":
         return request.mcp ? `${request.mcp.server} › ${request.mcp.tool}` : request.toolName;
-      default:
-        return request.toolName;
+      default: {
+        // `read` / `grep` / `find` / `ls` outside the workspace: the path is what the user decides on.
+        const raw = READ_PATH_TOOLS.has(request.toolName) ? readToolPath(request.toolName, request.input) : undefined;
+        return raw === undefined ? request.toolName : fileRef(raw, this.deps.paths).path;
+      }
     }
   }
 }
@@ -527,9 +549,12 @@ function reasonsFor(code: DecisionCode, request: ApprovalRequest, hints: ToolHin
     case "untrustedWorkspace":
       reasons.push("untrustedWorkspace");
       break;
+    case "linkedPath":
+      break;
     default:
       reasons.push("mode");
   }
+  if (request.textPath !== undefined) reasons.push("linkedPath");
   if (request.toolClass === "unknown") reasons.push("unknownTool");
   if (hints?.destructive === true) reasons.push("destructiveHint");
   return reasons;
@@ -538,7 +563,13 @@ function reasonsFor(code: DecisionCode, request: ApprovalRequest, hints: ToolHin
 function suggestedRuleVM(id: string, match: RuleMatcher, request: ApprovalRequest): SuggestedRuleVM {
   switch (match.kind) {
     case "path":
-      return { id, scope: "session", tool: request.toolName, pattern: match.glob, match: "glob" };
+      return {
+        id,
+        scope: "session",
+        tool: match.tools !== undefined && match.tools.length > 0 ? match.tools.join(", ") : request.toolName,
+        pattern: match.glob,
+        match: "glob",
+      };
     case "bashExact":
       return { id, scope: "session", tool: request.toolName, pattern: match.command, match: "exact" };
     case "bashPrefix":

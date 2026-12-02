@@ -6,6 +6,6 @@
   "models.config.endpoints": "Extra model server endpoints to probe, such as SSH tunnel ports (`http://127.0.0.1:8002`) or a GPU machine on the local network (`http://gpu-box:8080`). `127.0.0.1` on ports 8080, 9931, 11434, 1234 and 8000 is always probed.",
   "models.config.autoDetect": "When no model is configured, look for model servers on this machine (loopback only) shortly after startup and offer to add them. Nothing is written without your confirmation.",
   "models.config.guard.title": "Tool Output Guard",
-  "models.config.guardEnabled": "Cut very large tool results (`read`, `bash`, `grep`, `find`, `ls`, MCP tools) to fit the model's context window. The cut is marked in the result, which you see too, and the full output is saved to a private temporary file.",
-  "models.config.guardCapTokens": "Largest tool result in (estimated) tokens. `0` sizes it from the model's context window (10 %, between 1000 and 12500)."
+  "models.config.guardEnabled": "Cut very large tool results (`read`, `bash`, `grep`, `find`, `ls`, MCP tools) to fit the model's context window. The cut is marked in the result, which you see too, and the full output is saved to a private temporary file. Chats restart when this changes. Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it.",
+  "models.config.guardCapTokens": "Largest tool result in (estimated) tokens. `0` sizes it from the model's context window (10 %, between 1000 and 12500). Chats restart when this changes. Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it."
 }

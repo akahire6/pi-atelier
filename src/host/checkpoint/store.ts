@@ -14,6 +14,7 @@ import {
 } from "@shared/checkpoint";
 import type { CheckpointStore, Logger, Unsubscribe } from "../ports";
 import { BlobStore } from "./blobs";
+import { makePrivate } from "./files";
 import { JournalFile } from "./journal";
 
 /** Blobs younger than this are never collected: a chat may have saved one for a record it has not written yet. */
@@ -34,6 +35,7 @@ export interface GcResult {
 
 export class DiskCheckpointStore implements CheckpointStore {
   readonly blobs: BlobStore;
+  private readonly dir: string;
   private readonly journal: JournalFile;
   private readonly logger: Logger;
   private readonly now: () => number;
@@ -42,10 +44,21 @@ export class DiskCheckpointStore implements CheckpointStore {
   private readonly listeners = new Set<() => void>();
 
   constructor(options: StoreOptions) {
+    this.dir = options.dir;
     this.blobs = new BlobStore(options.dir);
     this.journal = new JournalFile(path.join(options.dir, CHECKPOINT_LAYOUT.journalFile));
     this.logger = options.logger;
     this.now = options.now ?? Date.now;
+  }
+
+  /**
+   * Makes the store private to the user: folders 0700, journal and blobs 0600. New entries are created that way;
+   * this fixes stores written by earlier versions (run once when the store is first used).
+   */
+  async restrictPermissions(): Promise<void> {
+    await makePrivate(this.dir);
+    await makePrivate(this.journal.file);
+    await this.blobs.restrictPermissions();
   }
 
   /** Runs `task` after every earlier append, refresh and collection. */

@@ -8,7 +8,8 @@
 //   `!cmd` / `!!cmd`           → `bash` (`!!` excludes the output from the context)
 //   `/builtin args`            → `slash.run`; Pi's commands (extensions, prompts, skills) are sent as text with `send`
 //   `/command` that Pi's terminal UI owns (`supported: false`) → not sent; offer `open.terminal`
-// The draft is cleared at once (the one optimistic update) and put back if the host rejects the intent.
+// The draft is cleared at once (the one optimistic update) and put back if the host rejects the intent (not when
+// the request only timed out: the host may still be running it).
 
 import type { Intent, SendDelivery } from "@shared/protocol/intents";
 import * as l10n from "@vscode/l10n";
@@ -48,8 +49,9 @@ export function useComposerActions(canSend: boolean): ComposerActions {
 
     const run = (intent: Intent, sentText: string) => {
       platform.request(intent).catch((error: unknown) => {
-        // The host refused: give the text back unless the user already typed something new.
-        if (isRequestError(error) && error.code === "disposed") return;
+        // The host refused: give the text back unless the user already typed something new. Not after a timeout:
+        // the host may still be running it, and the restored text would invite sending it twice.
+        if (isRequestError(error) && (error.code === "disposed" || error.code === "timeout")) return;
         if (store.getState().local.draft.text === "") local.setDraft(sentText);
       });
     };

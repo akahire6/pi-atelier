@@ -13,10 +13,11 @@
 // ("json") are strict JSON.
 //
 // Edits are minimal: a new property or array element is appended to its container with the file's own
-// indentation and line endings, without touching any other line (jsonc-parser's `modify` would reformat
-// neighbouring lines); replacements and removals go through jsonc-parser `modify`. Comments, key order and
-// formatting elsewhere survive. Every result is re-parsed with Pi's rules and compared with the expected
-// value before it is returned.
+// indentation and line endings, and a removed property or element takes only its own text (and its separator)
+// with it, without touching any other line (jsonc-parser's `modify` would reformat neighbouring lines and move
+// their comments); replacements, and removals in layouts we do not recognize, go through jsonc-parser `modify`.
+// Comments, key order and formatting elsewhere survive. Every result is re-parsed with Pi's rules and compared
+// with the expected value before it is returned. A UTF-8 BOM is accepted when reading and never written.
 
 import { createHash, randomUUID } from "node:crypto";
 import type {
@@ -295,6 +296,86 @@ function appendToContainer(
   return withComma.slice(0, at) + insertion + withComma.slice(at);
 }
 
+/** Only spaces, tabs and one comma: what may separate two children on one line. */
+const INLINE_SEPARATOR = /^[ \t]*,[ \t]*$/;
+
+/**
+ * Removes the child at `index` of an object or array by deleting exactly its own text, so that neighbours keep
+ * their formatting and comments (jsonc-parser's `modify` re-formats the next sibling and drops or moves the
+ * comments around it):
+ *   - a child on lines of its own loses those lines, including a `//` comment that ends its last line; when it was
+ *     the last child, the comma after the previous child goes too (unless the file uses trailing commas);
+ *   - a child that shares its line loses itself and the comma between it and a neighbour.
+ * Comment lines above or below the child are kept. Returns undefined when the layout is anything else (the caller
+ * falls back to `modify`).
+ */
+function removeChild(text: string, container: Node, index: number): string | undefined {
+  const children = container.children ?? [];
+  const child = children[index];
+  if (!child) return undefined;
+  const prev = children[index - 1];
+  const next = children[index + 1];
+  const start = child.offset;
+  const end = child.offset + child.length;
+
+  const { startsLine } = lineIndent(text, start);
+  const tail = /^[ \t]*(,?)[ \t]*(\/\/[^\r\n]*)?(\r?\n)/.exec(text.slice(end));
+  if (startsLine && tail) {
+    let lineStart = start;
+    while (lineStart > 0 && text[lineStart - 1] !== "\n") lineStart--;
+    const hadComma = tail[1] === ",";
+    if (next && !hadComma) return undefined;
+    let out = text.slice(0, lineStart) + text.slice(end + tail[0].length);
+    if (!next && !hadComma && prev) {
+      // The previous child becomes the last one: drop the comma right after it (its comment stays).
+      const prevEnd = prev.offset + prev.length;
+      const comma = /^[ \t]*,/.exec(text.slice(prevEnd, lineStart));
+      if (!comma) return undefined;
+      const at = prevEnd + comma[0].length - 1;
+      out = out.slice(0, at) + out.slice(at + 1);
+    }
+    return out;
+  }
+
+  if (next && INLINE_SEPARATOR.test(text.slice(end, next.offset))) {
+    return text.slice(0, start) + text.slice(next.offset);
+  }
+  if (!next && prev) {
+    const prevEnd = prev.offset + prev.length;
+    if (INLINE_SEPARATOR.test(text.slice(prevEnd, start))) return text.slice(0, prevEnd) + text.slice(end);
+  }
+  return undefined;
+}
+
+/** `removeChild` for the value at `path`, checked to parse to exactly the old value without it; else undefined. */
+function removeMinimal(text: string, tree: Node, path: JSONPath): string | undefined {
+  const parentPath = path.slice(0, -1);
+  const { node: container, depth } = descend(tree, parentPath);
+  if (depth < parentPath.length) return undefined;
+  const last = path[path.length - 1];
+  let index = -1;
+  if (container.type === "array" && typeof last === "number") {
+    index = last;
+  } else if (container.type === "object" && typeof last === "string") {
+    const matches = (container.children ?? []).flatMap((property, i) =>
+      property.type === "property" && property.children?.[0]?.value === last ? [i] : [],
+    );
+    // A duplicated key: JSON.parse keeps the last one, so removing one copy is not a plain removal.
+    if (matches.length !== 1) return undefined;
+    index = matches[0] as number;
+  }
+  if (index < 0) return undefined;
+  const out = removeChild(text, container, index);
+  if (out === undefined) return undefined;
+  const errors: ParseError[] = [];
+  const after: unknown = parse(out, errors, { allowTrailingComma: true });
+  if (errors.length > 0) return undefined;
+  const expected: unknown = parse(text, [], { allowTrailingComma: true });
+  if (!isPlainObject(expected)) return undefined;
+  applyToValue(expected, { path, value: undefined });
+  return deepEqual(after, expected) ? out : undefined;
+}
+
 function applyOne(text: string, edit: JsonEdit, fmt: TextFormatting): string {
   const tree = parseTree(text, [], { allowTrailingComma: true });
   if (!tree) throw new ConfigEditError("parse-error", "The text does not parse");
@@ -310,6 +391,8 @@ function applyOne(text: string, edit: JsonEdit, fmt: TextFormatting): string {
 
   if (edit.value === undefined) {
     if (depth < edit.path.length) return text; // nothing to remove
+    const minimal = removeMinimal(text, tree, edit.path);
+    if (minimal !== undefined) return minimal;
     return applyEdits(text, modify(text, edit.path, undefined, options));
   }
 
@@ -375,7 +458,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
 /**
  * Applies `edits` in order with minimal text changes. The input must parse with Pi's rules for `format`
  * (an empty text starts a new file). The result is verified to parse to exactly the expected value and
- * keeps the BOM, line endings and final newline of the input. Throws ConfigEditError.
+ * keeps the line endings and final newline of the input; a BOM is dropped. Throws ConfigEditError.
  */
 export function applyJsonEdits(text: string, edits: readonly JsonEdit[], format: ConfigFileFormat): string {
   const parsed = parseConfigText(text, format);
@@ -393,7 +476,9 @@ export function applyJsonEdits(text: string, edits: readonly JsonEdit[], format:
     applyToValue(expected, edit);
   }
   if ((isNew || fmt.finalNewline) && !body.endsWith("\n")) body += fmt.eol;
-  const result = (fmt.bom ? BOM : "") + body;
+  // A byte order mark is never written back: Pi reads mcp.json and settings.json with a plain `JSON.parse`, which
+  // fails on one (only models.json is read with `stripBom`). Writing the file is how such a file gets repaired.
+  const result = body;
 
   const check = parseConfigText(result, format);
   if (!check.ok)

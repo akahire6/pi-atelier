@@ -2,14 +2,17 @@
 // `branch.switch`, `tree.navigate`, `label.set`, `plan.resolve`, `retry`, `approval.openDiff`, `open.diff` and
 // `dialog.openInEditor` intents, plus the hooks the chat session calls (docs/design/core.md §6–8).
 //
+//   onGate        a gate arrived (new or re-issued): what an earlier revision prepared for the call is void
 //   beforeAllow   the approval engine is about to allow an edit / write: snapshot the file first
 //   onPiEvent     the recorder follows tool calls; a new run removes the plan card
+//   onProcessExit the process is gone: prepared snapshots are dropped
 //   decorate      rows built from the session file get their checkpoint (`UserRowVM.checkpoint`)
+//   afterPage     rows added by paging get their checkpoint and branch pager
 //   afterRun      after a run settled and was reconciled: plan card, checkpoints, branch pagers
 //   onApprovals   the approval list changed: close the diff editors of proposals decided elsewhere
 
 import path from "node:path";
-import type { RestoreConflict } from "@shared/checkpoint";
+import type { JournalRecord, RestoreConflict } from "@shared/checkpoint";
 import type { BridgeOp, BridgeOpName, BridgeOpResultMap } from "@shared/protocol/bridge";
 import type { EntryId, PermissionMode, ToolCallId } from "@shared/protocol/common";
 import type { UiDelta } from "@shared/protocol/delta";
@@ -52,6 +55,7 @@ import {
 import type { Approvals, ResolveResult } from "../approvals";
 import type { Clock } from "../clock";
 import type { ExtUi } from "../extui";
+import { userSiblingIndex } from "../siblings";
 import type { Transcript } from "../transcript";
 import { done, errorReply, type Failure, fail } from "./context";
 
@@ -146,18 +150,35 @@ export class SessionHistory {
     return this.quietNavigations > 0;
   }
 
+  /**
+   * A gate arrived. When it is re-issued (the file changed after the preview), the snapshot taken for the earlier
+   * revision no longer describes the file: drop it. The call is checkpointed again if this revision is allowed.
+   */
+  onGate(gate: PendingGate): void {
+    this.recorder?.discard(gate.request.toolCallId);
+  }
+
   /** The approval engine is about to allow a call. Resolves once the file it changes is saved. */
   beforeAllow(gate: PendingGate): Promise<void> | undefined {
     const recorder = this.recorder;
     const request = gate.request;
     if (!recorder || (request.tool !== "edit" && request.tool !== "write")) return undefined;
-    if (!this.host.deps.getConfig().checkpointsEnabled) return undefined;
-    return recorder.beforeAllow(request);
+    if (!this.host.deps.getConfig().checkpointsEnabled) {
+      recorder.discard(request.toolCallId);
+      return undefined;
+    }
+    // Stop or an abort while the file is being saved: the allow is never delivered, so nothing may be kept.
+    return recorder.beforeAllow(request, () => gate.pending);
   }
 
   onPiEvent(event: { type: string }): void {
     this.recorder?.onEvent(event as never);
     if (event.type === "agent_start" && this.host.current().plan) this.host.applyDeltas([{ t: "unset", key: "plan" }]);
+  }
+
+  /** The Pi process exited: calls that were allowed but never reported an end will not run. */
+  onProcessExit(): void {
+    this.recorder?.reset();
   }
 
   /** The user ran `!cmd`: its changes cannot be rewound. */
@@ -189,6 +210,21 @@ export class SessionHistory {
   /** After a reload: pick up journal records written meanwhile. */
   afterLoad(): void {
     this.scheduleRefresh();
+  }
+
+  /**
+   * Older rows were paged in (`rows.loadBefore`). They were decorated when the session was loaded, so their
+   * checkpoints and branch pagers may be out of date: fix them at once from the cached journal, then from the disk
+   * and Pi's tree.
+   */
+  afterPage(): void {
+    if (this.disposed) return;
+    const records = this.store?.cachedRecords() ?? [];
+    // An empty cache may just not be read yet: leave the rows to the refresh below.
+    if (records.length > 0) this.applyCheckpoints(records);
+    void this.refreshCheckpoints()
+      .then(() => this.refreshBranches())
+      .catch((error: unknown) => this.host.deps.logger.warn("updating paged rows failed", error));
   }
 
   /** A run settled and its entries were reconciled. */
@@ -229,6 +265,11 @@ export class SessionHistory {
     await this.recorder?.flushed();
     const records = await store.records();
     if (this.disposed) return;
+    this.applyCheckpoints(records);
+  }
+
+  /** Patches the checkpoint of every loaded user row that differs from what `records` say. */
+  private applyCheckpoints(records: readonly JournalRecord[]): void {
     const deltas: UiDelta[] = [];
     for (const row of this.host.current().rows) {
       if (row.kind !== "user") continue;
@@ -361,8 +402,18 @@ export class SessionHistory {
         toast: { level: "info", code: "rewound", params: { files: outcome.restored.length } },
       });
     }
+    // Binary or over the size limit right now: overwriting them could not be undone, so they were left alone.
+    const unsafe = outcome.unsafe.map((p) => displayPath(p, cwd));
+    if (unsafe.length > 0) {
+      this.host.deps.logger.warn(`rewind: left alone (cannot be restored safely): ${unsafe.join(", ")}`);
+      try {
+        this.host.deps.actions.reportRewindUnsafe?.(unsafe);
+      } catch (error) {
+        this.host.deps.logger.warn("reporting files a rewind left alone failed", error);
+      }
+    }
     await this.refreshCheckpoints();
-    return { restored: outcome.restored.length, conflicts, cancelled: false };
+    return { restored: outcome.restored.length, conflicts: [...conflicts, ...unsafe], cancelled: false };
   }
 
   private async decideConflicts(conflicts: RestoreConflict[]): Promise<RewindConflictChoice> {
@@ -746,61 +797,55 @@ function bridgeFailure(error: unknown): Failure {
   return errorReply(error);
 }
 
-function isUserMessage(entry: SessionEntry): boolean {
-  return entry.type === "message" && (entry as { message?: { role?: unknown } }).message?.role === "user";
-}
-
-/** For every user message in the tree with siblings: its 1-based position among the user children of its parent. */
-export function userSiblings(tree: readonly SessionTreeNode[]): Map<EntryId, { index: number; count: number }> {
-  const groups = new Map<EntryId | null, EntryId[]>();
-  const add = (parent: EntryId | null, node: SessionTreeNode) => {
-    if (!isUserMessage(node.entry)) return;
-    const list = groups.get(parent) ?? [];
-    list.push(node.entry.id);
-    groups.set(parent, list);
-  };
-  const queue: SessionTreeNode[] = [];
-  for (const root of tree) {
-    add(null, root);
-    queue.push(root);
-  }
-  for (let i = 0; i < queue.length; i++) {
-    const node = queue[i];
-    if (!node) continue;
-    for (const child of node.children) {
-      add(node.entry.id, child);
-      queue.push(child);
+/** Every node of the tree with its parent in the tree (pre-order, iterative: sessions can be deep). */
+function flattenTree(tree: readonly SessionTreeNode[]): {
+  nodes: Map<EntryId, SessionTreeNode>;
+  parents: Map<EntryId, EntryId | null>;
+} {
+  const nodes = new Map<EntryId, SessionTreeNode>();
+  const parents = new Map<EntryId, EntryId | null>();
+  const stack: { node: SessionTreeNode; parent: EntryId | null }[] = [...tree]
+    .reverse()
+    .map((node) => ({ node, parent: null }));
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (!item || nodes.has(item.node.entry.id)) continue;
+    nodes.set(item.node.entry.id, item.node);
+    parents.set(item.node.entry.id, item.parent);
+    for (let i = item.node.children.length - 1; i >= 0; i--) {
+      const child = item.node.children[i];
+      if (child) stack.push({ node: child, parent: item.node.entry.id });
     }
   }
+  return { nodes, parents };
+}
+
+function treeSiblings(tree: readonly SessionTreeNode[]) {
+  const { nodes, parents } = flattenTree(tree);
+  const entries = [...nodes.values()].map((node) => node.entry);
+  return { nodes, index: userSiblingIndex(entries, (entry) => parents.get(entry.id) ?? null) };
+}
+
+/**
+ * For every user message in the tree with siblings: its 1-based position among the user messages that follow the
+ * same message (entries in between that are not messages, such as model changes, do not count; `siblings.ts`).
+ */
+export function userSiblings(tree: readonly SessionTreeNode[]): Map<EntryId, { index: number; count: number }> {
   const out = new Map<EntryId, { index: number; count: number }>();
-  for (const list of groups.values()) {
-    if (list.length < 2) continue;
-    for (const [index, id] of list.entries()) out.set(id, { index: index + 1, count: list.length });
-  }
+  for (const [id, info] of treeSiblings(tree).index) out.set(id, { index: info.index, count: info.count });
   return out;
 }
 
-/** The `index`-th (1-based) user message among the siblings of `entryId`. */
+/** The `index`-th (1-based) user message among the siblings of `entryId` (itself when it has none). */
 export function siblingAt(
   tree: readonly SessionTreeNode[],
   entryId: EntryId,
   index: number,
 ): SessionTreeNode | undefined {
-  let found: SessionTreeNode[] | undefined;
-  const visit: { node: SessionTreeNode; siblings: readonly SessionTreeNode[] }[] = tree.map((node) => ({
-    node,
-    siblings: tree,
-  }));
-  while (visit.length > 0 && !found) {
-    const item = visit.pop();
-    if (!item) break;
-    if (item.node.entry.id === entryId) {
-      found = item.siblings.filter((n) => isUserMessage(n.entry));
-      break;
-    }
-    for (const child of item.node.children) visit.push({ node: child, siblings: item.node.children });
-  }
-  return found?.[index - 1];
+  const { nodes, index: siblings } = treeSiblings(tree);
+  const group = siblings.get(entryId)?.group ?? (nodes.has(entryId) ? [entryId] : []);
+  const id = group[index - 1];
+  return id === undefined ? undefined : nodes.get(id);
 }
 
 /** The most recently written leaf below a node: where its branch currently ends. */

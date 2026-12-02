@@ -489,6 +489,12 @@ export interface HostActions {
    */
   confirmRewindOtherChats?(request: RewindOtherChats): Promise<RewindScopeChoice>;
   /**
+   * Says that a code rewind left files alone because their current content could not be saved before restoring
+   * them (binary, or over the checkpoint size limit), so the restore could not have been undone. `files` are
+   * display paths.
+   */
+  reportRewindUnsafe?(files: string[]): void;
+  /**
    * Opens the text of a Pi extension's `editor` dialog in an editor tab. Resolves with the final text when the
    * user is done (the Done action, or closing the tab); undefined when no editor could be opened.
    */
@@ -602,6 +608,13 @@ export interface SessionDeps {
    * read must be removed from `process.env` by those extensions (see docs/design/services.md).
    */
   getLaunchEnv?(): Promise<Record<string, string>>;
+  /**
+   * Moves the secret variables of a launch environment (bridge token, web keys) into a one-time file and returns
+   * the environment to launch with (`createSecretsHandoff` in src/host/pi/secretsFile.ts). `dispose()` deletes
+   * the file; the session calls it once Pi answered `get_state` or failed to start. Without it the secrets are
+   * passed in the environment (tests).
+   */
+  handOffSecrets?(env: Record<string, string>): Promise<{ env: Record<string, string>; dispose(): void }>;
   getConfig(): SessionConfig;
   /** VS Code Workspace Trust. Untrusted workspaces never auto-approve and never load project `.pi` resources. */
   isWorkspaceTrusted(): boolean;

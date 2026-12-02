@@ -15,5 +15,7 @@
   "Files they changed:": "変更されたファイル:",
   "“Only This Chat's Changes” keeps what the other chats did, except in files this chat changed as well.": "「このチャットの変更のみ」を選ぶと、ほかのチャットの変更は残ります (このチャットも変更したファイルを除く)。",
   "Rewinding the code to this message also undoes what another chat changed in this folder after it.": "このメッセージの時点までコードを巻き戻すと、その後に別のチャットがこのフォルダーで行った変更も取り消されます。",
-  "Rewinding the code to this message also undoes what {0} other chats changed in this folder after it.": "このメッセージの時点までコードを巻き戻すと、その後にほかの {0} 個のチャットがこのフォルダーで行った変更も取り消されます。"
+  "Rewinding the code to this message also undoes what {0} other chats changed in this folder after it.": "このメッセージの時点までコードを巻き戻すと、その後にほかの {0} 個のチャットがこのフォルダーで行った変更も取り消されます。",
+  "1 file cannot be restored safely and was left alone: {0}. It is binary or larger than 5 MB, so its current content could not be saved first.": "1 個のファイルは安全に復元できないため、そのままにしました: {0}。バイナリファイルか 5 MB を超えるファイルのため、現在の内容を先に保存できません。",
+  "{0} files cannot be restored safely and were left alone: {1}. They are binary or larger than 5 MB, so their current content could not be saved first.": "{0} 個のファイルは安全に復元できないため、そのままにしました: {1}。バイナリファイルか 5 MB を超えるファイルのため、現在の内容を先に保存できません。"
 }

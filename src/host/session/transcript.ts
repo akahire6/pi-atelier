@@ -1149,7 +1149,7 @@ export class Transcript {
       if (matched === "handled") continue;
       if (matched !== undefined) {
         this.entryRows.set(entry.id, matched);
-        this.patchRow(matched, { entryId: entry.id });
+        this.patchRow(matched, { entryId: entry.id, ...userRowTime(entry) });
         const at = findRowIndex(this.rows, matched);
         if (at !== -1) cursor = Math.max(cursor, at + 1);
         continue;
@@ -1261,6 +1261,16 @@ export class Transcript {
       });
     }
   }
+}
+
+/**
+ * A user row's time is its rewind point. A live row has the message's own time, which for a steer or follow-up is
+ * when it was queued, not when it was delivered: take the entry's time, as a reload does (correctness review F7).
+ */
+function userRowTime(entry: SessionEntry): { ts?: number } {
+  if (entry.type !== "message" || (entry as { message?: { role?: unknown } }).message?.role !== "user") return {};
+  const ts = Date.parse(entry.timestamp);
+  return Number.isFinite(ts) ? { ts } : {};
 }
 
 function safeParse(text: string): unknown {

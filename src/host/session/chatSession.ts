@@ -7,7 +7,18 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
-import { extractUrlKeys, noDecisionReason } from "@shared/approval";
+import {
+  BRIDGE_READ_ONLY_TOOLS,
+  bridgeAutoAllows,
+  extractUrlKeys,
+  noDecisionReason,
+  type PathInfo,
+  READ_PATH_TOOLS,
+  type ReadScope,
+  readToolPath,
+  resolvePathArgument,
+  searchResultUrlKeys,
+} from "@shared/approval";
 import { PRODUCT_NAME } from "@shared/identity";
 import {
   BRIDGE_COMMAND,
@@ -73,10 +84,12 @@ import { type Clock, realClock } from "./clock";
 import { buildTranscript } from "./entries";
 import { ExtUi } from "./extui";
 import { dispatchIntent } from "./intents";
-import { done, errorReply, fail, type SessionContext } from "./intents/context";
+import { done, errorReply, type Failure, fail, type SessionContext } from "./intents/context";
 import { SessionHistory } from "./intents/history";
 import { BUILTIN_COMMANDS, isThinkingLevel, slashCommands, sortLevels, toModelVM } from "./models";
-import { QueueTracker } from "./queue";
+import { carryNotices } from "./notices";
+import { type QueuedImage, QueueTracker, takeQueue } from "./queue";
+import { realPathOf } from "./realPath";
 import { RuleStore } from "./rules";
 import { RunTracker } from "./run";
 import { SnapshotStore } from "./store";
@@ -101,24 +114,23 @@ export interface SessionInternals {
 }
 
 const AUTO_ALLOW_ORDER: Record<BridgeAutoAllow, number> = { readOnly: 0, nonWrites: 1, all: 2 };
-const BRIDGE_READ_ONLY = new Set([
-  "read",
-  "grep",
-  "find",
-  "ls",
-  "codemode",
-  "tool_search",
-  "list_mcp_resources",
-  "list_mcp_resource_templates",
-  "read_mcp_resource",
-]);
 
-/** Would the bridge, configured with `autoAllow`, have asked the host about this tool? */
-export function requiresGate(tool: BridgeToolInfo, autoAllow: BridgeAutoAllow): boolean {
-  if (autoAllow === "all") return false;
-  if (autoAllow === "nonWrites") return tool.name === "edit" || tool.name === "write";
-  if (BRIDGE_READ_ONLY.has(tool.name)) return false;
-  return !(tool.hints?.readOnly === true && tool.hints.openWorld !== true);
+/**
+ * Would the bridge, configured with `autoAllow`, have asked the host about this call (core.md §4.7, mitigation 3)?
+ * The rule is the bridge's own (`bridgeAutoAllows`), applied leniently where the two sides may see things
+ * differently: any tool with a name the bridge lets pass counts as Pi's own, and a read is flagged only when both
+ * its written and its real path leave the workspace folders and the working directory (the bridge's default
+ * before it is configured) or are secrets. Tools missing from the hello list count like any other.
+ */
+export function requiresGate(toolName: string, autoAllow: BridgeAutoAllow, input: unknown, scope: ReadScope): boolean {
+  if (autoAllow === "all" || autoAllow === "nonWrites")
+    return !bridgeAutoAllows(autoAllow, toolName, true, input, scope);
+  if (!READ_PATH_TOOLS.has(toolName)) return !BRIDGE_READ_ONLY_TOOLS.has(toolName);
+  const raw = readToolPath(toolName, input) ?? ".";
+  const lenient = { ...scope, workspaceFolders: [...scope.workspaceFolders, scope.cwd] };
+  const { path, textPath } = resolvePathArgument(raw, lenient, "read");
+  const leaves = (p: PathInfo) => !p.insideWorkspace || p.isProtected;
+  return leaves(path) && leaves(textPath ?? path);
 }
 
 export class ChatSessionImpl implements ChatSession, SessionContext {
@@ -161,11 +173,22 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   private agentActive = false;
   private promptPending = false;
   private compacting = false;
+  /** Manual compactions sent and not answered yet (`compaction_start` comes a little later). */
+  private compactRequests = 0;
   private bashRowId: RowId | undefined;
 
   private readonly tools = new Map<string, BridgeToolInfo>();
+  /** What the host configured this process's bridge with (the bridge's defaults until then). */
   private configuredAutoAllow: BridgeAutoAllow = "readOnly";
+  /** Workspace folders last sent to this process's bridge (JSON); undefined until sent. */
+  private configuredRoots: string | undefined;
+  /** What the latest hello reported. It only decides whether a `config` op must be sent again (S7). */
+  private reportedAutoAllow: BridgeAutoAllow | undefined;
+  private reportedRoots: string | undefined;
+  /** The most permissive `autoAllow` the host set that may still apply. Missed-gate detection uses this only. */
   private permissiveAutoAllow: BridgeAutoAllow = "readOnly";
+  /** Arguments of running read tools, for missed-gate detection at `tool_execution_end`. */
+  private readonly readArgs = new Map<string, unknown>();
   private killReason: { error: string; detail?: string } | undefined;
   private crashTimes: number[] = [];
   private dismissed: OnboardingKind | undefined;
@@ -228,6 +251,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       paths,
       workspaceFolders: () => this.workspaceFolders(),
       protectedGlobs: hostProtectedGlobs(this.home),
+      realPath: realPathOf,
       apply: (deltas) => this.store.apply(deltas),
       mode: () => this.store.current.mode,
       workspaceTrusted: () => this.deps.isWorkspaceTrusted(),
@@ -310,7 +334,13 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   }
 
   get busy(): boolean {
-    return this.agentActive || this.promptPending || this.compacting || this.bashRowId !== undefined;
+    return (
+      this.agentActive ||
+      this.promptPending ||
+      this.compacting ||
+      this.compactRequests > 0 ||
+      this.bashRowId !== undefined
+    );
   }
 
   handleIntent<K extends IntentKind>(intent: Extract<Intent, { kind: K }>): Promise<IntentResult<K>> {
@@ -422,7 +452,8 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   ensureStarted(): Promise<boolean> {
     if (this.state === "idle" || this.state === "running") return Promise.resolve(true);
     if (this.state === "disposed") return Promise.resolve(false);
-    if (this.store.current.onboarding?.kind === "crashed") return Promise.resolve(false);
+    const onboarding = this.store.current.onboarding?.kind;
+    if (onboarding === "crashed" || onboarding === "bridgeConflict") return Promise.resolve(false);
     if (!this.starting) {
       this.starting = this.start()
         .catch((error: unknown) => {
@@ -431,6 +462,8 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
         })
         .finally(() => {
           this.starting = undefined;
+          // Config changes that arrived during the handshake (correctness review F18).
+          this.flushConfigWhenIdle();
         });
     }
     return this.starting;
@@ -464,13 +497,21 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       // Extra environment from the services (web tool keys and settings). The bridge token always wins.
       const extraEnv = (await this.deps.getLaunchEnv?.()) ?? {};
       if (this.isDisposed()) return false;
-      connection = await this.deps.launcher.launch({
-        cwd: this.cwd,
-        ...(this.sessionFile !== undefined ? { sessionFile: this.sessionFile } : {}),
-        extensions: this.deps.getExtensionPaths(),
-        trust: this.launchTrust,
-        env: { ...extraEnv, [BRIDGE_ENV.token]: token },
-      });
+      const launchEnv = { ...extraEnv, [BRIDGE_ENV.token]: token };
+      // The token and the web keys reach Pi in a one-time file, not in its environment, which its children could
+      // read (`ps eww $PPID`). The file is deleted once Pi answered `get_state` (`launch` resolved) or failed.
+      const handoff = this.deps.handOffSecrets ? await this.deps.handOffSecrets(launchEnv) : undefined;
+      try {
+        connection = await this.deps.launcher.launch({
+          cwd: this.cwd,
+          ...(this.sessionFile !== undefined ? { sessionFile: this.sessionFile } : {}),
+          extensions: this.deps.getExtensionPaths(),
+          trust: this.launchTrust,
+          env: handoff?.env ?? launchEnv,
+        });
+      } finally {
+        handoff?.dispose();
+      }
     } catch (error) {
       if (this.isDisposed()) return false;
       this.launchFailed(error);
@@ -545,6 +586,12 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     const bridge = this.deps.createBridge(connection, { token, logger: this.logger });
     this.bridge = bridge;
     this.tools.clear();
+    // A new process: its bridge starts from the defaults, whatever an earlier one was configured with.
+    this.configuredAutoAllow = "readOnly";
+    this.configuredRoots = undefined;
+    this.reportedAutoAllow = undefined;
+    this.reportedRoots = undefined;
+    this.readArgs.clear();
     let exited: () => void = () => {};
     const exit = new Promise<void>((resolve) => {
       exited = resolve;
@@ -558,7 +605,10 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       connection.onStderr((line) => this.logger.debug(`pi: ${line}`)),
       bridge.onHello((hello) => this.onHello(connection, hello)),
       bridge.onGate((gate) => {
-        if (this.conn === connection) this.approvals.onGate(gate);
+        if (this.conn !== connection) return;
+        // A re-issued gate makes the checkpoint taken for its earlier revision stale.
+        this.history.onGate(gate);
+        this.approvals.onGate(gate);
       }),
       bridge.onEvent((event) => this.onBridgeEvent(connection, event)),
       bridge.onForeignUiRequest((request) => {
@@ -596,7 +646,10 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     if (connection !== this.conn) return;
     const wasBusy = this.busy || this.state === "running";
     this.detach();
+    this.history.onProcessExit();
     this.endRun(wasBusy);
+    // The next process reads the configuration as it is now.
+    this.pendingConfigChanges.clear();
     const reason = this.killReason;
     this.killReason = undefined;
     if (this.isDisposed()) return;
@@ -648,15 +701,32 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   }
 
   applyConfigChange(change: "refresh-models" | "reload-session" | "restart-session"): void {
-    if (this.isDisposed() || !this.connection()) return;
+    if (this.isDisposed()) return;
+    // Without a process, the next start reads the new configuration. While Pi starts, the change waits for the
+    // handshake to finish (correctness review F18).
+    const starting = this.state === "starting" || this.state === "handshaking";
+    if (!starting && !this.connection()) return;
     this.pendingConfigChanges.add(change);
-    if (this.state === "idle") void this.flushConfigChanges();
+    this.flushConfigWhenIdle();
+  }
+
+  /**
+   * Config follow-ups wait until nothing is in progress: a run, a prompt being accepted, a `!command` or a manual
+   * compaction. Pi stays idle during the last two, but a reload or a restart would cut them off (correctness review
+   * F8). Whatever ends last flushes them.
+   */
+  private canApplyConfig(): boolean {
+    return this.state === "idle" && !this.busy;
+  }
+
+  private flushConfigWhenIdle(): void {
+    if (this.pendingConfigChanges.size > 0 && this.canApplyConfig()) this.enqueue(() => this.flushConfigChanges());
   }
 
   /** Runs the queued config follow-ups, strongest first (a restart covers a reload, a reload covers models). */
   private async flushConfigChanges(): Promise<void> {
     const pending = this.pendingConfigChanges;
-    if (pending.size === 0 || this.state !== "idle") return;
+    if (pending.size === 0 || !this.canApplyConfig()) return;
     this.pendingConfigChanges = new Set();
     try {
       if (pending.has("restart-session")) {
@@ -665,6 +735,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
         await this.bridge?.op({ name: "reload" });
       } else if (pending.has("refresh-models")) {
         await this.bridge?.op({ name: "refreshModels" });
+        await this.refreshCurrentModel();
       }
     } catch (error) {
       this.logger.warn("applying a configuration change failed; restarting Pi", error);
@@ -674,7 +745,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
 
   async restart(): Promise<IntentResult<"process.restart">> {
     this.crashTimes = [];
-    this.clearOnboarding(["crashed"]);
+    this.clearOnboarding(["crashed", "bridgeConflict"]);
     const connection = this.conn;
     if (connection) {
       await connection.dispose().catch((error: unknown) => this.logger.warn("stopping Pi failed", error));
@@ -687,7 +758,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
 
   async retryDetect(): Promise<IntentResult<"onboarding.action">> {
     this.deps.launcher.invalidate();
-    this.clearOnboarding(["piMissing", "piTooOld", "noModel", "crashed"]);
+    this.clearOnboarding(["piMissing", "piTooOld", "noModel", "crashed", "bridgeConflict"]);
     this.crashTimes = [];
     await this.ensureStarted();
     return done();
@@ -724,8 +795,10 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   private applyHello(hello: BridgeHello): void {
     this.tools.clear();
     for (const tool of hello.tools) this.tools.set(tool.name, tool);
-    this.configuredAutoAllow = hello.config.autoAllow;
-    this.permissiveAutoAllow = maxAutoAllow(this.permissiveAutoAllow, hello.config.autoAllow);
+    // Only a reason to configure again (`configureBridge`). Missed-gate detection never takes the bridge's word for
+    // what it lets through: a tampered bridge could report `all` (S7).
+    this.reportedAutoAllow = hello.config.autoAllow;
+    this.reportedRoots = hello.config.roots === undefined ? undefined : JSON.stringify(hello.config.roots);
     if (hello.sessionFile) this.sessionFile = hello.sessionFile;
     const project: ChatSnapshot["trust"]["project"] = hello.trusted
       ? "trusted"
@@ -825,17 +898,19 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     }
     const name = state?.sessionName ?? built.sessionName;
     if (name) session.name = name;
+    const current = this.store.current;
+    // A chat without entries has no session file, and Pi gives it a new id on each start: still the same chat.
+    const sameSession =
+      this.loadedSessionId === undefined ||
+      this.loadedSessionId === sessionId ||
+      !current.rows.some((row) => row.entryId !== undefined);
     this.loadedSessionId = sessionId;
 
-    const current = this.store.current;
-    // Notices the host added (interrupted, bridge missing, mode changes…) have no entry to come back from.
-    const notices = current.rows.filter(
-      (row) =>
-        row.kind === "notice" &&
-        row.entryId === undefined &&
-        row.code !== "modelChanged" &&
-        row.code !== "thinkingChanged",
-    );
+    // Notices the host added (interrupted, bridge missing, mode changes…) have no entry to come back from: they keep
+    // their place after the entry they followed, and belong to their session only (fork / new / switch drop them).
+    const rows = sameSession
+      ? carryNotices(current.rows, page.rows, entries.entries, !page.page.hasMoreBefore)
+      : page.rows;
     const next: Omit<ChatSnapshot, "seq"> = {
       ...current,
       link: { state: "ready", ...(this.piVersion ? { piVersion: this.piVersion } : {}) },
@@ -843,7 +918,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       run: this.run.vm(),
       model,
       context: this.contextVM(stats?.contextUsage, model),
-      rows: [...page.rows, ...notices],
+      rows,
       page: page.page,
       queue: this.queue.vm,
       commands: commands ? slashCommands(commands.commands) : current.commands,
@@ -883,12 +958,22 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     };
   }
 
+  /**
+   * URLs a `web_fetch` may open without asking: those the user typed and the structured results of `web_search`
+   * (`details.results[].url`). Never URLs from tool result text: it repeats what the model wrote (S1).
+   */
   private collectSeenUrls(entries: readonly SessionEntry[]): void {
     for (const entry of entries) {
       if (entry.type !== "message") continue;
-      const message = (entry as { message?: { role?: string; content?: unknown; toolName?: string } }).message;
-      if (message?.role === "user" || (message?.role === "toolResult" && message.toolName === "web_search")) {
+      const message = (
+        entry as {
+          message?: { role?: string; content?: unknown; toolName?: string; details?: unknown; isError?: boolean };
+        }
+      ).message;
+      if (message?.role === "user") {
         for (const key of extractUrlKeys(contentText(message.content as string | unknown[]))) this.seenUrls.add(key);
+      } else if (message?.role === "toolResult" && message.toolName === "web_search" && message.isError !== true) {
+        for (const key of searchResultUrlKeys(message.details)) this.seenUrls.add(key);
       }
     }
   }
@@ -934,6 +1019,9 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
         }
         return;
       }
+      case "tool_execution_start":
+        if (READ_PATH_TOOLS.has(event.toolName)) this.readArgs.set(event.toolCallId, event.args);
+        return;
       default:
         return;
     }
@@ -950,6 +1038,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       case "agent_settled":
         this.agentActive = false;
         this.promptPending = false;
+        this.readArgs.clear();
         this.transcript.finishRun(event.aborted === true);
         this.approvals.clear();
         this.run.settle();
@@ -958,7 +1047,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
         // After the reconciliation: the plan card, checkpoints and branch pagers of the new rows.
         this.enqueue(() => this.history.afterRun());
         this.updateTitle();
-        if (this.pendingConfigChanges.size > 0) this.enqueue(() => this.flushConfigChanges());
+        this.flushConfigWhenIdle();
         return;
       case "compaction_end":
         this.compacting = false;
@@ -969,6 +1058,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
             this.store.apply([{ t: "set", key: "context", value: { ...context, tokens: null, percent: null } }]);
         }
         if (!this.agentActive) this.enqueue(() => this.reconcile(connection, false));
+        this.flushConfigWhenIdle();
         return;
       case "auto_retry_start":
         this.run.retryWait({
@@ -1053,13 +1143,22 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   private onToolEnd(event: PiEventOf<"tool_execution_end">): void {
     this.approvals.dropChildrenOf(event.toolCallId);
     if (event.toolName === "web_search" && !event.isError) {
-      for (const key of extractUrlKeys(contentText(event.result?.content as unknown[] | undefined)))
-        this.seenUrls.add(key);
+      for (const key of searchResultUrlKeys(event.result?.details)) this.seenUrls.add(key);
     }
-    // A call the bridge should have sent to us ran without a gate: the bridge is gone (core.md §4.7).
-    if (event.isError || !this.conn) return;
-    const tool = this.tools.get(event.toolName);
-    if (!tool || !requiresGate(tool, this.permissiveAutoAllow) || this.approvals.wasGated(event.toolCallId)) return;
+    const input = this.readArgs.get(event.toolCallId);
+    this.readArgs.delete(event.toolCallId);
+    // A call the bridge should have sent to us ran without a gate: the bridge is gone (core.md §4.7). That includes
+    // calls that ran and failed (Pi sets `durationMs` only for a tool that executed; a call the bridge blocked has
+    // none) and tools missing from the hello's list. The host's own `autoAllow` decides, never the hello's (S7).
+    const ran = !event.isError || event.durationMs !== undefined;
+    if (!ran || !this.conn || this.approvals.wasGated(event.toolCallId)) return;
+    const scope: ReadScope = {
+      cwd: this.cwd,
+      home: this.home,
+      workspaceFolders: this.workspaceFolders(),
+      realPath: realPathOf,
+    };
+    if (!requiresGate(event.toolName, this.permissiveAutoAllow, input, scope)) return;
     this.logger.error(`tool ${event.toolName} (${event.toolCallId}) ran without passing the approval bridge`);
     void this.kill("bridge-missing", `${event.toolName} ran without approval`);
   }
@@ -1125,15 +1224,9 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
    * images, which is what Pi receives and what the user row shows as `sentText`.
    */
   async send(text: string, delivery: SendDelivery, outgoing?: OutgoingPrompt): Promise<IntentResult<"send">> {
-    const ready = await this.ready();
-    if (!ready.ok) return { ok: false, error: ready.error };
-    const connection = ready.connection;
-    const bridgeOk = await this.verifyBridge(connection);
-    if (!bridgeOk) {
-      const restarted = await this.restart();
-      if (!restarted.ok) return { ok: false, error: restarted.error };
-      return this.send(text, delivery, outgoing);
-    }
+    const verified = await this.verifiedConnection();
+    if (!verified.ok) return verified;
+    const connection = verified.connection;
     // Checkpoints may have been switched on or off since the last run (auto mode only).
     await this.configureBridge();
     const streaming = this.isStreaming();
@@ -1151,20 +1244,56 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     const message = outgoing?.message ?? text;
     const images = outgoing && outgoing.images.length > 0 ? { images: outgoing.images } : {};
     if (outgoing) this.tray.expectRow(outgoing);
+    // Pi's queue reports text only: the host keeps the images of a queued message (correctness review F10).
+    if (behavior && outgoing) this.queue.hold(message, behavior, queuedImages(outgoing, this.bodies));
     try {
       const result = await connection.request(
         "prompt",
         behavior ? { message, ...images, streamingBehavior: behavior } : { message, ...images },
         { timeoutMs: PROMPT_TIMEOUT_MS },
       );
+      if (behavior && result.disposition !== "queued") this.queue.release(message, behavior);
       if (result.disposition !== "started" && !streaming) this.promptDone();
       if (outgoing && result.disposition === "handled") this.tray.forgetRow(outgoing);
       return { ok: true, data: { disposition: result.disposition } };
     } catch (error) {
+      if (behavior) this.queue.release(message, behavior);
       if (outgoing) this.tray.forgetRow(outgoing);
       if (!streaming) this.promptDone();
       return errorReply(error);
     }
+  }
+
+  /**
+   * A ready connection whose `/pia` is our bridge (core.md §4.7). At most one restart per message: when the check
+   * still fails after it, another extension has taken the name (Pi then renames both to `pia:1` / `pia:2`), which no
+   * restart can fix (correctness review F5).
+   */
+  private async verifiedConnection(): Promise<{ ok: true; connection: PiConnection } | Failure> {
+    for (let attempt = 0; ; attempt++) {
+      const ready = await this.ready();
+      if (!ready.ok) return { ok: false, error: ready.error };
+      const check = await this.verifyBridge(ready.connection);
+      if (check.ok) return { ok: true, connection: ready.connection };
+      if (attempt > 0) return this.blockForBridge(check.others);
+      const restarted = await this.restart();
+      if (!restarted.ok) return { ok: false, error: restarted.error };
+    }
+  }
+
+  /**
+   * Stops Pi and shows the blocking `bridgeConflict` state. Without our `/pia` nothing may be sent: approvals would
+   * not be asked, and an op would reach the model as an ordinary prompt.
+   */
+  private async blockForBridge(others: string[]): Promise<Failure> {
+    this.setOnboarding({ kind: "bridgeConflict", others });
+    const connection = this.conn;
+    if (connection) {
+      await connection.dispose().catch((error: unknown) => this.logger.warn("stopping Pi failed", error));
+      this.onExit(connection, { code: 0, signal: null, expected: true, stderrTail: "" });
+    }
+    const by = others.length > 0 ? ` (also registered by ${others.join(", ")})` : "";
+    return fail("notReady", `the approval bridge's /${BRIDGE_COMMAND} command is not available${by}`);
   }
 
   /** A user row just appeared: if it is a message sent with attachments, record the chips and the typed text. */
@@ -1191,16 +1320,20 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       this.run.settle();
       if (this.state === "running") this.state = "idle";
     }
+    this.flushConfigWhenIdle();
   }
 
-  /** core.md §4.7 mitigation 2: the bridge command must still be loaded from the path we passed. */
-  private async verifyBridge(connection: PiConnection): Promise<boolean> {
+  /**
+   * core.md §4.7 mitigation 2: the bridge command must still be loaded from the path we passed. On failure, `others`
+   * lists where other `/pia` commands come from (Pi renames clashing commands to `pia:1`, `pia:2`…).
+   */
+  private async verifyBridge(connection: PiConnection): Promise<{ ok: true } | { ok: false; others: string[] }> {
     let list: RpcSlashCommand[];
     try {
       list = (await connection.request("get_commands", {})).commands;
     } catch (error) {
       this.logger.warn("get_commands failed", error);
-      return true;
+      return { ok: true };
     }
     const fresh = slashCommands(list);
     if (JSON.stringify(fresh) !== JSON.stringify(this.store.current.commands)) {
@@ -1209,10 +1342,17 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     const bridgeCommand = list.find((command) => command.name === BRIDGE_COMMAND);
     const expected = this.deps.getExtensionPaths()[0];
     const actual = bridgeCommand?.sourceInfo?.path;
-    if (bridgeCommand && (!expected || !actual || samePath(actual, expected))) return true;
+    if (bridgeCommand && (!expected || !actual || samePath(actual, expected))) return { ok: true };
     this.logger.error(`the approval bridge is not loaded (found ${actual ?? "nothing"}, expected ${expected ?? "?"})`);
     this.transcript.addNotice("bridgeMissing", undefined, "error");
-    return false;
+    const others = new Set<string>();
+    for (const command of list) {
+      if (command.name !== BRIDGE_COMMAND && !command.name.startsWith(`${BRIDGE_COMMAND}:`)) continue;
+      const source = command.sourceInfo?.path;
+      if (source && expected && samePath(source, expected)) continue;
+      others.add(source ?? `/${command.name}`);
+    }
+    return { ok: false, others: [...others] };
   }
 
   /** Stop: deny pending gates, cancel open dialogs, take the queue back, then abort (core.md §4.9). */
@@ -1224,9 +1364,21 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     this.extui.cancelAll();
     if (!this.queue.isEmpty) {
       try {
-        const cleared = await connection.request("clear_queue", {});
-        const text = [...cleared.steering, ...cleared.followUp].join("\n\n");
+        const taken = await takeQueue(connection, this.queue, (items) => this.transcript.noteDequeued(items));
+        const messages = [...taken.steering, ...taken.followUp];
+        const text = messages.map((message) => message.text).join("\n\n");
         if (text !== "") this.uiAction({ t: "setDraft", text });
+        // Their images go back to the tray as chips (correctness review F10).
+        for (const image of messages.flatMap((message) => message.images)) {
+          const ref = this.bodies.image(image.data, image.mime, image.name);
+          this.tray.add({
+            kind: "image",
+            mime: image.mime,
+            data: image.data,
+            ref,
+            ...(image.name ? { name: image.name } : {}),
+          });
+        }
       } catch (error) {
         this.logger.warn("clear_queue failed", error);
       }
@@ -1261,12 +1413,14 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       if (this.bashRowId === rowId) this.bashRowId = undefined;
       const connection = this.conn;
       if (connection && !this.agentActive) this.enqueue(() => this.reconcile(connection, true));
+      this.flushConfigWhenIdle();
     }
   }
 
   async compact(instructions: string | undefined): Promise<IntentResult<"compact">> {
     const ready = await this.ready();
     if (!ready.ok) return { ok: false, error: ready.error };
+    this.compactRequests += 1;
     try {
       await ready.connection.request(
         "compact",
@@ -1276,6 +1430,9 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       return done();
     } catch (error) {
       return errorReply(error);
+    } finally {
+      this.compactRequests -= 1;
+      this.flushConfigWhenIdle();
     }
   }
 
@@ -1319,17 +1476,32 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     return this.deps.getConfig().checkpointsEnabled ? "nonWrites" : "all";
   }
 
-  /** core.md §5.6: keeps the bridge's local allow-list in line with the mode. */
+  /**
+   * core.md §5.6: keeps the bridge's local allow-list in line with the mode, and gives it the workspace folders:
+   * reads outside them come to the host (S1).
+   */
   private async configureBridge(): Promise<void> {
     const bridge = this.bridge;
     if (!bridge) return;
     const desired = this.desiredAutoAllow();
-    if (desired === this.configuredAutoAllow) return;
+    const roots = this.workspaceFolders();
+    const rootsKey = JSON.stringify(roots);
+    const inLine =
+      desired === this.configuredAutoAllow &&
+      (this.reportedAutoAllow === undefined || this.reportedAutoAllow === desired) &&
+      rootsKey === this.configuredRoots &&
+      (this.reportedRoots === undefined || this.reportedRoots === rootsKey);
+    if (inLine) return;
     try {
       // Until the bridge confirms, either setting may apply.
       this.permissiveAutoAllow = maxAutoAllow(this.permissiveAutoAllow, desired);
-      await bridge.configure({ autoAllow: desired });
-      if (this.bridge === bridge) this.configuredAutoAllow = desired;
+      await bridge.configure({ autoAllow: desired, roots });
+      if (this.bridge === bridge) {
+        this.configuredAutoAllow = desired;
+        this.configuredRoots = rootsKey;
+        this.reportedAutoAllow = undefined;
+        this.reportedRoots = undefined;
+      }
     } catch (error) {
       this.logger.error("configuring the approval bridge failed", error);
     }
@@ -1349,29 +1521,61 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     const connection = ready.connection;
     try {
       const model = await connection.request("set_model", { provider, modelId: id });
-      const [levels, state] = await Promise.all([
-        this.optional(connection.request("get_available_thinking_levels", {})),
-        this.optional(connection.request("get_state", {})),
-      ]);
-      this.currentModel = model;
-      const thinking =
-        state && isThinkingLevel(state.thinkingLevel)
-          ? state.thinkingLevel
-          : (this.store.current.model?.thinking ?? "off");
-      const vm = toModelVM(model, thinking, levels?.levels ?? [thinking]);
-      const deltas: UiDelta[] = [{ t: "set", key: "model", value: vm }];
-      const context = this.store.current.context;
-      if (context && vm.contextWindow && vm.contextWindow !== context.window) {
-        const percent = context.tokens === null ? null : Math.round((context.tokens / vm.contextWindow) * 100);
-        deltas.push({ t: "set", key: "context", value: { ...context, window: vm.contextWindow, percent } });
-      }
-      if (this.store.current.onboarding?.kind === "noModel") deltas.push({ t: "unset", key: "onboarding" });
-      this.store.apply(deltas);
+      await this.adoptModel(connection, model);
       this.transcript.addNotice("modelChanged", { provider: model.provider, model: model.id });
       return done();
     } catch (error) {
       return errorReply(error);
     }
+  }
+
+  /** Shows the model Pi now uses, with the thinking level and levels it applies (and its context window). */
+  private async adoptModel(connection: PiConnection, model: PiModel): Promise<void> {
+    const [levels, state] = await Promise.all([
+      this.optional(connection.request("get_available_thinking_levels", {})),
+      this.optional(connection.request("get_state", {})),
+    ]);
+    this.currentModel = model;
+    const thinking =
+      state && isThinkingLevel(state.thinkingLevel)
+        ? state.thinkingLevel
+        : (this.store.current.model?.thinking ?? "off");
+    const vm = toModelVM(model, thinking, levels?.levels ?? [thinking]);
+    const deltas: UiDelta[] = [{ t: "set", key: "model", value: vm }];
+    const context = this.store.current.context;
+    if (context && vm.contextWindow && vm.contextWindow !== context.window) {
+      const percent = context.tokens === null ? null : Math.round((context.tokens / vm.contextWindow) * 100);
+      deltas.push({ t: "set", key: "context", value: { ...context, window: vm.contextWindow, percent } });
+    }
+    if (this.store.current.onboarding?.kind === "noModel") deltas.push({ t: "unset", key: "onboarding" });
+    this.store.apply(deltas);
+  }
+
+  /**
+   * After `refreshModels`, Pi's registry has the new definitions but the session keeps the model object it selected,
+   * so a changed context window or input type would not apply. When the current model's definition changed, select
+   * it again (the same provider and id) and read it back (correctness review F4).
+   */
+  private async refreshCurrentModel(): Promise<void> {
+    const connection = this.connection();
+    const current = this.currentModel;
+    if (!connection || !current) return;
+    const { models } = await connection.request("get_available_models", {});
+    const fresh = models.find((model) => model.provider === current.provider && model.id === current.id);
+    if (!fresh || stableJson(fresh) === stableJson(current)) return;
+    const thinking = this.store.current.model?.thinking;
+    const model = await connection.request("set_model", { provider: current.provider, modelId: current.id });
+    // Selecting a model applies its default thinking level: keep the chat's level while the model offers it.
+    if (thinking !== undefined) {
+      const [state, levels] = await Promise.all([
+        this.optional(connection.request("get_state", {})),
+        this.optional(connection.request("get_available_thinking_levels", {})),
+      ]);
+      if (state && state.thinkingLevel !== thinking && levels?.levels.includes(thinking)) {
+        await connection.request("set_thinking_level", { level: thinking });
+      }
+    }
+    await this.adoptModel(connection, model);
   }
 
   /**
@@ -1523,6 +1727,30 @@ function samePath(a: string, b: string): boolean {
     return process.platform === "win32" || process.platform === "darwin" ? resolved.toLowerCase() : resolved;
   };
   return norm(a) === norm(b);
+}
+
+/** JSON with object keys sorted, to compare two model definitions whatever order their keys come in. */
+function stableJson(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : item,
+  );
+}
+
+/** The images of a message being queued, with the chips they came from (images and image chips share one order). */
+function queuedImages(outgoing: OutgoingPrompt, bodies: BodyStore): QueuedImage[] {
+  const chips = outgoing.attachments.filter((chip) => chip.kind === "image");
+  return outgoing.images.map((image, index) => {
+    const chip = chips[index];
+    const queued: QueuedImage = {
+      mime: image.mimeType,
+      data: image.data,
+      ref: chip?.image ?? bodies.image(image.data, image.mimeType),
+    };
+    if (chip) queued.name = chip.label;
+    return queued;
+  });
 }
 
 /** Reads a file for a provisional preview: text, `null` when missing, `undefined` when not previewable. */

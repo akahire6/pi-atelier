@@ -73,7 +73,11 @@ export interface ModelServicesDeps {
   getPiEnvironment?(): Promise<NodeJS.ProcessEnv>;
   /** The model of the focused chat, offered first by "Check Model Health". */
   getActiveModel?(): ModelKey | undefined;
-  /** A proposal was written. Sessions act on `proposal.followUp` (refresh-models / reload / restart). */
+  /**
+   * A models.json / settings.json proposal was written and validated, or written, rejected by validation and
+   * restored. Sessions act on `proposal.followUp` (refresh-models / reload / restart). Not called for mcp.json:
+   * the MCP service reports those after `pi mcp list` (`McpServicesApi.onDidWrite`).
+   */
   onConfigApplied?(proposal: ConfigProposal): void;
   /**
    * Runs a scan where its results are shown (the Models tab of the settings view). `piAtelier.detectLocalServers`
@@ -263,7 +267,12 @@ export function activateModelServices(
     return { validate: validateModels(expected) };
   };
   const afterApply = (proposal: ConfigProposal, result: ApplyResult) => {
-    if (result.ok) deps.onConfigApplied?.(proposal);
+    // mcp.json is verified with `pi mcp list` after this returns: the MCP service reports it (`onDidWrite`) once
+    // Pi accepted the file or the write was rolled back, so sessions never reload a rejected file.
+    if (proposal.target.kind === "mcp.json" || proposal.target.kind === "project-mcp.json") return result;
+    // `validation-failed` means the file was written, rejected and restored: sessions that started meanwhile
+    // read the rejected file, so they get the follow-up too.
+    if (result.ok || result.reason === "validation-failed") deps.onConfigApplied?.(proposal);
     return result;
   };
 

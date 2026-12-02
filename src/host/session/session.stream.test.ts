@@ -530,7 +530,7 @@ describe("tool calls", () => {
     expect(h.snap.approvals).toEqual([]);
 
     await h.intent({ kind: "mode.set", mode: "auto" });
-    expect(h.bridge.configured.at(-1)).toEqual({ autoAllow: "nonWrites" });
+    expect(h.bridge.configured.at(-1)).toMatchObject({ autoAllow: "nonWrites" });
     expect(h.bridge.ops).toContainEqual({ name: "plan", active: false });
     h.assistant([{ type: "toolCall", id: "w2", name: "write", arguments: { path: "b.txt", content: "y" } }], {
       stopReason: "toolUse",
@@ -565,7 +565,15 @@ describe("tool calls", () => {
     const g1 = h.bridge.gate({ toolCallId: "e1", tool: "edit", input: { path: "src/a.ts", edits: [] } });
     const g2 = h.bridge.gate({ toolCallId: "e2", tool: "edit", input: { path: "src/b.ts", edits: [] } });
     expect(h.snap.approvals).toHaveLength(2);
-    await h.intent({ kind: "approval.resolve", id: h.snap.approvals[0]?.id ?? "", decision: "deny", similar: true });
+    // `similar` covers the approvals the dock showed (their ids come with the intent), not ones that came later.
+    const shown = h.snap.approvals.map((a) => a.id);
+    await h.intent({
+      kind: "approval.resolve",
+      id: shown[0] ?? "",
+      decision: "deny",
+      similar: true,
+      similarIds: shown,
+    });
     expect(g1.reply0?.d).toBe("deny");
     expect(g2.reply0?.d).toBe("deny");
     expect(h.snap.approvals).toEqual([]);

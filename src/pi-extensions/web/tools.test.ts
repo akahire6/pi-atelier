@@ -236,6 +236,28 @@ describe("web_fetch", () => {
     expect(textOf(result)).toContain(ARTICLE_MARKER);
   });
 
+  it("names a redirect to another origin instead of following it, and does not cache that answer", async () => {
+    const target = `${pages.url}/article`; // 127.0.0.1: the gate must see it as a URL of its own
+    const url = `${site}/redirect-to?url=${encodeURIComponent(target)}`;
+    const web = tools({ config: { provider: "brave", braveMode: "web", allowLocalFetch: "always" } });
+    const result = await web.fetch({ url }, undefined, ctx(32_768));
+    expect(textOf(result)).toBe(
+      `${untrustedContentHeader(`pages.test:${pages.port}`)}\nRedirected to another site: ${target}\n` +
+        "Not followed. To read it, call web_fetch with that URL.",
+    );
+    expect(result.details).toEqual({
+      kind: "web_fetch",
+      url,
+      finalUrl: target,
+      page: 1,
+      pages: 1,
+      untrusted: true,
+    });
+    expect(pages.requests.map((r) => r.path)).toEqual(["/redirect-to"]);
+    await web.fetch({ url }, undefined, ctx(32_768));
+    expect(pages.requests).toHaveLength(2);
+  });
+
   it("returns text pages as they are and loads the HTML extractor only for HTML", async () => {
     extractorLoads = 0;
     const web = tools();

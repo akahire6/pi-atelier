@@ -236,7 +236,8 @@ describe("rollback", () => {
     expect(asked).toHaveLength(1);
     expect(applied).toMatchObject({ rolledBack: true, result: { ok: false, reason: "validation-failed" } });
     expect(fs.readFileSync(userFile(), "utf8")).toBe(before);
-    expect(writes).toHaveLength(0);
+    // Sessions hear about it only after the rollback, so none keeps the rejected file.
+    expect(writes).toEqual([{ proposal: outcome.proposal, followUp: ["reload-session"], rolledBack: true }]);
   });
 
   it("removes a file it created, and keeps the write when the user says so", async () => {
@@ -403,5 +404,87 @@ describe("settings intents", () => {
     expect(missing).toEqual({ ok: false, error: { code: "not-found", message: "nope" } });
     const scan = await handleMcpIntent(h.service, "mcp.scanImports", {}, context);
     expect(scan).toEqual({ ok: true, data: { candidates: [] } });
+  });
+});
+
+describe("secrets never reach the settings view", () => {
+  it("keeps literal values, stored variables and other apps' tokens out of the MCP tab and the scan reply", async () => {
+    const SECRETS = ["file-env-secret-1", "file-header-secret-2", "stored-secret-3", "ghp_imported4", "sk-imported5"];
+    fs.writeFileSync(
+      userFile(),
+      JSON.stringify({
+        mcpServers: {
+          local: { command: "node", args: ["s.mjs"], env: { API_KEY: SECRETS[0], REF: "${STORED}" } },
+          remote: { url: "https://mcp.example.com/mcp", headers: { Authorization: `Bearer ${SECRETS[1]}` } },
+        },
+      }),
+    );
+    fs.writeFileSync(
+      path.join(home, ".claude.json"),
+      JSON.stringify({
+        mcpServers: {
+          gh: { command: "npx", args: ["-y", "gh"], env: { GITHUB_TOKEN: SECRETS[3] } },
+          api: { type: "http", url: "https://api.example.com/mcp", headers: { "X-Api-Key": SECRETS[4] } },
+        },
+      }),
+    );
+    const h = harness();
+    h.secrets.set("STORED", SECRETS[2] as string);
+    const context = { remote: false, openExternal: async () => true };
+    const scan = await handleMcpIntent(h.service, "mcp.scanImports", {}, context);
+    const tab = await h.service.tab();
+    expect(tab.importCandidates).toHaveLength(1);
+    const serialized = JSON.stringify({ scan, tab });
+    for (const secret of SECRETS) expect(serialized, secret).not.toContain(secret);
+  });
+});
+
+describe("telling sessions about changes", () => {
+  it("sends the follow-up only after pi mcp list checked the written file", async () => {
+    const h = harness();
+    const order: string[] = [];
+    h.service.onDidWrite((event) => order.push(`write:${event.followUp.join(",")}:${h.cliCalls.length}`));
+    const outcome = await h.service.proposeAdd({ name: "x", scope: "global", transport: "stdio", command: "x" });
+    if (!outcome.ok) throw new Error();
+    await h.service.apply(outcome.proposal);
+    expect(order).toEqual(["write:reload-session:1"]);
+  });
+
+  it("restarts sessions when a variable they use is stored, changed or removed, and not for others", async () => {
+    fs.writeFileSync(
+      userFile(),
+      JSON.stringify({ mcpServers: { gh: { command: "gh-mcp", env: { GITHUB_TOKEN: "${GITHUB_TOKEN}" } } } }),
+    );
+    const h = harness();
+    let restarts = 0;
+    h.service.onDidChangeLaunchEnv(() => restarts++);
+    // Before any session launched there is nothing to restart.
+    await h.service.storeSecret("GITHUB_TOKEN", "one");
+    expect(restarts).toBe(0);
+    expect(await h.service.getLaunchEnv()).toEqual({ GITHUB_TOKEN: "one" }); // a session starts
+    await h.service.storeSecret("GITHUB_TOKEN", "two");
+    expect(restarts).toBe(1);
+    await h.service.storeSecret("UNUSED", "x");
+    expect(restarts).toBe(1);
+    await h.service.deleteSecret("GITHUB_TOKEN");
+    expect(restarts).toBe(2);
+  });
+
+  it("asks for a restart instead of a reload when a write enables a server that needs a stored variable", async () => {
+    fs.writeFileSync(
+      userFile(),
+      JSON.stringify({
+        mcpServers: { gh: { command: "gh-mcp", env: { GITHUB_TOKEN: "${GITHUB_TOKEN}" }, enabled: false } },
+      }),
+    );
+    const h = harness();
+    h.secrets.set("GITHUB_TOKEN", "stored");
+    expect(await h.service.getLaunchEnv()).toEqual({}); // a session starts: the server is off
+    const writes: string[][] = [];
+    h.service.onDidWrite((event) => writes.push(event.followUp));
+    const outcome = await h.service.proposeSettings("gh", "global", { enabled: true });
+    if (!outcome.ok) throw new Error(JSON.stringify(outcome.error));
+    await h.service.apply(outcome.proposal);
+    expect(writes).toEqual([[...outcome.proposal.followUp, "restart-session"]]);
   });
 });

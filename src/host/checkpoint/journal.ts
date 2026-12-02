@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { type JournalRecord, parseJournal, serializeJournalRecord } from "@shared/checkpoint";
+import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from "./files";
 
 export interface JournalRead {
   /** Records found in the new bytes (all records when `reset`). */
@@ -70,17 +71,23 @@ export class JournalFile {
 
   async append(records: readonly JournalRecord[]): Promise<void> {
     if (records.length === 0) return;
-    await fs.mkdir(path.dirname(this.file), { recursive: true });
+    await fs.mkdir(path.dirname(this.file), { recursive: true, mode: PRIVATE_DIR_MODE });
     // A torn last line (a crash in another writer) would swallow our first record: start on a new line.
     const prefix = this.tail.length > 0 ? "\n" : "";
-    await fs.appendFile(this.file, prefix + records.map(serializeJournalRecord).join(""), "utf8");
+    await fs.appendFile(this.file, prefix + records.map(serializeJournalRecord).join(""), {
+      encoding: "utf8",
+      mode: PRIVATE_FILE_MODE,
+    });
   }
 
   /** Replaces the whole journal (garbage collection). */
   async rewrite(records: readonly JournalRecord[]): Promise<void> {
-    await fs.mkdir(path.dirname(this.file), { recursive: true });
+    await fs.mkdir(path.dirname(this.file), { recursive: true, mode: PRIVATE_DIR_MODE });
     const temp = `${this.file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-    await fs.writeFile(temp, records.map(serializeJournalRecord).join(""), "utf8");
+    await fs.writeFile(temp, records.map(serializeJournalRecord).join(""), {
+      encoding: "utf8",
+      mode: PRIVATE_FILE_MODE,
+    });
     await fs.rename(temp, this.file);
     this.offset = 0;
     this.ino = undefined;

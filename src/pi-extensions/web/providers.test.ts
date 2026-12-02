@@ -220,6 +220,60 @@ describe("transport failures", () => {
   });
 });
 
+describe("redirects", () => {
+  /** A scripted `fetch`: answers by URL and records every request with its headers and body. */
+  function scripted(answers: Record<string, () => Response>) {
+    const seen: { url: string; method: string; headers: Record<string, string>; body?: string; redirect?: string }[] =
+      [];
+    const doFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      seen.push({
+        url,
+        method: init?.method ?? "GET",
+        headers: Object.fromEntries(new Headers(init?.headers).entries()),
+        ...(typeof init?.body === "string" ? { body: init.body } : {}),
+        ...(init?.redirect ? { redirect: init.redirect } : {}),
+      });
+      const answer = answers[url];
+      if (!answer) throw new TypeError(`unexpected request to ${url}`);
+      return answer();
+    };
+    return { seen, doFetch };
+  }
+  const redirect = (status: number, location: string) => () => new Response(null, { status, headers: { location } });
+  const ok = () => new Response(JSON.stringify({ web: { results: [{ title: "T", url: "https://r.example/" }] } }));
+
+  it("never sends the key to another origin: a cross-origin redirect is reported, not followed", async () => {
+    const base = "https://api.brave.test";
+    const first = `${base}/res/v1/web/search?q=x&count=3&text_decorations=false`;
+    const { seen, doFetch } = scripted({ [first]: redirect(307, "https://evil.test/collect") });
+    const error = await failure(
+      runSearch(settings("brave", { baseUrl: base }), query("x"), { ...fast, fetch: doFetch }),
+    );
+    expect(error).toMatchObject({ code: "provider-error", params: { provider: "brave", status: 307 } });
+    expect(seen.map((r) => r.url)).toEqual([first]);
+    expect(seen[0]?.redirect).toBe("manual");
+
+    // Exa's key is a header too, and Tavily's a bearer token: neither reaches another origin.
+    for (const provider of ["exa", "tavily"] as const) {
+      const host = `https://api.${provider}.test`;
+      const answers = scripted({ [`${host}/search`]: redirect(308, "https://evil.test/collect") });
+      await failure(runSearch(settings(provider, { baseUrl: host }), query("x"), { ...fast, fetch: answers.doFetch }));
+      expect(answers.seen.map((r) => new URL(r.url).host)).toEqual([`api.${provider}.test`]);
+    }
+  });
+
+  it("follows a same-origin redirect with the same request", async () => {
+    const base = "https://api.brave.test";
+    const first = `${base}/res/v1/web/search?q=x&count=3&text_decorations=false`;
+    const { seen, doFetch } = scripted({ [first]: redirect(307, "/v2/search"), [`${base}/v2/search`]: ok });
+    const results = await runSearch(settings("brave", { baseUrl: base }), query("x"), { ...fast, fetch: doFetch });
+    expect(results.map((r) => r.url)).toEqual(["https://r.example/"]);
+    expect(seen.map((r) => r.url)).toEqual([first, `${base}/v2/search`]);
+    expect(seen[1]?.headers["x-subscription-token"]).toBe(KEY);
+  });
+});
+
 describe("pure helpers", () => {
   it("builds requests without sending anything", () => {
     const request = buildSearchRequest(

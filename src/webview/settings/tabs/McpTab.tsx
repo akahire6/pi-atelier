@@ -364,7 +364,7 @@ function MissingEnv({ names }: { names: string[] }) {
       ))}
       <p className="pia-settings__hint pia-prose">
         {l10n.t(
-          "Stored in VS Code's secret storage and passed to the Pi processes Pi Atelier starts. The agent's bash tool can read it; for a terminal, export it yourself.",
+          "Stored in VS Code's secret storage and passed to Pi in its environment, because Pi reads variable references from there when it connects. Every command the agent runs can read it. For a sensitive key, use a command reference that reads your OS keychain instead. For a terminal, export it yourself.",
         )}
       </p>
     </div>
@@ -416,7 +416,7 @@ function Presets() {
           />
           <p className="pia-settings__hint pia-prose">
             {l10n.t(
-              "The key goes to VS Code's secret storage when you save the change; mcp.json only refers to the BRAVE_API_KEY variable.",
+              "The key goes to VS Code's secret storage when you save the change; mcp.json only refers to the BRAVE_API_KEY variable. Pi gets it in its environment, where every command the agent runs can read it.",
             )}
           </p>
         </>

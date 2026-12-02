@@ -213,12 +213,17 @@ export class Tray {
     return true;
   }
 
-  /** Removes a chip. A dismissed editor fact is not offered again until the editor moves on. */
+  /**
+   * Removes a chip. A dismissed editor fact is not offered again until the editor moves on — also when the chip was
+   * pinned by `set` and no longer follows the editor (suppressed by payload kind, as `commit` does).
+   */
   remove(id: AttachmentId): boolean {
     const index = this.items.findIndex((item) => item.id === id);
     const item = this.items[index];
     if (!item) return false;
     if (item.live) this.suppressed[item.live] = item.key;
+    if (item.payload.kind === "selection") this.suppressed.selection = item.key;
+    if (item.payload.kind === "file" && !item.payload.range) this.suppressed.activeFile = item.key;
     this.items.splice(index, 1);
     this.trySync();
     this.publish();

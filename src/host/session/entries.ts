@@ -41,6 +41,7 @@ import {
 import { parseSentPrompt, sentAttachments } from "../ide/sentPrompt";
 import { type BodyStore, safeJson } from "./bodies";
 import { diffFromPatch, diffMeta } from "./diffs";
+import { type SiblingInfo, userSiblingIndex } from "./siblings";
 import {
   argsForView,
   buildResult,
@@ -81,13 +82,8 @@ export function buildTranscript(
   ctx: BuildContext,
 ): BuiltTranscript {
   const byId = new Map<EntryId, SessionEntry>();
-  const children = new Map<EntryId | null, SessionEntry[]>();
-  for (const entry of entries) {
-    byId.set(entry.id, entry);
-    const list = children.get(entry.parentId) ?? [];
-    list.push(entry);
-    children.set(entry.parentId, list);
-  }
+  for (const entry of entries) byId.set(entry.id, entry);
+  const siblings = userSiblingIndex(entries);
 
   // Active branch, root first.
   const path: SessionEntry[] = [];
@@ -148,7 +144,7 @@ export function buildTranscript(
   let sawMessage = false;
   path.forEach((entry, index) => {
     if (entry.type === "message") sawMessage = true;
-    const row = entryRow(entry, ctx, { sawMessage, tools, siblings: (e) => userSiblings(e, children) });
+    const row = entryRow(entry, ctx, { sawMessage, tools, siblings: (e) => branchOf(siblings, e) });
     if (!row) return;
     if (index < contextStart || omitted.has(entry.id)) row.inContext = false;
     const label = labels.get(entry.id);
@@ -185,15 +181,13 @@ export function indexTools(row: AssistantRowVM, into: Map<ToolCallId, RowId>): v
   for (const block of row.blocks) if (block.kind === "tool") visit(block.call);
 }
 
-function userSiblings(
+/** The branch pager of a user message: siblings follow the same message (`siblings.ts`). */
+function branchOf(
+  index: ReadonlyMap<EntryId, SiblingInfo>,
   entry: SessionEntry,
-  children: Map<EntryId | null, SessionEntry[]>,
 ): { index: number; count: number } | undefined {
-  const siblings = (children.get(entry.parentId) ?? []).filter(
-    (e) => e.type === "message" && (e as { message?: { role?: unknown } }).message?.role === "user",
-  );
-  if (siblings.length < 2) return undefined;
-  return { index: siblings.findIndex((e) => e.id === entry.id) + 1, count: siblings.length };
+  const info = index.get(entry.id);
+  return info ? { index: info.index, count: info.count } : undefined;
 }
 
 interface EntryRowState {

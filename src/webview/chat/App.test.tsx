@@ -92,4 +92,21 @@ describe("App smoke test", () => {
     act(() => restart?.click());
     expect(host.lastIntent("process.restart")).toBeDefined();
   });
+
+  // Correctness review F5: another extension's /pia blocks the chat instead of restarting Pi forever.
+  it("explains a /pia conflict on the blocking panel and offers a restart", () => {
+    const { container, host } = mount(
+      readySnapshot("c", {
+        link: { state: "cold" },
+        onboarding: { kind: "bridgeConflict", others: ["/repo/.pi/extensions/other.mjs"] },
+      }),
+    );
+    expect(container.querySelector(".pia-empty")).not.toBeNull();
+    expect(container.querySelector('[data-placeholder="transcript"]')).toBeNull();
+    expect(container.textContent).toContain("/pia");
+    expect(container.textContent).toContain("/repo/.pi/extensions/other.mjs");
+    const restart = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Restart Pi"));
+    act(() => restart?.click());
+    expect(host.lastIntent("process.restart")).toBeDefined();
+  });
 });

@@ -515,7 +515,7 @@ export function applyBatch(
 /**
  * Merges deltas that can be combined without changing the result, to shrink a batch before sending:
  *   - consecutive `block.text` on the same block become one append
- *   - consecutive append-only `tool.patch` on the same tool become one
+ *   - consecutive append-only `tool.patch` on the same tool become one (but never two `appendTail`s: see below)
  *   - of several `set` / `unset` for the same key, only the last is kept
  * Applying the result gives the same snapshot as applying the input.
  */
@@ -552,7 +552,10 @@ export function coalesceDeltas(deltas: readonly UiDelta[]): UiDelta[] {
       prev.rowId === delta.rowId &&
       prev.toolId === delta.toolId &&
       isAppendOnly(prev) &&
-      isAppendOnly(delta)
+      isAppendOnly(delta) &&
+      // `trimTail` runs after every append, so two tail appends are only equal to their concatenation while
+      // neither trim cuts: keep them apart, the receiver then trims exactly like the sender.
+      !(prev.appendTail && delta.appendTail)
     ) {
       const appendArgs = (prev.appendArgs ?? "") + (delta.appendArgs ?? "");
       const appendTail = (prev.appendTail ?? "") + (delta.appendTail ?? "");

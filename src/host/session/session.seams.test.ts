@@ -58,13 +58,13 @@ describe("checkpoints and the bridge's allow-list (core.md §5.6)", () => {
   it("keeps edits gated in auto mode while checkpoints are on, and lets everything through when off", async () => {
     const h = await createHarness();
     await h.intent({ kind: "mode.set", mode: "auto" });
-    expect(h.bridge.configured.at(-1)).toEqual({ autoAllow: "nonWrites" });
+    expect(h.bridge.configured.at(-1)).toMatchObject({ autoAllow: "nonWrites" });
     h.config.checkpointsEnabled = false;
     // Read again before the next prompt.
     await h.intent({ kind: "send", text: "go", delivery: "auto" });
-    expect(h.bridge.configured.at(-1)).toEqual({ autoAllow: "all" });
+    expect(h.bridge.configured.at(-1)).toMatchObject({ autoAllow: "all" });
     await h.intent({ kind: "mode.set", mode: "ask" });
-    expect(h.bridge.configured.at(-1)).toEqual({ autoAllow: "readOnly" });
+    expect(h.bridge.configured.at(-1)).toMatchObject({ autoAllow: "readOnly" });
   });
 });
 
@@ -211,7 +211,7 @@ describe("workspace trust granted while the chat is open", () => {
     expect(h.snap.mode).toBe("ask");
     expect(h.snap.modes).toEqual(["ask", "plan"]);
     expect(h.snap.onboarding).toEqual({ kind: "untrusted" });
-    expect(h.bridge.configured.at(-1)).toEqual({ autoAllow: "readOnly" });
+    expect(h.bridge.configured.at(-1)).toMatchObject({ autoAllow: "readOnly" });
     h.expectMirrored();
   });
 });

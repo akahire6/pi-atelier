@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   convertImportedServers,
+  describeConfigValue,
   type ImportedMcpServer,
   type McpImportOptions,
   type McpImportSource,
@@ -138,9 +139,101 @@ export function scanImportCandidates(
   return out;
 }
 
-/** The candidate as sent to the settings webview (no source JSON). */
+// ---------------------------------------------------------------------------------------------------------
+// What the settings webview may see of another app's entries
+// ---------------------------------------------------------------------------------------------------------
+
+/** Replaces a value that must not leave the host. */
+export const REDACTED_VALUE = "<redacted>";
+
+/** Flags whose value is a credential (`--api-key x`, `--token=x`). */
+const SECRET_FLAG = /^--?[\w.-]*(token|key|secret|password|passwd|pat|auth|credential|bearer)[\w.-]*$/i;
+/** Well-known credential shapes. */
+const SECRET_SHAPE =
+  /^(bearer\s|basic\s)|^(sk|pk|rk)-|^(ghp|gho|ghu|ghs|ghr)_|^github_pat_|^glpat-|^xox[abpors]-|^AKIA|^AIza|^ya29\.|^eyJ[\w-]+\.[\w-]+\./i;
+
+function looksSecret(value: string): boolean {
+  return SECRET_SHAPE.test(value.trim());
+}
+
+/** A pure `${VAR}` / `$VAR` reference stays (it names a variable, not a value); anything else is redacted. */
+function redactConfigValue(value: unknown): unknown {
+  if (typeof value !== "string") return REDACTED_VALUE;
+  const info = describeConfigValue(value);
+  return info.kind === "env" && !info.mixed ? value : REDACTED_VALUE;
+}
+
+function redactMap(map: unknown): unknown {
+  if (!isRecord(map)) return map;
+  return Object.fromEntries(Object.entries(map).map(([key, value]) => [key, redactConfigValue(value)]));
+}
+
+/** Credentials and query values out of a URL. */
+export function redactUrl(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return looksSecret(value) ? REDACTED_VALUE : value;
+  }
+  if (url.username) url.username = "redacted";
+  if (url.password) url.password = "redacted";
+  for (const key of new Set(url.searchParams.keys())) url.searchParams.set(key, "redacted");
+  return url.href;
+}
+
+function redactArgs(args: unknown): unknown {
+  if (!Array.isArray(args)) return args;
+  const out: unknown[] = [];
+  let afterSecretFlag = false;
+  for (const arg of args) {
+    if (typeof arg !== "string") {
+      out.push(arg);
+      afterSecretFlag = false;
+      continue;
+    }
+    const eq = arg.indexOf("=");
+    if (afterSecretFlag && !arg.startsWith("-")) out.push(REDACTED_VALUE);
+    else if (eq > 0 && SECRET_FLAG.test(arg.slice(0, eq))) out.push(`${arg.slice(0, eq)}=${REDACTED_VALUE}`);
+    else if (looksSecret(arg)) out.push(REDACTED_VALUE);
+    else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(arg)) out.push(redactUrl(arg));
+    else out.push(arg);
+    afterSecretFlag = eq < 0 && SECRET_FLAG.test(arg);
+  }
+  return out;
+}
+
+/**
+ * An imported entry as the settings webview gets it. The webview only lists names, warnings and required variables,
+ * and an import is converted again on the host from the source file, so nothing here is needed there: `env` and
+ * header values (other than plain variable references), an OAuth client secret, URL credentials and query values,
+ * and arguments that look like credentials are redacted. Other apps' files often hold literal tokens.
+ */
+export function redactImportedServer(server: ImportedMcpServer): ImportedMcpServer {
+  const out: ImportedMcpServer = { ...server };
+  if (server.skipped?.suggestedUrl)
+    out.skipped = { ...server.skipped, suggestedUrl: redactUrl(server.skipped.suggestedUrl) };
+  if (!server.config) return out;
+  const config = { ...(server.config as unknown as Record<string, unknown>) };
+  if ("env" in config) config.env = redactMap(config.env);
+  if ("headers" in config) config.headers = redactMap(config.headers);
+  if ("args" in config) config.args = redactArgs(config.args);
+  if (typeof config.url === "string") config.url = redactUrl(config.url);
+  if (isRecord(config.oauth) && "clientSecret" in config.oauth) {
+    config.oauth = { ...config.oauth, clientSecret: REDACTED_VALUE };
+  }
+  out.config = config as unknown as McpServerConfig;
+  return out;
+}
+
+/** The candidate as sent to the settings webview: no source JSON, and secrets redacted (`redactImportedServer`). */
 export function toCandidateVM(candidate: ScannedCandidate): McpImportCandidate {
-  return { id: candidate.id, source: candidate.source, path: candidate.path, servers: candidate.servers };
+  return {
+    id: candidate.id,
+    source: candidate.source,
+    path: candidate.path,
+    servers: candidate.servers.map(redactImportedServer),
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

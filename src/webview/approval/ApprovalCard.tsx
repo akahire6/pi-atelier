@@ -71,6 +71,11 @@ export function canOpenDiff(approval: ApprovalVM): boolean {
   return approval.diff !== undefined || approval.kind === "edit" || approval.kind === "write";
 }
 
+/** Where a path that goes through a symbolic link really leads. */
+function RealPath({ path }: { path: string }) {
+  return <span className="pia-muted pia-mono">{l10n.t("→ {0}", path)}</span>;
+}
+
 function Target({ approval, id }: { approval: ApprovalVM; id: string }) {
   switch (approval.kind) {
     case "edit":
@@ -78,6 +83,7 @@ function Target({ approval, id }: { approval: ApprovalVM; id: string }) {
       return (
         <span id={id} className="pia-approval__target">
           <span className="pia-mono pia-approval__path">{approval.diff?.path ?? approval.title}</span>
+          {approval.realPath && <RealPath path={approval.realPath} />}
           {approval.diff?.isNew && <Badge tone="info">{l10n.t("New file")}</Badge>}
           {approval.summary && <span className="pia-muted pia-approval__summary">{approval.summary}</span>}
         </span>
@@ -105,6 +111,7 @@ function Target({ approval, id }: { approval: ApprovalVM; id: string }) {
         <span id={id} className="pia-approval__target">
           <span className="pia-mono">{approval.toolName}</span>
           {approval.title !== approval.toolName && <span className="pia-muted">{approval.title}</span>}
+          {approval.realPath && <RealPath path={approval.realPath} />}
         </span>
       );
   }

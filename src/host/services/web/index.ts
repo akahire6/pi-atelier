@@ -27,7 +27,10 @@ export interface WebServiceDeps {
 export interface WebServices {
   /** Push these into `context.subscriptions`. */
   disposables: vscode.Disposable[];
-  /** For `SessionDeps.getLaunchEnv`. Read on every launch. */
+  /**
+   * For `SessionDeps.getLaunchEnv`. Read on every launch. The session moves the key and the SearXNG URL into the
+   * one-time secrets file (`SessionDeps.handOffSecrets`); only `PIA_WEB_CONFIG` stays in Pi's environment.
+   */
   getLaunchEnv(): Promise<Record<string, string>>;
   secrets: SecretStore;
   readSettings(): WebSettings;

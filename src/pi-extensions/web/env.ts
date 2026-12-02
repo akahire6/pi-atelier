@@ -1,9 +1,12 @@
-// What the host hands the web extension through the environment, read once per process.
+// What the host hands the web extension, read once per process.
 //
-// The host passes the API key of the active provider as `PIA_<PROVIDER>_API_KEY`, the SearXNG base URL as
-// `PIA_SEARXNG_URL` and the non-secret settings as JSON in `PIA_WEB_CONFIG` (`WEB_ENV`, `WEB_CONFIG_ENV`).
-// Every `PIA_*` variable is deleted from `process.env` right after it is read, so the `bash` tool's child
-// processes (which inherit `process.env` at spawn time) can never print it. The values are kept on
+// The host passes the API key of the active provider as `PIA_<PROVIDER>_API_KEY` and the SearXNG base URL as
+// `PIA_SEARXNG_URL` in its one-time secrets file (../common/secretsFile.ts), NOT in the environment: Pi's
+// original environment block stays readable by its children (`ps eww $PPID`, `/proc/$PPID/environ`) whatever
+// `process.env` says. The non-secret settings travel as JSON in the environment variable `PIA_WEB_CONFIG`
+// (`WEB_ENV`, `WEB_CONFIG_ENV`). The same `PIA_*` names in the environment are still accepted (tests, manual
+// runs). Every `PIA_*` variable is deleted from `process.env` right after it is read, so the `bash` tool's
+// child processes (which inherit `process.env` at spawn time) do not inherit it. The values are kept on
 // `globalThis` under a registered symbol, which survives Pi's `/reload` (a reload re-imports this module but
 // keeps the process).
 //
@@ -23,6 +26,7 @@ import {
   type WebProviderId,
   type WebRuntimeConfig,
 } from "@shared/web";
+import { takeHandedOver } from "../common/secretsFile";
 
 export type KeyedProviderId = Exclude<WebProviderId, "searxng">;
 export const KEYED_PROVIDERS: readonly KeyedProviderId[] = ["brave", "tavily", "exa"];
@@ -83,15 +87,19 @@ function parseExtras(raw: string | undefined): Pick<WebEnvironment, "enabled" | 
   return extras;
 }
 
-/** Reads the variables from `env` and deletes the ones this extension owns. Pure apart from that deletion. */
-export function parseWebEnvironment(env: Env): WebEnvironment {
-  const rawConfig = env[WEB_CONFIG_ENV];
+/**
+ * Reads the variables — the host's from the secrets file (`handed`) first, else from `env` — and deletes the
+ * ones this extension owns from `env`. Pure apart from that deletion.
+ */
+export function parseWebEnvironment(env: Env, handed: Env = {}): WebEnvironment {
+  const host = (name: string) => nonEmpty(handed[name]) ?? nonEmpty(env[name]);
+  const rawConfig = handed[WEB_CONFIG_ENV] ?? env[WEB_CONFIG_ENV];
   const keys: Partial<Record<KeyedProviderId, string>> = {};
   for (const id of KEYED_PROVIDERS) {
-    const value = nonEmpty(env[WEB_ENV[id].primary]) ?? nonEmpty(env[WEB_ENV[id].fallback]);
+    const value = host(WEB_ENV[id].primary) ?? nonEmpty(env[WEB_ENV[id].fallback]);
     if (value) keys[id] = value;
   }
-  const searxngUrl = httpBase(nonEmpty(env[WEB_ENV.searxng.primary]) ?? nonEmpty(env[WEB_ENV.searxng.fallback]));
+  const searxngUrl = httpBase(host(WEB_ENV.searxng.primary) ?? nonEmpty(env[WEB_ENV.searxng.fallback]));
   for (const name of OWNED_ENV_VARS) delete env[name];
   return {
     ...parseExtras(rawConfig),
@@ -109,9 +117,10 @@ export function parseWebEnvironment(env: Env): WebEnvironment {
 export function readWebEnvironment(env: Env = process.env, slot: object = globalThis): WebEnvironment {
   const store = slot as Record<symbol, WebEnvironment | undefined>;
   const existing = store[STATE_KEY];
-  const hostSetSomething = OWNED_ENV_VARS.some((name) => env[name] !== undefined);
+  const handed = takeHandedOver(OWNED_ENV_VARS, env, slot);
+  const hostSetSomething = OWNED_ENV_VARS.some((name) => env[name] !== undefined || handed[name] !== undefined);
   if (existing && !hostSetSomething) return existing;
-  const fresh = parseWebEnvironment(env);
+  const fresh = parseWebEnvironment(env, handed);
   Object.defineProperty(slot, STATE_KEY, { value: fresh, configurable: true, enumerable: false, writable: true });
   return fresh;
 }

@@ -123,12 +123,16 @@ describe("checkDestination: every resolved address is checked", () => {
     expect(error.code).toBe("blocked-private");
   });
 
-  it("exempts the configured SearXNG origin only", async () => {
+  it("exempts the configured SearXNG origin only, and only on the first hop", async () => {
     const options = viaFake({ exemptOrigins: ["http://127.0.0.1:8888"] });
     await expect(checkDestination(parseFetchUrl("http://127.0.0.1:8888/search?q=x"), options)).resolves.toHaveLength(1);
     expect((await failure(checkDestination(parseFetchUrl("http://127.0.0.1:8889/"), options))).code).toBe(
       "blocked-private",
     );
+    // A redirect hop is checked against `allowLocalFetch` like any other URL.
+    expect(
+      (await failure(checkDestination(parseFetchUrl("http://127.0.0.1:8888/search?q=x"), options, false))).code,
+    ).toBe("blocked-private");
   });
 
   it("treats a failed lookup as a network error", async () => {
@@ -184,13 +188,35 @@ describe("safeFetch", () => {
     expect(calls).toEqual(["public.test", "public.test", "public.test", "public.test"]);
   });
 
-  it("blocks a redirect into private space", async () => {
-    const toLoopback = `http://public.test:${port}/redirect-to?url=${encodeURIComponent(`http://127.0.0.1:${port}/article`)}`;
-    expect((await failure(safeFetch(toLoopback, viaFake()))).code).toBe("blocked-private");
-    const toInternal = `http://public.test:${port}/redirect-to?url=${encodeURIComponent(`http://internal.test:${port}/`)}`;
-    expect((await failure(safeFetch(toInternal, viaFake()))).code).toBe("blocked-private");
-    const toMapped = `http://public.test:${port}/redirect-to?url=${encodeURIComponent("http://[::ffff:a9fe:a9fe]/")}`;
-    expect((await failure(safeFetch(toMapped, viaFake()))).code).toBe("blocked-private");
+  it("does not follow a redirect to another origin: it names the target without requesting it", async () => {
+    for (const target of [
+      `http://127.0.0.1:${port}/article`,
+      `http://internal.test:${port}/`,
+      "http://[::ffff:a9fe:a9fe]/",
+      `https://public.test:${port}/article`,
+      `http://public.test:${port + 1}/article`,
+    ]) {
+      const calls: string[] = [];
+      const before = pages.requests.length;
+      const url = `http://public.test:${port}/redirect-to?url=${encodeURIComponent(target)}`;
+      // `always` would allow the private targets: they are still not requested.
+      const response = await safeFetch(url, viaFake({ localPolicy: "always", resolve: table(DNS, calls) }));
+      expect(response).toMatchObject({ redirectTo: new URL(target).href, redirects: 0, status: 302 });
+      expect(response.body.length).toBe(0);
+      expect(calls).toEqual(["public.test"]);
+      expect(pages.requests.length - before).toBe(1);
+    }
+  });
+
+  it("validates every same-origin hop again (a name that turns private on the second lookup is blocked)", async () => {
+    let lookups = 0;
+    const turning = async (): Promise<ResolvedAddress[]> => [
+      { address: lookups++ === 0 ? PUBLIC : "10.0.0.7", family: 4 },
+    ];
+    const error = await failure(
+      safeFetch(`http://public.test:${port}/redirect-chain?n=1`, viaFake({ resolve: turning })),
+    );
+    expect(error.code).toBe("blocked-private");
   });
 
   it("blocks a redirect to another scheme", async () => {

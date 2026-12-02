@@ -15,11 +15,28 @@ export interface FileOps {
   write(abs: string, data: Buffer): Promise<void>;
   /** Deletes a file; a missing file is not an error. */
   remove(abs: string): Promise<void>;
+  /** True when a folder exists at `abs`. */
+  isDir(abs: string): Promise<boolean>;
+  /** Removes the folder only when it is empty. Resolves false when it is not (or is missing, or is not a folder). */
+  removeEmptyDir(abs: string): Promise<boolean>;
 }
 
 function isMissing(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
   return code === "ENOENT" || code === "ENOTDIR";
+}
+
+/** Folders a write to `abs` would create: its missing ancestors, nearest first (at most `max`). */
+export async function missingParents(ops: FileOps, abs: string, max = 32): Promise<string[]> {
+  const missing: string[] = [];
+  let dir = path.dirname(path.resolve(abs));
+  while (missing.length < max && !(await ops.isDir(dir))) {
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    missing.push(dir);
+    dir = parent;
+  }
+  return missing;
 }
 
 export const nodeFileOps: FileOps = {
@@ -51,7 +68,42 @@ export const nodeFileOps: FileOps = {
       if (!isMissing(error)) throw error;
     }
   },
+  async isDir(abs) {
+    try {
+      return (await fs.stat(abs)).isDirectory();
+    } catch {
+      return false;
+    }
+  },
+  async removeEmptyDir(abs) {
+    try {
+      // `rmdir` never removes a folder that has entries, so nothing inside can be lost.
+      await fs.rmdir(abs);
+      return true;
+    } catch {
+      return false;
+    }
+  },
 };
+
+// Checkpoints can hold the content of any file the agent changed (`.env` included): only the user may read them.
+export const PRIVATE_DIR_MODE = 0o700;
+export const PRIVATE_FILE_MODE = 0o600;
+
+/**
+ * Takes the group and other permissions away from an existing file or folder (one made before the store created
+ * everything private). Missing entries and failures are ignored; nothing is done on Windows, which has no such bits.
+ */
+export async function makePrivate(target: string): Promise<void> {
+  if (process.platform === "win32") return;
+  try {
+    const stat = await fs.lstat(target);
+    if (stat.isSymbolicLink() || (stat.mode & 0o077) === 0) return;
+    await fs.chmod(target, stat.mode & 0o700);
+  } catch {
+    // missing, or not ours to change
+  }
+}
 
 export function sha256(data: Uint8Array): BlobHash {
   return createHash("sha256").update(data).digest("hex");
@@ -73,6 +125,25 @@ export function isBinary(data: Uint8Array): boolean {
 /** The form paths take in the journal: absolute, forward slashes. */
 export function journalPath(abs: string): string {
   return path.resolve(abs).replace(/\\/g, "/");
+}
+
+/**
+ * Host-side addition to an `edit` / `write` journal record (not in the shared contract): the folders the agent's
+ * write created for a new file (journal paths, nearest first). A rewind that deletes the file removes those of them
+ * that are empty again. Older records and other writers simply lack the field.
+ */
+export interface CreatedDirsField {
+  createdDirs?: string[];
+}
+
+/** The `createdDirs` of a record: only well-formed ancestors of the record's own path are trusted. */
+export function createdDirsOf(record: { path: string } & CreatedDirsField): string[] {
+  const dirs = (record as { createdDirs?: unknown }).createdDirs;
+  if (!Array.isArray(dirs)) return [];
+  return dirs.filter(
+    (dir): dir is string =>
+      typeof dir === "string" && dir !== "" && record.path.startsWith(`${dir.replace(/\/+$/, "")}/`),
+  );
 }
 
 /** What a file holds right now, as far as checkpoints are concerned. */

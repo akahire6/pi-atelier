@@ -78,8 +78,13 @@ export interface McpServicesApi {
   readonly service: McpService;
   /** `SessionDeps.getLaunchEnv` contribution: SecretStorage variables that enabled MCP servers refer to. */
   getLaunchEnv(): Promise<Record<string, string>>;
-  /** A configuration file was written: reload idle sessions (bridge op `reload`; after `agent_settled` if busy). */
+  /**
+   * A configuration file was written and verified with `pi mcp list` (or rolled back): sessions act on
+   * `event.followUp` (reload, or restart when their variables changed). The only source of MCP follow-ups.
+   */
   onDidWrite(listener: (event: McpWriteEvent) => void): vscode.Disposable;
+  /** A stored variable changed that running sessions use: restart them. */
+  onDidChangeLaunchEnv(listener: () => void): vscode.Disposable;
   /** The MCP tab's data changed. */
   onDidChange(listener: () => void): vscode.Disposable;
   tab(): Promise<McpTab>;
@@ -160,6 +165,7 @@ export function activateMcpServices(
     service,
     getLaunchEnv: () => service.getLaunchEnv(),
     onDidWrite: (listener) => new vscode.Disposable(service.onDidWrite(listener)),
+    onDidChangeLaunchEnv: (listener) => new vscode.Disposable(service.onDidChangeLaunchEnv(listener)),
     onDidChange: (listener) => new vscode.Disposable(service.onDidChange(listener)),
     tab: () => service.tab(),
     handleIntent: (name, payload) => handleMcpIntent(service, name, payload, intentContext()),
@@ -885,7 +891,7 @@ class McpUi {
       {
         label: `$(lock) ${vscode.l10n.t("Store it in VS Code's secret storage")}`,
         detail: vscode.l10n.t(
-          "Pi Atelier passes it to Pi as an environment variable. The agent's bash tool can read it; in a terminal, export it yourself.",
+          "Pi Atelier passes it to Pi as an environment variable (Pi reads it from there when it connects), so every command the agent runs can read it. Prefer a keychain for sensitive keys; in a terminal, export it yourself.",
         ),
         action: "secret-storage",
       },
@@ -976,7 +982,7 @@ class McpUi {
     const value = await vscode.window.showInputBox({
       title: vscode.l10n.t("Value of {0}", variable),
       prompt: vscode.l10n.t(
-        "Stored in VS Code's secret storage and passed to Pi when a session starts. The agent's bash tool can read it.",
+        "Stored in VS Code's secret storage and passed to Pi in its environment when a session starts: every command the agent runs can read it. For a sensitive key, use a command reference that reads your OS keychain instead.",
       ),
       password: true,
       ignoreFocusOut: true,
@@ -984,7 +990,7 @@ class McpUi {
     if (!value) return;
     await this.service.storeSecret(variable, value);
     void vscode.window.showInformationMessage(
-      vscode.l10n.t("{0} is stored. New and reloaded sessions get it.", variable),
+      vscode.l10n.t("{0} is stored. Chats that use it restart to get it.", variable),
     );
   }
 
@@ -1018,7 +1024,9 @@ class McpUi {
       void vscode.window.showWarningMessage(proposalErrorText({ kind: "read-only", replacedBy: tab.replacedBy }));
       return;
     }
-    const candidates = this.service.scanImports();
+    // This QuickPick runs in the host: it may use the unredacted entries (literal values, suggested URLs), which the
+    // settings webview never gets.
+    const candidates = this.service.scanImports().map((vm): McpImportCandidate => this.service.candidate(vm.id) ?? vm);
     if (candidates.length === 0) {
       void vscode.window.showInformationMessage(
         vscode.l10n.t("No MCP servers found in Claude Code, Claude Desktop, Cursor, VS Code, Copilot or Cline."),
@@ -1097,7 +1105,7 @@ class McpUi {
               {
                 label: move,
                 detail: vscode.l10n.t(
-                  "The file refers to environment variables; Pi Atelier passes the values to Pi. The agent's bash tool can read them.",
+                  "The file refers to environment variables; Pi Atelier passes the values to Pi in its environment, where every command the agent runs can read them.",
                 ),
               },
               {

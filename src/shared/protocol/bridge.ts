@@ -149,6 +149,12 @@ export interface BridgeConfig {
   autoAllow: BridgeAutoAllow;
   /** Per-side cap for file previews in gates, UTF-8 bytes. Clamped to `BRIDGE_LIMITS.previewSideBytes`. */
   previewMaxBytes: number;
+  /**
+   * The workspace folders (absolute). In `readOnly`, `read` / `grep` / `find` / `ls` pass without asking only when
+   * their path (and its real path) stays inside one of them and is not a secret; everything else goes to the host.
+   * Absent: the session's working directory. Empty: every read goes to the host.
+   */
+  roots?: string[];
 }
 
 export const DEFAULT_BRIDGE_CONFIG: BridgeConfig = {
@@ -381,16 +387,27 @@ function validToolList(value: unknown): value is BridgeToolInfo[] {
 
 const AUTO_ALLOW: readonly string[] = ["readOnly", "nonWrites", "all"];
 
+/** Most workspace folders a config may name. */
+const MAX_ROOTS = 256;
+
+function validRoots(value: unknown): boolean {
+  return value === undefined || (isStrArray(value) && value.length <= MAX_ROOTS && value.every(isNonEmptyStr));
+}
+
 function validConfig(value: unknown): value is BridgeConfig {
   return (
-    isObj(value) && isStr(value.autoAllow) && AUTO_ALLOW.includes(value.autoAllow) && isCount(value.previewMaxBytes)
+    isObj(value) &&
+    isStr(value.autoAllow) &&
+    AUTO_ALLOW.includes(value.autoAllow) &&
+    isCount(value.previewMaxBytes) &&
+    validRoots(value.roots)
   );
 }
 
 function validPartialConfig(value: unknown): value is Partial<BridgeConfig> {
   if (!isObj(value)) return false;
   if (value.autoAllow !== undefined && !(isStr(value.autoAllow) && AUTO_ALLOW.includes(value.autoAllow))) return false;
-  return isOptCount(value.previewMaxBytes);
+  return isOptCount(value.previewMaxBytes) && validRoots(value.roots);
 }
 
 function validPreview(value: unknown): string | undefined {
@@ -642,5 +659,6 @@ export function mergeBridgeConfig(current: BridgeConfig, patch: Partial<BridgeCo
     Math.max(0, Math.floor(patch.previewMaxBytes ?? current.previewMaxBytes)),
     BRIDGE_LIMITS.previewSideBytes,
   );
-  return { autoAllow: patch.autoAllow ?? current.autoAllow, previewMaxBytes };
+  const roots = patch.roots ?? current.roots;
+  return { autoAllow: patch.autoAllow ?? current.autoAllow, previewMaxBytes, ...(roots ? { roots: [...roots] } : {}) };
 }

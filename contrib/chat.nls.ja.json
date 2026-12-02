@@ -48,13 +48,13 @@
   "chat.config.showPerf": "生成速度(トークン/秒)と最初のトークンまでの時間を表示する。",
 
   "chat.config.approval.title": "承認",
-  "chat.config.defaultMode": "新しいチャットの承認モード。信頼されていないワークスペースでは `ask` と `plan` だけが使え、この設定はユーザー設定からのみ読み込まれます。",
+  "chat.config.defaultMode": "新しいチャットの承認モード。信頼されていないワークスペースでは `ask` と `plan` だけが使えます。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。",
   "chat.config.defaultMode.ask": "確認あり: 編集(diff 付き)、シェルコマンド、その他の変更を伴うツールを確認する。",
   "chat.config.defaultMode.acceptEdits": "編集のみ自動: ワークスペース内の編集は確認せずに実行する。",
   "chat.config.defaultMode.auto": "全自動(Pi 本来): 何も確認しない。",
   "chat.config.defaultMode.plan": "プラン: 読み取り専用。調査してプランを提案する。",
   "chat.config.notifyWhenHidden": "チャットが表示されていないときにエージェントが判断を求めたら通知する。",
-  "chat.config.checkpointsEnabled": "エージェントがファイルを変更する前に内容を保存し、変更を巻き戻せるようにする。オンの間は全自動モードでも編集が Pi Atelier を経由する(確認なしで実行される点は変わらない)。",
+  "chat.config.checkpointsEnabled": "エージェントがファイルを変更する前に内容を保存し、変更を巻き戻せるようにする。オンの間は全自動モードでも編集が Pi Atelier を経由する(確認なしで実行される点は変わらない)。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。",
 
   "chat.config.pi.title": "Pi",
   "chat.config.piPath": "`pi` 実行ファイルのパス。空の場合は `PATH`、一般的なインストール先、ログインシェルの順に探します。",

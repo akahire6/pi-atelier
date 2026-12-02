@@ -212,7 +212,8 @@ export function ApprovalDock(): ReactNode {
       decision,
       ...(extra.ruleId ? { ruleId: extra.ruleId } : {}),
       ...(extra.feedback ? { feedback: extra.feedback } : {}),
-      ...(all ? { similar: true } : {}),
+      // The ids the user saw: approvals that arrive later are not covered by "apply to all".
+      ...(all ? { similar: true, similarIds: ids } : {}),
     };
     wantFocus.current = true;
     setResolving((prev) => new Set([...prev, ...ids]));

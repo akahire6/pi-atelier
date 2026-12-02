@@ -301,6 +301,10 @@ A `tool_result` handler that caps tool output by context window. It is opt-out
   (`formatTruncationMarker`). The full output is saved to a temp file with mode 0600. The model and the
   user see exactly the same text; nothing is hidden.
 - Pi's own limits still apply first (2000 lines or 50 KB for `bash`/`read`, 20 KB for MCP results).
+- The guard reads `PIA_GUARD_CONFIG` when Pi starts, so the host restarts chats when `piAtelier.guard.*` changes.
+  The settings have `"scope": "application"` (user settings only), like `piAtelier.approval.defaultMode` and
+  `piAtelier.checkpoints.enabled`: a repository's `.vscode/settings.json` cannot turn the guard or checkpoints off or
+  switch chats to `auto`.
 
 Structured content: a handler that replaces `content` must also return `structuredContent`, or Pi drops it
 (`node_modules/@earendil-works/pi-coding-agent/docs/extensions.md`).
@@ -350,10 +354,19 @@ default. SearXNG's usual port 8080 collides with llama.cpp; suggest 8888.
 
 ### 5.4 Extraction
 
-- Redirects are followed by hand, at most 5, and **every hop is validated again** (5.9).
+- Redirects are followed by hand, at most 5, **only within the origin of the URL that was approved**, and every
+  hop is validated again (5.9). A redirect to another origin is not followed: the result names the target
+  (`Redirected to another site: <url>. Not followed. To read it, call web_fetch with that URL.`), so fetching it is
+  a new call that goes through the approval gate. The search providers' HTTP client follows the same rule
+  (`fetchSameOrigin`), so an API key in a header or body never reaches another host.
 - Limits: 15 s, 5 MB (`WEB_LIMITS`).
 - Charset detection, including Shift_JIS and EUC-JP.
-- Pipeline: `linkedom` → `@mozilla/readability` → `turndown`.
+- Pipeline: `linkedom` → `@mozilla/readability` → `turndown`, run in a `worker_threads` Worker per page
+  (`web-extract.mjs`, loaded by Node directly, not by Pi's loader; about 20 ms to start). The worker is terminated
+  after 15 s or when the call is aborted, so a page whose markup makes the parsers slow cannot freeze Pi. Before
+  parsing, the input is cut to 2,000,000 characters and the tags of elements nested deeper than 128 levels are
+  dropped (their text stays): linkedom and Readability slow down sharply with depth (2000 nested `div`s took
+  Readability 26 s).
 - PDF is not supported in v1: return the `unsupported-content` error.
 
 ### 5.5 Budgets and paging
@@ -390,13 +403,24 @@ Model-facing, fixed English text, thrown so the result is marked as an error (`w
 
 ### 5.8 Keys
 
-- Keys live in VS Code SecretStorage. The host passes them to the Pi child process as `PIA_BRAVE_API_KEY`,
-  `PIA_TAVILY_API_KEY`, `PIA_EXA_API_KEY`, and the SearXNG base URL as `PIA_SEARXNG_URL` (`WEB_ENV`). The
-  conventional names (`BRAVE_API_KEY`, …) are read as a fallback.
-- Non-secret settings travel as JSON in `PIA_WEB_CONFIG` (`encodeWebRuntimeConfig`).
-- **The extension reads the variables once and then deletes them from `process.env`**, so `bash: env`
-  cannot print them. To survive a Pi reload it keeps the values on `globalThis[Symbol.for(…)]`.
-- An end-to-end test asserts that the key does not appear in the output of `env` run through the bash tool.
+- Keys live in VS Code SecretStorage. The host hands them to the Pi child process as `PIA_BRAVE_API_KEY`,
+  `PIA_TAVILY_API_KEY`, `PIA_EXA_API_KEY`, and the SearXNG base URL as `PIA_SEARXNG_URL` (`WEB_ENV`) — **not in
+  Pi's environment**. A process's original environment block stays readable by its children (`ps eww $PPID`,
+  `/proc/$PPID/environ`, the macOS `KERN_PROCARGS2` sysctl) whatever the process deletes from `process.env`
+  afterwards. Instead (`src/host/pi/secretsFile.ts`):
+  1. the session writes these variables and the bridge token (`PIA_BRIDGE_TOKEN`) to a one-time JSON file
+     `{ "v": 1, "env": { … } }`, mode 0600, in a private 0700 temp folder the host owns, and puts only its path in
+     the environment (`PIA_SECRETS_FILE`);
+  2. the first bundled extension that loads reads the file, deletes it and removes the variable, before any tool can
+     run (`src/pi-extensions/common/secretsFile.ts`); each extension takes its own names from a process-wide slot;
+  3. the host deletes the file again once Pi answered `get_state` (or failed to start), and the folder on shutdown.
+  The values are never logged. The conventional names (`BRAVE_API_KEY`, …) are read from the environment as a
+  fallback, and `PIA_*` names in the environment are still accepted (tests, manual runs).
+- Non-secret settings travel as JSON in `PIA_WEB_CONFIG` (`encodeWebRuntimeConfig`), in the environment.
+- **The extension reads the values once and deletes the `PIA_*` variables from `process.env`**. To survive a Pi
+  reload it keeps the values on `globalThis[Symbol.for(…)]`.
+- End-to-end tests (`test/e2e/web.test.ts`, `test/e2e/secrets.test.ts`) assert that neither the key nor the token
+  appears in the bash tool's environment or in Pi's original environment block read from the tool.
 - When a key changes, restart the Pi child process.
 - The settings webview only ever learns whether a key is set (`WebKeyStatus`), never its value.
 
@@ -405,13 +429,14 @@ Model-facing, fixed English text, thrown so the result is marked as an error (`w
 - Only `http` and `https`.
 - Resolve the host and check **every** returned address with `isPrivateAddress`
   (`src/shared/web.ts`): loopback, RFC 1918, `169.254.0.0/16`, `100.64.0.0/10`, `fc00::/7`, `fe80::/10`,
-  IPv4-mapped and other IPv4-embedding IPv6 forms, plus unspecified, multicast and reserved ranges. Input
-  that is not an IP address counts as private (fail closed). In the extension, `net.BlockList` may be used
-  as a second check.
+  `fec0::/10`, IPv4-mapped and other IPv4-embedding IPv6 forms, the whole of `::ffff:0:0/96`, `64:ff9b:1::/48` and
+  Teredo `2001::/32`, plus unspecified, multicast and reserved ranges. Input that is not an IP address counts as
+  private (fail closed). In the extension, `net.BlockList` may be used as a second check.
 - Connect to the address that was validated (pin it) to defeat DNS rebinding.
-- Validate again on every redirect hop.
+- Validate again on every redirect hop; never follow a redirect to another origin (5.4).
 - Default is to block. `piAtelier.web.allowLocalFetch: never | ask | always` relaxes it for local
-  development servers. The configured SearXNG base URL is an exception.
+  development servers. The configured SearXNG base URL is an exception on the first hop only (the URL the
+  approval gate saw).
 - The `bash` tool can still run `curl`. This is not a complete boundary, and the README says so.
 
 ### 5.10 Marking untrusted content
@@ -476,9 +501,16 @@ only tools whose exposure differs from the server's. The command does not load e
 | `!security find-generic-password …` | macOS only; works for the CLI as well.                                               |
 | literal in the file                 | Allowed, with a warning.                                                             |
 
-Unlike the web keys, variables injected for MCP servers stay in Pi's environment (Pi resolves them when
-it connects), so the `bash` tool can see them. Say this next to the first choice and recommend the
-command form for sensitive credentials.
+Unlike the web keys (5.8), variables injected for MCP servers **stay in Pi's environment**: Pi resolves `${VAR}`
+from its own environment when it connects, so there is no way to hand them over without it, and every command the
+agent runs can read them (`env`, `ps eww $PPID`, `/proc/$PPID/environ`). The settings view and the QuickPick say
+this next to the secret-storage choice and recommend a `!command` that reads the OS keychain for sensitive
+credentials (`!security find-generic-password -w -s <name>` on macOS, `!secret-tool lookup service <name>` on
+Linux). Plan mode and the read-only rules must never treat environment-dumping commands as read-only.
+
+When a stored variable changes (set, changed or removed) and running sessions use it, or a write enables a server
+that refers to a stored variable, sessions are restarted (`McpService.onDidChangeLaunchEnv`, or `restart-session`
+in the write's follow-ups): their environment is fixed when Pi starts.
 
 The UI never receives literal values: it gets `McpValueInfo` from `describeConfigValue` (reference,
 command or redacted literal).
@@ -500,6 +532,11 @@ Variables in `command`, `args`, `cwd` and `url` are not expanded by Pi: they are
 
 Imported names are made valid for Pi and de-duplicated. Every converted entry is validated.
 
+Other apps' files often hold literal tokens. The candidates sent to the settings webview are redacted
+(`redactImportedServer`): `env` and header values other than plain `${VAR}` references, an OAuth client secret, URL
+credentials and query values, and arguments that look like credentials. The webview only lists names, warnings and
+required variables; the import is converted again on the host from the source file it kept.
+
 ### 6.6 OAuth sign-in
 
 - **A session is running**: send `/mcp login <name>` through RPC `prompt`. In RPC mode Pi reports the
@@ -516,6 +553,12 @@ Tokens are stored by Pi in `~/.pi/agent/mcp-auth.json`. We do not touch that fil
 
 After a write: if the session is idle, send the bridge op `reload`. If a run is active, wait for
 `agent_settled`, then send it.
+
+Follow-ups for mcp.json are sent only after `pi mcp list` accepted the written file (`McpService.onDidWrite`), and
+again after a rollback, so no session keeps a rejected file; the consent flow sends none for mcp.json. For
+models.json and settings.json the consent flow sends them after validation, and also when validation failed and the
+file was restored. The host sends only the strongest follow-up (a restart covers a reload, a reload covers a model
+refresh).
 
 ### 6.8 Exposure defaults for local models
 

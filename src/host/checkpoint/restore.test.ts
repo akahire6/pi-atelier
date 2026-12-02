@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { JournalRecord, RestoreConflict } from "@shared/checkpoint";
+import { CHECKPOINT_LIMITS, type JournalRecord, type RestoreConflict } from "@shared/checkpoint";
 import { HASH_ABSENT } from "@shared/protocol/bridge";
 import type { PiEvent } from "@shared/protocol/pi-rpc";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -113,6 +113,8 @@ describe("restoreFiles", () => {
     expect(outcome.restored.sort()).toEqual([journalPath(file("a.txt")), journalPath(file("src/new.ts"))].sort());
     expect(read("a.txt")?.equals(crlf)).toBe(true);
     expect(read("src/new.ts")).toBeNull();
+    // The folder the agent's write created is gone too.
+    expect(fs.existsSync(file("src"))).toBe(false);
 
     // The rewind is journaled: rewinding to it again changes nothing, and undoing it restores turn 2's state.
     const after = await store.records();
@@ -188,6 +190,46 @@ describe("restoreFiles", () => {
     expect(outcome.untracked).toBe(1);
     expect(outcome.failed).toEqual([{ path: journalPath(file("a.txt")), error: "the saved content is missing" }]);
     expect(read("a.txt")?.toString()).toBe("v2\n");
+  });
+
+  it("never overwrites or deletes a file whose current content cannot be saved first (binary, too large)", async () => {
+    fs.writeFileSync(file("data.txt"), "text\n");
+    const turn = clock + 1;
+    await agentWrites("t1", "data.txt", "agent text\n");
+    await agentWrites("t2", "big.txt", "small at first\n");
+    await agentWrites("t3", "fine.txt", "fine\n");
+    // Afterwards the files became binary / larger than the checkpoint limit (a build, the user, a shell command).
+    const binary = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02]);
+    const huge = Buffer.alloc(CHECKPOINT_LIMITS.maxFileBytes + 1, 0x61);
+    fs.writeFileSync(file("data.txt"), binary);
+    fs.writeFileSync(file("big.txt"), huge);
+
+    const { result, asked } = restore(turn, "overwrite");
+    const outcome = await result;
+    // Not even asked about: overwriting them could not be undone.
+    expect(asked).toEqual([]);
+    expect(outcome.unsafe.sort()).toEqual([journalPath(file("big.txt")), journalPath(file("data.txt"))].sort());
+    expect(outcome.restored).toEqual([journalPath(file("fine.txt"))]);
+    expect(read("data.txt")?.equals(binary)).toBe(true);
+    expect(read("big.txt")?.equals(huge)).toBe(true);
+    expect(read("fine.txt")).toBeNull();
+  });
+
+  it("removes only the empty folders the agent's writes created", async () => {
+    fs.mkdirSync(file("existing"));
+    const turn = clock + 1;
+    await agentWrites("t1", "existing/a.ts", "a\n"); // the folder was there before
+    await agentWrites("t2", "made/deep/b.ts", "b\n"); // `made` and `made/deep` are new
+    await agentWrites("t3", "kept/c.ts", "c\n"); // new, but the user adds a file to it
+    await agentWrites("t4", "made/d.ts", "d\n"); // `made` exists by now
+    fs.writeFileSync(file("kept/user.txt"), "mine\n");
+
+    const outcome = await restore(turn).result;
+    expect(outcome.restored).toHaveLength(4);
+    expect(fs.existsSync(file("existing"))).toBe(true);
+    expect(fs.existsSync(file("made"))).toBe(false);
+    expect(read("kept/user.txt")?.toString()).toBe("mine\n");
+    expect(read("kept/c.ts")).toBeNull();
   });
 });
 

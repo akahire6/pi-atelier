@@ -254,12 +254,13 @@ context window and page through long documents.
 1. Choose the provider in `piAtelier.web.provider`: **Brave** (default; `piAtelier.web.braveMode` selects the Web
    Search or LLM Context endpoint), **Tavily**, **Exa**, or **SearXNG** (`piAtelier.web.searxngUrl`, no key; its
    `settings.yml` must allow the `json` format).
-2. Run **Pi Atelier: Set Web Search API Key…**. The key is stored in VS Code's secret storage. It is passed to Pi's
-   process and removed from its environment right away, so commands the agent runs cannot print it.
+2. Run **Pi Atelier: Set Web Search API Key…**. The key is stored in VS Code's secret storage. It reaches Pi in a
+   one-time file that is deleted as Pi starts, never in Pi's environment, so commands the agent runs cannot read it.
 3. Run **Pi Atelier: Test Web Search**.
 
-`web_fetch` refuses local and private network addresses unless `piAtelier.web.allowLocalFetch` allows them, checks
-every redirect, and marks fetched text as untrusted content. Domains in `piAtelier.web.allowedDomains` can be
+`web_fetch` refuses local and private network addresses unless `piAtelier.web.allowLocalFetch` allows them, follows
+redirects only within the same site (a redirect to another site is reported to the model, and fetching that address
+is a new call that is approved like any other), and marks fetched text as untrusted content. Domains in `piAtelier.web.allowedDomains` can be
 fetched without asking. If another Pi extension already provides tools with these names, Pi Atelier leaves them out.
 This is not a complete network boundary: the agent's shell commands (in modes that allow them) can still reach the
 network.
@@ -276,11 +277,14 @@ a trusted project) and shows Pi's status. Open it with **Pi Atelier: Manage MCP 
 - **Import MCP Servers from Other Apps…** finds the servers you set up in Claude Code, Claude Desktop, Cursor,
   VS Code, GitHub Copilot CLI and Cline, converts them for Pi, and shows the change as a diff.
 - **Add Brave Search MCP Server…** adds the Brave Search MCP server.
-- Secrets for a server can stay in VS Code's secret storage and reach Pi as environment variables. Unlike the web
-  search key, these stay visible to commands the agent runs, so for sensitive credentials prefer a command reference
-  (for example a keychain lookup) in `mcp.json`.
+- Secrets for a server can stay in VS Code's secret storage. They reach Pi as **environment variables**, because Pi
+  reads `${VAR}` references from its environment when it connects. Unlike the web search key, they are therefore
+  readable by every command the agent runs. For sensitive credentials, use a command reference in `mcp.json` that
+  reads your OS keychain instead (for example `!security find-generic-password -w -s my-server` on macOS or
+  `!secret-tool lookup service my-server` on Linux): Pi runs it when it connects, and nothing secret is in the file or
+  in Pi's environment.
 
-Changes take effect in running chats without a restart.
+Changes take effect in running chats once Pi has checked the file; chats restart when a secret they use changes.
 
 ## Settings
 
@@ -310,9 +314,9 @@ keys, permission rules) are in **Pi Atelier: Open Settings**.
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `piAtelier.approval.defaultMode` | `ask` | Approval mode of new chats. In an untrusted workspace only `ask` and `plan` are available, and this setting is read from your user settings only. Values: `ask`, `acceptEdits`, `auto`, `plan` |
+| `piAtelier.approval.defaultMode` | `ask` | Approval mode of new chats. In an untrusted workspace only `ask` and `plan` are available. Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it. Values: `ask`, `acceptEdits`, `auto`, `plan` |
 | `piAtelier.approval.notifyWhenHidden` | `true` | Show a notification when the agent needs your decision while the chat is not visible. |
-| `piAtelier.checkpoints.enabled` | `true` | Save files before the agent changes them, so that changes can be rewound. While this is on, edits pass through Pi Atelier in the Auto mode too (they still run without asking). |
+| `piAtelier.checkpoints.enabled` | `true` | Save files before the agent changes them, so that changes can be rewound. While this is on, edits pass through Pi Atelier in the Auto mode too (they still run without asking). Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it. |
 
 **Pi**
 
@@ -342,8 +346,8 @@ keys, permission rules) are in **Pi Atelier: Open Settings**.
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `piAtelier.guard.enabled` | `true` | Cut very large tool results (`read`, `bash`, `grep`, `find`, `ls`, MCP tools) to fit the model's context window. The cut is marked in the result, which you see too, and the full output is saved to a private temporary file. |
-| `piAtelier.guard.capTokens` | `0` | Largest tool result in (estimated) tokens. `0` sizes it from the model's context window (10 %, between 1000 and 12500). |
+| `piAtelier.guard.enabled` | `true` | Cut very large tool results (`read`, `bash`, `grep`, `find`, `ls`, MCP tools) to fit the model's context window. The cut is marked in the result, which you see too, and the full output is saved to a private temporary file. Chats restart when this changes. Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it. |
+| `piAtelier.guard.capTokens` | `0` | Largest tool result in (estimated) tokens. `0` sizes it from the model's context window (10 %, between 1000 and 12500). Chats restart when this changes. Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it. |
 
 **Web Tools**
 
@@ -416,6 +420,12 @@ Where things are kept:
 | Checkpoints                             | VS Code's extension storage, per workspace (200 MB / 30 days by default) |
 | Workspace and user approval rules       | VS Code's extension state, never a file in your repository              |
 | What Pi Atelier changed in Pi's files   | The **Pi Atelier** output channel (**Pi Atelier: Show Logs**); never secret values |
+
+How secrets reach Pi: the web search key and the approval bridge's token are written to a one-time file that only your
+user can read, in a private temporary folder; Pi's extensions read and delete it as Pi starts, before any tool runs.
+They are never in Pi's environment, which the agent's commands could read (for example with `ps eww` or
+`/proc/<pid>/environ`). MCP variables from secret storage are the exception described under
+[MCP servers](#mcp-servers): they are in Pi's environment.
 
 ## How Pi's principles are kept
 

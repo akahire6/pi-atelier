@@ -19,7 +19,14 @@ import { decodeBody } from "./charset";
 import type { WebEnvironment } from "./env";
 import { WebToolError } from "./errors";
 import type { Extractor } from "./extractor";
-import { type ContextUsageLike, formatFetchPage, formatSearchResults, pageBodyBudget, webBudgets } from "./format";
+import {
+  type ContextUsageLike,
+  formatCrossOriginRedirect,
+  formatFetchPage,
+  formatSearchResults,
+  pageBodyBudget,
+  webBudgets,
+} from "./format";
 import { parseFetchUrl, type SafeFetchOptions, safeFetch } from "./net";
 import { type ProviderSettings, runSearch, type SearchHttpOptions } from "./providers";
 
@@ -48,6 +55,8 @@ interface PageEntry {
   finalUrl: string;
   title?: string;
   text: string;
+  /** The server redirected to another origin, which was not fetched (never cached). */
+  redirectTo?: string;
   /** Pages computed for `budget` tokens. Kept while the budget does not shrink, so paging stays stable. */
   layout?: { budget: number; pages: string[] };
 }
@@ -206,12 +215,15 @@ export class WebTools {
       ...(signal ? { signal } : {}),
       ...(this.deps.fetchOptions ?? {}),
     });
+    if (response.redirectTo !== undefined) {
+      return { finalUrl: response.finalUrl, text: "", redirectTo: response.redirectTo };
+    }
     const { kind, mime } = classifyContent(response.contentType, response.body);
     if (kind === "unsupported") throw new WebToolError("unsupported-content", { contentType: mime });
     const decoded = decodeBody(response.body, response.contentType, kind === "html" || mime.endsWith("xml"));
     if (kind === "text") return { finalUrl: response.finalUrl, text: decoded.trim() };
     const extractor = await this.deps.loadExtractor();
-    const page = extractor.extractHtml(decoded, response.finalUrl);
+    const page = await extractor.extractHtml(decoded, response.finalUrl, signal);
     return { finalUrl: response.finalUrl, ...(page.title ? { title: page.title } : {}), text: page.markdown };
   }
 
@@ -228,6 +240,17 @@ export class WebTools {
     const cached = entry !== undefined;
     if (!entry) {
       entry = await this.load(url, signal);
+      if (entry.redirectTo !== undefined) {
+        const from = new URL(entry.finalUrl);
+        return text(formatCrossOriginRedirect(from.host, entry.redirectTo), {
+          kind: "web_fetch",
+          url: url.href,
+          finalUrl: entry.redirectTo,
+          page: 1,
+          pages: 1,
+          untrusted: true,
+        });
+      }
       this.pages.set(key, entry);
     }
 

@@ -126,7 +126,11 @@ export type Intent =
   | { kind: "queue.remove"; id: QueueItemId }
 
   // --- approvals ------------------------------------------------------------------------------
-  /** `similar` applies the same decision to every pending approval of the same kind. */
+  /**
+   * `similar` applies the same decision to the other pending approvals of the same kind that the user saw:
+   * `similarIds` lists them (approvals that arrived after the dock was drawn are not in it). Without
+   * `similarIds`, `similar` applies to `id` only.
+   */
   | {
       kind: "approval.resolve";
       id: ApprovalId;
@@ -134,6 +138,7 @@ export type Intent =
       ruleId?: string;
       feedback?: string;
       similar?: boolean;
+      similarIds?: ApprovalId[];
     }
   /** Open the proposal in VS Code's native diff editor. */
   | { kind: "approval.openDiff"; id: ApprovalId }
@@ -328,6 +333,7 @@ const INTENT_FIELDS: { [K in IntentKind]: FieldsOf<K> } = {
     ruleId: opt(id),
     feedback: opt(text),
     similar: opt(bool),
+    similarIds: opt((value) => Array.isArray(value) && value.length <= 1000 && value.every(id)),
   },
   "approval.openDiff": { id: req(id) },
 

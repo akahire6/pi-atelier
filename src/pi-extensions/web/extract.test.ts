@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ARTICLE_MARKER, type FakePages, startFakePages } from "../../../test/mocks/fake-search";
-import { extractHtml } from "./extract.entry";
+import { boundedHtml, extractHtml, flattenDeepNesting, MAX_EXTRACT_HTML_CHARS } from "./extract.entry";
 
 let pages: FakePages;
 beforeAll(async () => {
@@ -51,5 +51,55 @@ describe("extractHtml", () => {
 
   it("returns empty Markdown for an empty document", () => {
     expect(extractHtml("", "https://example.test/").markdown).toBe("");
+  });
+});
+
+describe("input caps before parsing", () => {
+  const nested = (depth: number, tag = "div") => `${`<${tag}>`.repeat(depth)}deep text${`</${tag}>`.repeat(depth)}`;
+  /** Deepest element nesting as the scanner sees it (approximation used by the tests only). */
+  const depthOf = (html: string) => {
+    let depth = 0;
+    let max = 0;
+    for (const match of html.matchAll(/<(\/?)div\b[^>]*>/g)) {
+      depth += match[1] ? -1 : 1;
+      max = Math.max(max, depth);
+    }
+    return max;
+  };
+
+  it("leaves ordinary pages untouched", async () => {
+    const page = await html("/article");
+    expect(flattenDeepNesting(page)).toBe(page);
+    expect(flattenDeepNesting(nested(128))).toBe(nested(128));
+    // Unclosed list items and paragraphs are not nesting.
+    const list = `<ul>${"<li><p>item".repeat(5000)}</ul>`;
+    expect(flattenDeepNesting(list)).toBe(list);
+  });
+
+  it("drops the tags of elements nested deeper than the cap and keeps their text", () => {
+    const flat = flattenDeepNesting(nested(5000), 128);
+    expect(depthOf(flat)).toBe(128);
+    expect(flat).toContain("deep text");
+    expect(flat.match(/<div>/g)).toHaveLength(128);
+    expect(flat.match(/<\/div>/g)).toHaveLength(128);
+  });
+
+  it("is not fooled by markup inside quoted attributes, comments and scripts", () => {
+    const quoted = `<div title="a > b">${nested(200)}</div>`;
+    expect(depthOf(flattenDeepNesting(quoted, 64))).toBe(64);
+    const hidden = `<!-- ${"<div>".repeat(500)} --><script>"${"<div>".repeat(500)}"</script><p>after</p>`;
+    expect(flattenDeepNesting(hidden, 8)).toBe(hidden);
+  });
+
+  it("finishes quickly on a page nested 20,000 deep (the parsers alone take minutes)", () => {
+    const started = Date.now();
+    const page = extractHtml(`<html><body>${nested(20_000)}</body></html>`, "https://example.test/");
+    expect(page.markdown).toContain("deep text");
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it("cuts the input to the size cap", () => {
+    const big = `<p>${"x".repeat(MAX_EXTRACT_HTML_CHARS + 100)}</p>`;
+    expect(boundedHtml(big)).toHaveLength(MAX_EXTRACT_HTML_CHARS);
   });
 });

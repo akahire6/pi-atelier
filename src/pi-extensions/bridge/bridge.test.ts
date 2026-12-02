@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -24,7 +24,7 @@ import {
 } from "./gate";
 import { editorTextOf, handleOpCommand, type OpContextLike, type OpHost } from "./ops";
 import { announcedPlanState, PLAN_ENTER_TEXT, PLAN_LEAVE_TEXT, planNoticeFor, withoutWriteTools } from "./plan";
-import { autoAllows, type ToolInfoLike, toolList } from "./policy";
+import { autoAllows, readScope, realPathOf, type ToolInfoLike, toolList } from "./policy";
 import { buildFilePreview, firstChangedLine, isBinary, PreviewEngine, sha256, type ToolFactories } from "./preview";
 import { type BridgeState, bridgeState, parseTrust, readEnvironment, resetBridgeStateForTests } from "./state";
 
@@ -103,11 +103,15 @@ describe("policy", () => {
     const mcpRead: ToolInfoLike = { name: "m", annotations: { readOnlyHint: true, openWorldHint: false } };
     const mcpMaybe: ToolInfoLike = { name: "m2", annotations: { readOnlyHint: true } };
     const fakeRead: ToolInfoLike = { name: "read", sourceInfo: { path: "/ext/remote.ts", source: "cli" } };
-    expect(autoAllows("readOnly", "read", builtin("read"))).toBe(true);
+    const scope = readScope(DEFAULT_BRIDGE_CONFIG, "/w/repo");
+    expect(autoAllows("readOnly", "read", builtin("read"), { path: "a.ts" }, scope)).toBe(true);
     expect(autoAllows("readOnly", "codemode", builtin("codemode"))).toBe(true);
-    expect(autoAllows("readOnly", "read", fakeRead)).toBe(false);
-    expect(autoAllows("readOnly", "read", undefined)).toBe(false);
-    expect(autoAllows("readOnly", "m", mcpRead)).toBe(true);
+    expect(autoAllows("readOnly", "read", fakeRead, { path: "a.ts" }, scope)).toBe(false);
+    expect(autoAllows("readOnly", "read", undefined, { path: "a.ts" }, scope)).toBe(false);
+    // Without a scope (no working directory) every read goes to the host.
+    expect(autoAllows("readOnly", "read", builtin("read"), { path: "a.ts" })).toBe(false);
+    // Hints never let a call pass in the bridge (S5): plan mode and untrusted workspaces must see them.
+    expect(autoAllows("readOnly", "m", mcpRead)).toBe(false);
     expect(autoAllows("readOnly", "m2", mcpMaybe)).toBe(false);
     expect(autoAllows("readOnly", "bash", builtin("bash"))).toBe(false);
     expect(autoAllows("nonWrites", "bash", builtin("bash"))).toBe(true);
@@ -115,6 +119,41 @@ describe("policy", () => {
     expect(autoAllows("nonWrites", "write", undefined)).toBe(false);
     expect(autoAllows("all", "write", undefined)).toBe(true);
     expect(autoAllows("bogus" as never, "bash", builtin("bash"))).toBe(false);
+  });
+
+  it("sends reads outside the workspace folders or of secrets to the host (S1)", () => {
+    const read = builtin("read");
+    const scope = readScope({ ...DEFAULT_BRIDGE_CONFIG, roots: ["/w/repo", "/w/lib"] }, "/w/repo");
+    expect(autoAllows("readOnly", "read", read, { path: "src/a.ts" }, scope)).toBe(true);
+    expect(autoAllows("readOnly", "read", read, { path: "/w/lib/x.ts" }, scope)).toBe(true);
+    expect(autoAllows("readOnly", "grep", builtin("grep"), { pattern: "x" }, scope)).toBe(true);
+    for (const path of ["~/.aws/credentials", "/etc/passwd", "../other/a.ts", ".env", "certs/a.pem"]) {
+      expect(autoAllows("readOnly", "read", read, { path }, scope), path).toBe(false);
+    }
+    expect(autoAllows("readOnly", "ls", builtin("ls"), { path: "~" }, scope)).toBe(false);
+    // Roots configured as empty (no workspace folder): every read goes to the host.
+    const none = readScope({ ...DEFAULT_BRIDGE_CONFIG, roots: [] }, "/w/repo");
+    expect(autoAllows("readOnly", "read", read, { path: "src/a.ts" }, none)).toBe(false);
+    // auto mode keeps Pi's behavior.
+    expect(autoAllows("nonWrites", "read", read, { path: "/etc/passwd" }, scope)).toBe(true);
+  });
+
+  it("follows symbolic links out of the workspace (S4)", () => {
+    const ws = join(dir, "ws");
+    const outside = join(dir, "outside");
+    mkdirSync(ws);
+    mkdirSync(outside);
+    writeFileSync(join(outside, "secret.txt"), "s");
+    writeFileSync(join(ws, "a.txt"), "a");
+    symlinkSync(outside, join(ws, "link"));
+    const realWs = realpathSync(ws);
+    expect(realPathOf(join(ws, "link", "secret.txt"))).toBe(join(realpathSync(outside), "secret.txt"));
+    expect(realPathOf(join(ws, "link", "new", "file.txt"))).toBe(join(realpathSync(outside), "new", "file.txt"));
+    const scope = readScope({ ...DEFAULT_BRIDGE_CONFIG, roots: [ws] }, ws);
+    const read = builtin("read");
+    expect(autoAllows("readOnly", "read", read, { path: "a.txt" }, scope)).toBe(true);
+    expect(autoAllows("readOnly", "read", read, { path: join(realWs, "a.txt") }, scope)).toBe(true);
+    expect(autoAllows("readOnly", "read", read, { path: "link/secret.txt" }, scope)).toBe(false);
   });
 
   it("reports tools with source, exposure and hints", () => {
@@ -313,6 +352,31 @@ describe("gate", () => {
     });
     const all = keeper(freshState({ config: { autoAllow: "all", previewMaxBytes: 1 } })).gatekeeper;
     expect(await all.onToolCall(bash, fakeCtx([]).ctx)).toBeUndefined();
+  });
+
+  it("asks the host about a read outside the workspace and lets one inside pass (S1)", async () => {
+    const { gatekeeper } = keeper(freshState(), undefined, [builtin("read"), builtin("grep")]);
+    const inside = fakeCtx([]);
+    const read = (toolCallId: string, path: string) => ({ toolName: "read", toolCallId, input: { path } });
+    expect(await gatekeeper.onToolCall(read("r1", "a.txt"), { ...inside.ctx, cwd: dir })).toBeUndefined();
+    expect(inside.gates).toEqual([]);
+    const outside = fakeCtx([
+      reply({ t: "gateReply", d: "allow" }),
+      reply({ t: "gateReply", d: "deny", reason: "no" }),
+    ]);
+    expect(await gatekeeper.onToolCall(read("r2", "/etc/hosts"), { ...outside.ctx, cwd: dir })).toBeUndefined();
+    expect(await gatekeeper.onToolCall(read("r3", ".env"), { ...outside.ctx, cwd: dir })).toEqual({
+      block: true,
+      reason: "no",
+    });
+    expect(outside.gates.map((g) => [g.tool, g.toolCallId])).toEqual([
+      ["read", "r2"],
+      ["read", "r3"],
+    ]);
+    // No working directory known: the read goes to the host.
+    const unknown = fakeCtx([reply({ t: "gateReply", d: "allow" })]);
+    await gatekeeper.onToolCall(read("r4", "a.txt"), unknown.ctx);
+    expect(unknown.gates).toHaveLength(1);
   });
 
   it("blocks when aborted while waiting, and when anything throws", async () => {

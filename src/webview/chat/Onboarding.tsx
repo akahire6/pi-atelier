@@ -145,6 +145,44 @@ export function OnboardingPanel({ onboarding }: { onboarding: OnboardingVM }) {
       );
     }
 
+    case "bridgeConflict":
+      return (
+        <EmptyState
+          icon="shield"
+          title={l10n.t("Pi was stopped: the approval bridge is not available")}
+          actions={
+            <>
+              <Button variant="primary" icon="debug-restart" onClick={() => send({ kind: "process.restart" })}>
+                {l10n.t("Restart Pi")}
+              </Button>
+              <Button icon="output" onClick={() => send({ kind: "open.logs" })}>
+                {l10n.t("Show logs")}
+              </Button>
+            </>
+          }
+        >
+          <p className="pia-onboarding__p">
+            {l10n.t(
+              "Pi Atelier asks for your approval through its /{0} command, but that command is not its own, even after a restart. Usually another Pi extension also registers /{0}, and Pi then renames both. Nothing is sent to Pi until this is resolved.",
+              "pia",
+            )}
+          </p>
+          {onboarding.others.length > 0 && (
+            <>
+              <p className="pia-onboarding__p">{l10n.t("Other extensions that register /{0}:", "pia")}</p>
+              <ul className="pia-onboarding__list">
+                {onboarding.others.map((other) => (
+                  <li key={other}>
+                    <code className="pia-onboarding__code">{other}</code>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <p className="pia-onboarding__p">{l10n.t("Remove or rename the other command, then restart Pi.")}</p>
+        </EmptyState>
+      );
+
     // Banner kinds never reach the panel.
     case "serverDown":
     case "untrusted":

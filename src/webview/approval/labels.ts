@@ -102,6 +102,8 @@ export function reasonLabel(reason: ApprovalReason): string {
       return l10n.t("Private network address");
     case "untrustedWorkspace":
       return l10n.t("Untrusted workspace");
+    case "linkedPath":
+      return l10n.t("Leads elsewhere through a symbolic link");
   }
 }
 

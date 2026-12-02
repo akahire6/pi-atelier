@@ -1,7 +1,8 @@
 // Queue intents. Pi has no command to change one queued message, so the queue is taken out with `clear_queue`
-// and put back in order with the change applied.
+// and put back in order with the change applied, each message with the images it was queued with.
 
 import type { PiConnection } from "../../ports";
+import { imageContents, type TakenMessage, takeQueue } from "../queue";
 import { done, fail, type HandlerTable, type SessionContext, withConnection } from "./context";
 
 async function rewriteQueue(
@@ -10,27 +11,41 @@ async function rewriteQueue(
   id: string,
   change: (text: string) => string | null,
 ): Promise<boolean> {
-  const found = ctx.queue.find(id);
-  if (!found) return false;
-  const cleared = await connection.request("clear_queue", {});
-  const steering = [...cleared.steering];
-  const followUp = [...cleared.followUp];
-  const list = found.via === "steer" ? steering : followUp;
-  // The item is matched by text first (Pi may have delivered earlier items meanwhile), then by position.
-  let at = list.indexOf(found.item.text);
-  if (at === -1 && found.index < list.length) at = found.index;
-  if (at !== -1) {
-    const next = change(list[at] ?? "");
-    if (next === null) list.splice(at, 1);
-    else list[at] = next;
+  if (!ctx.queue.find(id)) return false;
+  const taken = await takeQueue(connection, ctx.queue, (items) => ctx.transcript.noteDequeued(items));
+  // Only the item itself may change. When Pi delivered it meanwhile, nothing else takes its place: no fallback to
+  // its position, which would edit or drop another message (correctness review F2).
+  let changed = false;
+  const requeue = (list: TakenMessage[]): TakenMessage[] =>
+    list.flatMap((message) => {
+      if (message.known?.id !== id) return [message];
+      changed = true;
+      const next = change(message.text);
+      return next === null ? [] : [{ ...message, text: next }];
+    });
+  const steering = requeue(taken.steering);
+  const followUp = requeue(taken.followUp);
+  for (const message of [...steering, ...followUp]) {
+    if (message.text.trim() !== "") await queueAgain(ctx, connection, message);
   }
-  for (const text of steering) {
-    if (text.trim() !== "") await connection.request("prompt", { message: text, streamingBehavior: "steer" });
+  return changed;
+}
+
+async function queueAgain(ctx: SessionContext, connection: PiConnection, message: TakenMessage): Promise<void> {
+  const { text, via, images } = message;
+  ctx.queue.hold(text, via, images);
+  try {
+    const result = await connection.request(
+      "prompt",
+      images.length > 0
+        ? { message: text, images: imageContents(images), streamingBehavior: via }
+        : { message: text, streamingBehavior: via },
+    );
+    if (result.disposition !== "queued") ctx.queue.release(text, via);
+  } catch (error) {
+    ctx.queue.release(text, via);
+    throw error;
   }
-  for (const text of followUp) {
-    if (text.trim() !== "") await connection.request("prompt", { message: text, streamingBehavior: "followUp" });
-  }
-  return at !== -1;
 }
 
 export const queueHandlers = {

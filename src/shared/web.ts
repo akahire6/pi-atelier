@@ -350,12 +350,16 @@ function isPrivateIpv6(g: number[]): boolean {
   if (leadingZero && g5 === 0 && g6 === 0 && g7 === 1) return true; // ::1 loopback
   if (leadingZero && g5 === 0xffff) return isPrivateIpv4(embeddedIpv4(g6, g7)); // ::ffff:a.b.c.d IPv4-mapped
   if (leadingZero && g5 === 0) return isPrivateIpv4(embeddedIpv4(g6, g7)); // ::a.b.c.d IPv4-compatible
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0xffff && g5 === 0) return true; // ::ffff:0:0/96 SIIT
   if (g0 === 0x64 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) {
     return isPrivateIpv4(embeddedIpv4(g6, g7)); // 64:ff9b::/96 NAT64
   }
+  if (g0 === 0x64 && g1 === 0xff9b && g2 === 1) return true; // 64:ff9b:1::/48 local-use NAT64
+  if (g0 === 0x2001 && g1 === 0) return true; // 2001::/32 Teredo (tunnels to an address we cannot check)
   if (g0 === 0x2002) return isPrivateIpv4(embeddedIpv4(g1, g2)); // 2002::/16 6to4
   if ((g0 & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
   if ((g0 & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  if ((g0 & 0xffc0) === 0xfec0) return true; // fec0::/10 site-local (deprecated, still routed internally)
   if ((g0 & 0xff00) === 0xff00) return true; // multicast
   return false;
 }
@@ -367,8 +371,9 @@ export function isIpLiteral(host: string): boolean {
 
 /**
  * Whether an IP address must not be fetched: loopback, RFC 1918, 169.254.0.0/16, 100.64.0.0/10,
- * fc00::/7, fe80::/10, IPv4-mapped and other IPv4-embedding IPv6 forms of those, plus unspecified,
- * multicast and reserved ranges. Anything that does not parse as an IP address counts as private,
+ * fc00::/7, fe80::/10, fec0::/10, IPv4-mapped and other IPv4-embedding IPv6 forms of those, the whole of
+ * ::ffff:0:0/96, 64:ff9b:1::/48 and Teredo 2001::/32, plus unspecified, multicast and reserved ranges.
+ * Anything that does not parse as an IP address counts as private,
  * so a caller that passes garbage fails closed.
  */
 export function isPrivateAddress(ip: string): boolean {

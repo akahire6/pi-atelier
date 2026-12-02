@@ -108,8 +108,10 @@ Keep `vscode` imports in thin adapter files. Logic takes its dependencies as arg
 | Pi SDK in a process we fork                      | Rejected   | Nothing guarantees the user's install is importable JavaScript (single-binary distributions exist). The dependency surface is much wider than the documented RPC protocol                  |
 | **RPC child process + bundled bridge extension** | **Chosen** | Works with any distribution of Pi. The gaps in RPC are filled through the public extension API. The RPC protocol is identical in 1.0.2 and 1.7.0                                           |
 
-Minimum supported Pi: **1.0.0**. `disposition` on prompt responses and `parentToolCallId` first appear in
-0.99.0 **[code]** `PI/CHANGELOG.md`. Gate features by version (`pi --version`) and by the bridge's `caps`.
+Minimum supported Pi: **1.0.2** (`MIN_PI_VERSION` in `src/host/extension.ts`, the pinned devDependency and the lowest
+version the test matrix runs; `npm run test:pi-compat` covers 1.0.2 → latest). `disposition` on prompt responses and
+`parentToolCallId` first appear in 0.99.0 **[code]** `PI/CHANGELOG.md`. Gate features by version (`pi --version`) and
+by the bridge's `caps`.
 
 ### 3.2 Decision: the bridge is in-band
 

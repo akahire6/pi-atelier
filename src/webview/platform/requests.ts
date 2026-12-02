@@ -29,8 +29,30 @@ export function isRequestError(value: unknown): value is RequestError {
 export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 
 export interface RequestOptions {
-  /** Defaults to 30 s. */
-  timeoutMs?: number;
+  /**
+   * Defaults to 30 s, or no limit for intents the host answers only when the work is done (`waitsForCompletion`).
+   * `null` waits for the reply however long it takes.
+   */
+  timeoutMs?: number | null;
+}
+
+/**
+ * Intents the host answers when the work they start has finished, which can take minutes: a `!command`, a
+ * compaction, and a `/command` sent as text (Pi answers an extension command when it returns). A client timeout
+ * would report a failure while the work goes on (correctness review F9).
+ */
+export function waitsForCompletion(intent: Intent): boolean {
+  switch (intent.kind) {
+    case "bash":
+    case "compact":
+      return true;
+    case "slash.run":
+      return intent.name === "compact";
+    case "send":
+      return intent.text.trimStart().startsWith("/");
+    default:
+      return false;
+  }
 }
 
 type ReplyMsg = Extract<HostMsg, { type: "reply" }>;
@@ -39,7 +61,7 @@ interface Pending {
   kind: Intent["kind"];
   resolve(data: unknown): void;
   reject(error: RequestError): void;
-  timer: ReturnType<typeof setTimeout>;
+  timer: ReturnType<typeof setTimeout> | undefined;
 }
 
 export class RequestTracker {
@@ -61,12 +83,20 @@ export class RequestTracker {
 
   request<I extends Intent>(intent: I, options: RequestOptions = {}): Promise<IntentReply<I["kind"]>> {
     const reqId = `${this.prefix}-${++this.counter}`;
-    const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    const timeoutMs =
+      options.timeoutMs !== undefined
+        ? options.timeoutMs
+        : waitsForCompletion(intent)
+          ? null
+          : DEFAULT_REQUEST_TIMEOUT_MS;
     return new Promise<IntentReply<I["kind"]>>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (!this.pending.delete(reqId)) return;
-        reject(new RequestError("timeout", `no reply after ${timeoutMs} ms`, intent.kind));
-      }, timeoutMs);
+      const timer =
+        timeoutMs === null
+          ? undefined
+          : setTimeout(() => {
+              if (!this.pending.delete(reqId)) return;
+              reject(new RequestError("timeout", `no reply after ${timeoutMs} ms`, intent.kind));
+            }, timeoutMs);
       this.pending.set(reqId, {
         kind: intent.kind,
         resolve: (data) => resolve(data as IntentReply<I["kind"]>),

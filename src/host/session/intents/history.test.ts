@@ -23,11 +23,12 @@ describe("session tree helpers", () => {
   // m (model change) → u1 → a1 → u2 → a2
   //                       ↘ u1b → a1b
   //                    → u1c (no answer)
+  // Pi sorts children by time, so u1c (written last) comes last.
   const tree: SessionTreeNode[] = [
     node("m", null, [
       node("u1", "user", [node("a1", "assistant", [node("u2", "user", [node("a2", "assistant", [], 10_000)])])]),
       node("u1b", "user", [node("a1b", "assistant", [], 20_000)]),
-      node("u1c", "user", [], 5_000),
+      node("u1c", "user", [], 30_000),
     ]),
   ];
 
@@ -54,5 +55,30 @@ describe("session tree helpers", () => {
     const roots = [node("r1", "user"), node("r2", "user")];
     expect(userSiblings(roots).get("r2")).toEqual({ index: 2, count: 2 });
     expect(siblingAt(roots, "r2", 1)?.entry.id).toBe("r1");
+  });
+
+  it("keeps the pager when the model or thinking level changed between a rewind and the resend", () => {
+    // q1 → a1 → q2 → a2                      (the first attempt)
+    //         → model change → thinking → q2b → a2b   (rewound to a1, changed the model, sent again)
+    //         → model change → q2c                     (and once more)
+    const branched: SessionTreeNode[] = [
+      node("q1", "user", [
+        node("a1", "assistant", [
+          node("q2", "user", [node("a2", "assistant", [], 2_000)], 1_500),
+          node("mc", null, [node("tl", null, [node("q2b", "user", [node("a2b", "assistant")], 4_000)], 3_500)], 3_000),
+          node("mc2", null, [node("q2c", "user", [], 6_000)], 5_000),
+        ]),
+      ]),
+    ];
+    const siblings = userSiblings(branched);
+    expect(siblings.get("q2")).toEqual({ index: 1, count: 3 });
+    expect(siblings.get("q2b")).toEqual({ index: 2, count: 3 });
+    expect(siblings.get("q2c")).toEqual({ index: 3, count: 3 });
+    expect(siblings.has("q1")).toBe(false);
+    expect(siblingAt(branched, "q2b", 1)?.entry.id).toBe("q2");
+    expect(siblingAt(branched, "q2", 2)?.entry.id).toBe("q2b");
+    const second = siblingAt(branched, "q2", 3);
+    expect(second && latestLeaf(second).id).toBe("q2c");
+    expect(siblingAt(branched, "q1", 1)?.entry.id).toBe("q1");
   });
 });

@@ -18,8 +18,10 @@
 // `web.<provider>` (web search keys). Suggested for other areas: `models.<origin>` for endpoint keys (e.g. `models.http://127.0.0.1:8080`),
 // `mcp.<server>.<VARIABLE>` for MCP variables.
 //
-// Rules: never log a value, never send one to a webview (send `has()` / `WebKeyStatus` instead), and pass a
-// value to a child process only through its environment.
+// Rules: never log a value, never send one to a webview (send `has()` / `WebKeyStatus` instead). A value reaches
+// Pi either in the one-time secrets file (the web keys: the session moves the `PIA_*` key variables of the launch
+// environment into it, src/host/pi/secretsFile.ts) or, for MCP variables that Pi resolves itself, in its
+// environment, where the agent's commands can read it (docs/design/services.md §5.8, §6.4).
 
 import { NS } from "@shared/identity";
 import type { WebKeyStatus } from "@shared/protocol/settings";
@@ -168,9 +170,10 @@ export function encodeWebLaunchConfig(settings: WebSettings): string {
 }
 
 /**
- * Environment variables for a Pi launch (`SessionDeps.getLaunchEnv`): the web settings as JSON, the key of
- * the active provider only (least exposure; changing the provider needs a restart anyway) and the SearXNG
- * URL. The web extension deletes every `PIA_*` variable from its process right after reading it.
+ * Variables for a Pi launch (`SessionDeps.getLaunchEnv`): the web settings as JSON, the key of the active
+ * provider only (least exposure; changing the provider needs a restart anyway) and the SearXNG URL. The key and
+ * the URL do not stay in Pi's environment: the session hands them over in the one-time secrets file
+ * (`SessionDeps.handOffSecrets`). The web extension deletes every `PIA_*` variable from its process after reading.
  * When the tools are disabled, only the settings are passed (they tell the extension to stay off).
  */
 export async function buildWebLaunchEnv(secrets: SecretStore, settings: WebSettings): Promise<Record<string, string>> {

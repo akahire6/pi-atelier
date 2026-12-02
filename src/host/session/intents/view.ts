@@ -2,9 +2,15 @@
 
 import path from "node:path";
 import { done, fail, type HandlerTable, ok } from "./context";
+import { historyOf } from "./rewind";
 
 export const viewHandlers = {
-  "rows.loadBefore": (ctx) => ok<"rows.loadBefore">({ loaded: ctx.transcript.loadBefore() }),
+  "rows.loadBefore": (ctx) => {
+    const loaded = ctx.transcript.loadBefore();
+    // The paged rows were decorated at load time: bring their checkpoints and branch pagers up to date.
+    if (loaded > 0) historyOf(ctx)?.afterPage();
+    return ok<"rows.loadBefore">({ loaded });
+  },
 
   "body.get": (ctx, intent) => {
     const blocks = ctx.bodies.get(intent.key);
@@ -23,7 +29,11 @@ export const viewHandlers = {
   },
 
   "open.file": async (ctx, intent) => {
+    // A UNC path (`\\server\share`, `//server/share`, `\\?\UNC\…`) makes Windows connect to that server and send
+    // the user's NTLM credentials: a link in the transcript must not do that.
+    if (isUncPath(intent.path)) return fail("refused", "network (UNC) paths are not opened");
     const abs = path.resolve(ctx.cwd, intent.path);
+    if (isUncPath(abs) && !isUncPath(ctx.cwd)) return fail("refused", "network (UNC) paths are not opened");
     const range: { line?: number; endLine?: number } = {};
     if (intent.line !== undefined) range.line = intent.line;
     if (intent.endLine !== undefined) range.endLine = intent.endLine;
@@ -58,3 +68,8 @@ export const viewHandlers = {
     return done();
   },
 } satisfies Partial<HandlerTable>;
+
+/** `\\server\share\…`, `//server/share/…` and the `\\?\` / `\\.\` device forms, with either slash. */
+export function isUncPath(p: string): boolean {
+  return /^[\\/]{2}/.test(p.trimStart());
+}

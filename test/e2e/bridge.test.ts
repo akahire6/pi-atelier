@@ -774,8 +774,9 @@ describe("ops", () => {
     await waitHello(pi);
     expect(await okOp(pi, { name: "ping" })).toEqual({ bridgeVersion: "0.1.0" });
 
-    // readOnly (default): read passes, and so does an MCP tool that says readOnlyHint: true and
-    // openWorldHint: false. An MCP tool without hints is gated (MCP defaults: may write, may reach out).
+    // readOnly (default): read inside the working directory passes. MCP tools always go to the host, even one
+    // that says readOnlyHint: true and openWorldHint: false: whether hints may decide depends on the mode and on
+    // workspace trust, which only the host knows (S5). The host sees the hints in the gate.
     server.enqueue(
       [
         toolCall("read", { path: "a.txt" }, { id: "call_c1" }),
@@ -785,12 +786,17 @@ describe("ops", () => {
       [text("ok")],
     );
     let run = await pi.prompt("Read");
-    const mcpGate = await waitGate(pi, run.mark);
+    const seenGates = new Set<string>();
+    const lookupGate = await waitGate(pi, run.mark, seenGates);
+    expect(lookupGate.gate).toMatchObject({ tool: "mcp__notes__lookup_note", toolCallId: "call_c2" });
+    expect(lookupGate.gate.hints).toMatchObject({ readOnly: true, openWorld: false });
+    answer(pi, lookupGate, allow());
+    const mcpGate = await waitGate(pi, run.mark, seenGates);
     expect(mcpGate.gate).toMatchObject({ tool: "mcp__notes__save_note", toolCallId: "call_c2b" });
     expect(mcpGate.gate.hints).toBeUndefined();
     answer(pi, mcpGate, allow());
     await pi.waitForSettled({ since: run.mark, timeoutMs: 30_000 });
-    expect(pi.uiRequests.filter((r) => isBridgeDialog(r))).toHaveLength(1);
+    expect(pi.uiRequests.filter((r) => isBridgeDialog(r))).toHaveLength(2);
     // The MCP tools connected after the hello; the bridge reported the change.
     const toolsEvent = statuses(pi).find((m) => m.t === "event" && m.event.name === "tools");
     expect(toolsEvent).toBeDefined();
@@ -825,7 +831,43 @@ describe("ops", () => {
     run = await pi.prompt("Write");
     await pi.waitForSettled({ since: run.mark });
     expect(readFile(pi, "free.txt")).toBe("free\n");
-    expect(pi.uiRequests.filter((r) => isBridgeDialog(r))).toHaveLength(2);
+    expect(pi.uiRequests.filter((r) => isBridgeDialog(r))).toHaveLength(3);
+  });
+
+  it("sends reads outside the workspace folders, of secrets and through links to the host (S1, S4)", async () => {
+    pi = await startPi(server, { files: { "a.txt": "a\n", ".env": "TOKEN=x\n" } });
+    await waitHello(pi);
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "pia-e2e-outside-"));
+    tempDirs.push(outside);
+    fs.writeFileSync(path.join(outside, "secret.txt"), "PIA-E2E-OUTSIDE\n");
+    fs.symlinkSync(outside, path.join(pi.cwd, "link"));
+    // The host names the workspace folders; reads elsewhere come to it. (`grep` is not active by default.)
+    await okOp(pi, { name: "config", config: { roots: [pi.cwd] } });
+    await okOp(pi, { name: "tools.set", active: ["read", "bash", "edit", "write", "grep"] });
+    server.enqueue(
+      [
+        toolCall("read", { path: "a.txt" }, { id: "call_in" }),
+        toolCall("read", { path: path.join(outside, "secret.txt") }, { id: "call_out" }),
+        toolCall("read", { path: ".env" }, { id: "call_env" }),
+        toolCall("read", { path: "link/secret.txt" }, { id: "call_link" }),
+        toolCall("grep", { pattern: "PIA", path: outside }, { id: "call_grep" }),
+      ],
+      [text("ok")],
+    );
+    const run = await pi.prompt("Read");
+    const seen = new Set<string>();
+    const asked: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const open = await waitGate(pi, run.mark, seen);
+      asked.push(open.gate.toolCallId);
+      answer(pi, open, { t: "gateReply", d: "deny", reason: "Not this one." });
+    }
+    await pi.waitForSettled({ since: run.mark });
+    expect(asked).toEqual(["call_out", "call_env", "call_link", "call_grep"]);
+    expect(pi.uiRequests.filter((r) => isBridgeDialog(r))).toHaveLength(4);
+    const results = toolResults(server.requests.at(-1) as RecordedRequest);
+    expect(results.find((t) => t.toolCallId === "call_in")?.text).toContain("a");
+    expect(JSON.stringify(server.requests)).not.toContain("PIA-E2E-OUTSIDE");
   });
 
   it("plan mode adds one visible notice when entered and one when left", async () => {

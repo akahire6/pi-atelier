@@ -637,7 +637,9 @@ export type ApprovalReason =
   | "unknownTool"
   | "modelBuiltUrl"
   | "privateAddress"
-  | "untrustedWorkspace";
+  | "untrustedWorkspace"
+  /** The path leads through a symbolic link somewhere the written path does not show (`realPath`). */
+  | "linkedPath";
 
 export interface ApprovalVM {
   id: ApprovalId;
@@ -661,6 +663,8 @@ export interface ApprovalVM {
   server?: string;
   /** For `mcp` and `tool`: pretty-printed arguments (may be cut; the tool card has the full text). */
   argsText?: string;
+  /** For file tools: where the path really leads, when a symbolic link makes it differ from `title`. Raw data. */
+  realPath?: string;
   reasons: ApprovalReason[];
   /** Rules offered by "allow for this session". The first is the default for the `2` key. */
   suggestedRules: SuggestedRuleVM[];
@@ -842,12 +846,24 @@ export type OnboardingVM =
   /** The workspace is not trusted: limited modes, project resources ignored. */
   | { kind: "untrusted" }
   /** Pi keeps crashing. */
-  | { kind: "crashed"; detail?: string };
+  | { kind: "crashed"; detail?: string }
+  /**
+   * The approval bridge's `/pia` command is not ours even after a restart, so Pi was stopped. Usually another
+   * extension registers `/pia` too (Pi then renames both to `pia:1` / `pia:2`). `others`: where the other `/pia`
+   * commands come from (paths, raw data).
+   */
+  | { kind: "bridgeConflict"; others: string[] };
 
 export type OnboardingKind = OnboardingVM["kind"];
 
 /** Onboarding kinds that take over the whole panel. The rest are banners. */
-export const BLOCKING_ONBOARDING: readonly OnboardingKind[] = ["piMissing", "piTooOld", "noModel", "crashed"];
+export const BLOCKING_ONBOARDING: readonly OnboardingKind[] = [
+  "piMissing",
+  "piTooOld",
+  "noModel",
+  "crashed",
+  "bridgeConflict",
+];
 
 // ---------------------------------------------------------------------------------------------
 // Limits shared by host and webview

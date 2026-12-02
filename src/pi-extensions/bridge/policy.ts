@@ -1,7 +1,13 @@
 // Which tool calls the bridge lets through on its own (`autoAllow`), and how Pi's tool list is reported.
 // This is the only policy inside the bridge; everything else is decided by the host (docs/design/core.md 4.4).
+// The rule itself is shared (`bridgeAutoAllows` in @shared/approval) so the host can tell when a call that should
+// have been gated was not.
 
-import type { BridgeAutoAllow, BridgeToolInfo, ToolHints } from "@shared/protocol/bridge";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { BRIDGE_READ_ONLY_TOOLS, bridgeAutoAllows, type ReadScope } from "@shared/approval";
+import type { BridgeAutoAllow, BridgeConfig, BridgeToolInfo, ToolHints } from "@shared/protocol/bridge";
 
 /** The subset of Pi's `ToolInfo` (from `pi.getAllTools()`) the bridge reads. */
 export interface ToolInfoLike {
@@ -19,20 +25,11 @@ export interface ToolInfoLike {
 
 /**
  * Built-in tools that only read. They pass in `readOnly` only when Pi itself provides them
- * (`sourceInfo.source === "builtin"`): an extension that registers its own `read` is gated.
+ * (`sourceInfo.source === "builtin"`): an extension that registers its own `read` is gated. `read`, `grep`, `find`
+ * and `ls` pass only while their path stays inside the workspace folders and off the secret globs.
  * `codemode` and `tool_search` pass because every call they make is gated on its own.
  */
-export const READ_ONLY_BUILTINS: ReadonlySet<string> = new Set([
-  "read",
-  "grep",
-  "find",
-  "ls",
-  "codemode",
-  "tool_search",
-  "list_mcp_resources",
-  "list_mcp_resource_templates",
-  "read_mcp_resource",
-]);
+export const READ_ONLY_BUILTINS: ReadonlySet<string> = BRIDGE_READ_ONLY_TOOLS;
 
 /** Tools that write files; they round-trip in `nonWrites` so the host can checkpoint them. */
 export const FILE_WRITE_TOOLS: ReadonlySet<string> = new Set(["edit", "write"]);
@@ -56,16 +53,48 @@ export function toolHints(info: ToolInfoLike | undefined): ToolHints | undefined
 /**
  * True when the bridge may run the call without asking the host.
  *
- * `readOnly` follows MCP semantics for missing hints: a tool without `openWorldHint: false` may reach an open
- * world, so only tools that say `readOnlyHint: true` and `openWorldHint: false` pass by their hints. Unknown
- * tools (no info) never pass. Any unexpected `autoAllow` value is treated as `readOnly`.
+ * Tool hints never let a call pass here: whether a tool that calls itself read-only may run depends on the mode
+ * and on workspace trust, which only the host knows (plan mode and untrusted workspaces ask). Unknown tools (no
+ * info) never pass. Reads outside `scope` (or without a scope) go to the host. Any unexpected `autoAllow` value is
+ * treated as `readOnly`.
  */
-export function autoAllows(autoAllow: BridgeAutoAllow, tool: string, info: ToolInfoLike | undefined): boolean {
+export function autoAllows(
+  autoAllow: BridgeAutoAllow,
+  tool: string,
+  info: ToolInfoLike | undefined,
+  input?: unknown,
+  scope?: ReadScope,
+): boolean {
   if (autoAllow === "all") return true;
   if (autoAllow === "nonWrites") return !FILE_WRITE_TOOLS.has(tool);
-  if (!info) return false;
-  if (READ_ONLY_BUILTINS.has(tool) && isBuiltin(info)) return true;
-  return info.annotations?.readOnlyHint === true && info.annotations.openWorldHint === false;
+  return bridgeAutoAllows("readOnly", tool, isBuiltin(info), input, scope);
+}
+
+/** Where reads may go without asking: the configured workspace folders (default: the working directory). */
+export function readScope(config: BridgeConfig, cwd: string | undefined): ReadScope | undefined {
+  if (cwd === undefined || cwd === "") return undefined;
+  return { cwd, home: os.homedir(), workspaceFolders: config.roots ?? [cwd], realPath: realPathOf };
+}
+
+/**
+ * The real path of `absolute` with symbolic links resolved: of the path itself, or for a path that does not exist
+ * yet, of its nearest existing parent with the remaining names appended. Undefined when nothing can be resolved.
+ */
+export function realPathOf(absolute: string): string | undefined {
+  let current = absolute;
+  const rest: string[] = [];
+  for (let depth = 0; depth < 1024; depth++) {
+    try {
+      const real = fs.realpathSync.native(current);
+      return rest.length === 0 ? real : path.join(real, ...[...rest].reverse());
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return undefined;
+      rest.push(path.basename(current));
+      current = parent;
+    }
+  }
+  return undefined;
 }
 
 /** Where a tool comes from, as reported to the host: `builtin`, `mcp:<server>`, or the extension's path. */

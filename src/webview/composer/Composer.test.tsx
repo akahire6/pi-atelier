@@ -4,6 +4,7 @@ import type { UiConfig } from "@shared/protocol/messages";
 import type { ChatSnapshot } from "@shared/protocol/viewmodel";
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
+import { RequestError } from "../platform";
 import { type Rendered, renderWithStore, settle } from "../platform/testing";
 import { Composer } from "./Composer";
 
@@ -186,6 +187,17 @@ describe("sending", () => {
     });
     await settle();
     expect(draftOf(view)).toBe("hello");
+  });
+
+  // Correctness review F9: a timeout does not mean the host refused; the message may be running.
+  it("does not put the text back when the request only timed out", async () => {
+    const view = mount();
+    type(view.textarea, "hello");
+    view.platform.request = (() =>
+      Promise.reject(new RequestError("timeout", "no reply", "send"))) as typeof view.platform.request;
+    press(view.textarea, { key: "Enter" });
+    await settle();
+    expect(draftOf(view)).toBe("");
   });
 
   it("sends with the send button", () => {

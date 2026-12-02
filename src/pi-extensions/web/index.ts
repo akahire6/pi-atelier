@@ -1,7 +1,8 @@
 // Pi extension: the bundled `web_search` and `web_fetch` tools (docs/design/services.md section 5).
 //
-// Loaded with `pi -e web.mjs`. Reads its configuration from the environment once (and removes the host's
-// variables from `process.env`, see env.ts). Tools are registered on `session_start`, after checking
+// Loaded with `pi -e web.mjs`. Reads its configuration once, at load: keys from the host's one-time secrets file,
+// settings from the environment (and removes the host's variables from `process.env`, see env.ts). Tools are
+// registered on `session_start`, after checking
 // `pi.getAllTools()`: if another extension already provides a tool with the same name, ours is left out so
 // the two do not conflict. The only things imported from Pi are types; the parameter schemas are plain
 // JSON Schema.

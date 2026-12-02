@@ -8,7 +8,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 import { type BlobHash, blobRelativePath, CHECKPOINT_LAYOUT, isBlobHash } from "@shared/checkpoint";
-import { sha256 } from "./files";
+import { makePrivate, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, sha256 } from "./files";
 
 const gzipAsync = promisify(gzip);
 const gunzipAsync = promisify(gunzip);
@@ -29,10 +29,10 @@ export class BlobStore {
     const file = this.file(hash);
     if (await exists(file)) return hash;
     const zipped = await gzipAsync(data);
-    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.mkdir(path.dirname(file), { recursive: true, mode: PRIVATE_DIR_MODE });
     const temp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
     try {
-      await fs.writeFile(temp, zipped);
+      await fs.writeFile(temp, zipped, { mode: PRIVATE_FILE_MODE });
       await fs.rename(temp, file);
     } catch (error) {
       await fs.rm(temp, { force: true }).catch(() => {});
@@ -98,6 +98,19 @@ export class BlobStore {
   async remove(hash: BlobHash): Promise<void> {
     if (!isBlobHash(hash)) return;
     await fs.rm(this.file(hash), { force: true });
+  }
+
+  /** Makes the blob folders and every blob private (stores written by earlier versions were readable by all). */
+  async restrictPermissions(): Promise<void> {
+    const root = path.join(this.dir, CHECKPOINT_LAYOUT.blobDir);
+    await makePrivate(root);
+    const shards = await fs.readdir(root).catch(() => [] as string[]);
+    for (const shard of shards) {
+      const dir = path.join(root, shard);
+      await makePrivate(dir);
+      const names = await fs.readdir(dir).catch(() => [] as string[]);
+      for (const name of names) await makePrivate(path.join(dir, name));
+    }
   }
 }
 

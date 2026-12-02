@@ -848,6 +848,7 @@
               "%chat.config.defaultMode.auto%",
               "%chat.config.defaultMode.plan%"
             ],
+            "scope": "application",
             "default": "ask",
             "markdownDescription": "%chat.config.defaultMode%",
             "order": 1
@@ -860,6 +861,7 @@
           },
           "piAtelier.checkpoints.enabled": {
             "type": "boolean",
+            "scope": "application",
             "default": true,
             "markdownDescription": "%chat.config.checkpointsEnabled%",
             "order": 3
@@ -982,6 +984,7 @@
         "properties": {
           "piAtelier.guard.enabled": {
             "type": "boolean",
+            "scope": "application",
             "default": true,
             "markdownDescription": "%models.config.guardEnabled%",
             "order": 1
@@ -989,6 +992,7 @@
           "piAtelier.guard.capTokens": {
             "type": "integer",
             "minimum": 0,
+            "scope": "application",
             "default": 0,
             "markdownDescription": "%models.config.guardCapTokens%",
             "order": 2

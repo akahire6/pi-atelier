@@ -6,7 +6,8 @@
 //   Tavily       POST /search               Authorization: Bearer  search_depth basic, max_results, time_range
 //   Exa          POST /search               x-api-key              numResults, contents.highlights
 //   SearXNG      GET  {base}/search?format=json                    pageno, time_range (403 = JSON disabled)
-// Retries happen only on 429 and 5xx, with exponential backoff that honors `Retry-After`.
+// Retries happen only on 429 and 5xx, with exponential backoff that honors `Retry-After`. Redirects are followed
+// only within the endpoint's origin, so the key never reaches another host (`fetchSameOrigin`).
 
 import { type BraveMode, WEB_LIMITS, type WebProviderId, type WebRecency, type WebSearchResultItem } from "@shared/web";
 import { abortError, isAbortError, sleep, WebToolError } from "./errors";
@@ -242,6 +243,48 @@ function retryable(status: number): boolean {
   return status === 429 || status >= 500;
 }
 
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * `fetch` that follows redirects only within the request's origin (at most `WEB_LIMITS.maxRedirects`). The API
+ * key travels in a header (Brave, Exa, Tavily) or the body, and `fetch` keeps custom headers and a 307/308 body
+ * on a cross-origin redirect: such a redirect is returned unfollowed, and the caller reports the status.
+ */
+export async function fetchSameOrigin(
+  doFetch: typeof fetch,
+  url: string,
+  init: RequestInit & { method: string },
+): Promise<Response> {
+  const { method: firstMethod, body: firstBody, ...rest } = init;
+  let current = new URL(url);
+  let method = firstMethod;
+  let body = firstBody;
+  for (let hops = 0; ; hops++) {
+    const response = await doFetch(current.href, {
+      ...rest,
+      method,
+      ...(body !== undefined && body !== null ? { body } : {}),
+      redirect: "manual",
+    });
+    const location = response.headers.get("location");
+    if (!REDIRECT_STATUSES.has(response.status) || !location || hops >= WEB_LIMITS.maxRedirects) return response;
+    let next: URL;
+    try {
+      next = new URL(location, current);
+    } catch {
+      return response;
+    }
+    if (next.origin !== current.origin) return response;
+    await response.body?.cancel().catch(() => undefined);
+    // Like a browser: 303, and 301/302 after a POST, continue as a GET without a body.
+    if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === "POST")) {
+      method = "GET";
+      body = undefined;
+    }
+    current = next;
+  }
+}
+
 /** Runs one search against the configured provider and maps the answer. Throws `WebToolError`. */
 export async function runSearch(
   settings: ProviderSettings,
@@ -263,12 +306,11 @@ export async function runSearch(
     let response: Response;
     let text: string;
     try {
-      response = await doFetch(request.url, {
+      response = await fetchSameOrigin(doFetch, request.url, {
         method: request.method,
         headers: request.headers,
         ...(request.body !== undefined ? { body: request.body } : {}),
         signal,
-        redirect: "follow",
       });
       text = await response.text();
     } catch (error) {

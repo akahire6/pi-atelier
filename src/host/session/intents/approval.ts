@@ -4,10 +4,11 @@ import { done, type HandlerTable } from "./context";
 
 export const approvalHandlers = {
   "approval.resolve": (ctx, intent) => {
-    const options: { ruleId?: string; feedback?: string; similar?: boolean } = {};
+    const options: { ruleId?: string; feedback?: string; similar?: boolean; similarIds?: string[] } = {};
     if (intent.ruleId !== undefined) options.ruleId = intent.ruleId;
     if (intent.feedback !== undefined) options.feedback = intent.feedback;
     if (intent.similar !== undefined) options.similar = intent.similar;
+    if (intent.similarIds !== undefined) options.similarIds = intent.similarIds;
     const result = ctx.approvals.resolve(intent.id, intent.decision, options);
     return result.ok ? done() : { ok: false, error: result.error };
   },

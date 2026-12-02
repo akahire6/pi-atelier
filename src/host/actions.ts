@@ -188,6 +188,22 @@ export function createHostActions(deps: HostActionsDeps): HostActionsHandle {
       return choice === all ? "all" : choice === mine ? "thisChat" : "cancel";
     },
 
+    reportRewindUnsafe(files: string[]) {
+      const shown = files.slice(0, 5).join(", ") + (files.length > 5 ? ", …" : "");
+      void vscode.window.showWarningMessage(
+        files.length === 1
+          ? vscode.l10n.t(
+              "1 file cannot be restored safely and was left alone: {0}. It is binary or larger than 5 MB, so its current content could not be saved first.",
+              shown,
+            )
+          : vscode.l10n.t(
+              "{0} files cannot be restored safely and were left alone: {1}. They are binary or larger than 5 MB, so their current content could not be saved first.",
+              files.length,
+              shown,
+            ),
+      );
+    },
+
     async editDialogText(request) {
       return dialogEditor ? dialogEditor.edit(request) : undefined;
     },
