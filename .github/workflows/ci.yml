@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Manifest is up to date
+        run: node scripts/gen-manifest.mjs --check
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Lint and layering
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      # The end-to-end tests start the pinned Pi (devDependency) against a scripted mock model.
+      # They are POSIX-only for now: the harness spawns `node <pi cli>` and relies on POSIX signals.
+      - name: End-to-end tests
+        if: runner.os != 'Windows'
+        run: npm run test:e2e
+
+      - name: Package
+        if: runner.os == 'Linux'
+        run: npm run package
+
+      - name: Check VSIX contents and size
+        if: runner.os == 'Linux'
+        run: npm run check:vsix
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: vsix
+          path: "*.vsix"
+          if-no-files-found: error
