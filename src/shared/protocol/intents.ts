@@ -113,6 +113,11 @@ export type Intent =
   | { kind: "bash.abort" }
   /** Cancel the countdown of an automatic retry. */
   | { kind: "retry.abort" }
+  /**
+   * Run the failed or cut-off assistant turn of `rowId` again: `error` re-sends the last user message's request
+   * (Pi's own retry when available), `length` asks the model to continue where it stopped.
+   */
+  | { kind: "retry"; rowId: RowId; how: "again" | "continue" }
   | { kind: "compact"; instructions?: string }
   | { kind: "autoCompact.set"; enabled: boolean }
 
@@ -305,6 +310,7 @@ const INTENT_FIELDS: { [K in IntentKind]: FieldsOf<K> } = {
   bash: { command: req(str(INTENT_LIMITS.textChars, 1)), excludeFromContext: req(bool) },
   "bash.abort": {},
   "retry.abort": {},
+  retry: { rowId: req(id), how: req(oneOf(["again", "continue"])) },
   compact: { instructions: opt(text) },
   "autoCompact.set": { enabled: req(bool) },
 
