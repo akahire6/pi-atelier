@@ -1,0 +1,135 @@
+/* Codicon, Badge, Spinner, Kbd, TextInput. */
+
+.pia-codicon {
+  flex: none;
+  color: inherit;
+  vertical-align: text-bottom;
+}
+
+body.vscode-reduce-motion .codicon-modifier-spin {
+  animation: none;
+}
+
+.pia-root[data-reduced-motion] .codicon-modifier-spin {
+  animation: none;
+}
+
+/* --- Badge ----------------------------------------------------------------------------------- */
+
+.pia-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pia-space-1);
+  max-width: 100%;
+  min-height: 18px;
+  padding: 0 var(--pia-space-3);
+  border: 1px solid var(--vscode-contrastBorder, transparent);
+  border-radius: 9px;
+  font-size: var(--pia-font-size-xs);
+  font-weight: var(--pia-font-weight);
+  line-height: 16px;
+  white-space: nowrap;
+  vertical-align: middle;
+  background: var(--pia-badge-bg);
+  color: var(--pia-badge-fg);
+}
+
+.pia-badge .pia-codicon {
+  font-size: 12px;
+}
+
+.pia-badge[data-tone="outline"] {
+  background: transparent;
+  color: var(--pia-fg-muted);
+  border-color: var(--pia-border);
+}
+
+.pia-badge[data-tone="info"] {
+  background: var(--pia-info-bg);
+  color: var(--pia-fg);
+  border-color: var(--pia-info-border);
+}
+
+.pia-badge[data-tone="warning"] {
+  background: var(--pia-warning-bg);
+  color: var(--pia-fg);
+  border-color: var(--pia-warning-border);
+}
+
+.pia-badge[data-tone="error"] {
+  background: var(--pia-error-bg);
+  color: var(--pia-fg);
+  border-color: var(--pia-error-border);
+}
+
+.pia-badge[data-tone="success"] {
+  background: transparent;
+  color: var(--pia-success);
+  border-color: currentcolor;
+}
+
+/* --- Spinner --------------------------------------------------------------------------------- */
+
+.pia-spinner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+/* --- Kbd ------------------------------------------------------------------------------------- */
+
+.pia-kbd {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  vertical-align: middle;
+}
+
+.pia-kbd kbd {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 0 3px;
+  border: 1px solid var(--pia-kbd-border);
+  border-bottom-color: var(--pia-kbd-bottom-border);
+  border-radius: 3px;
+  box-shadow: inset 0 -1px 0 var(--vscode-widget-shadow, transparent);
+  background: var(--pia-kbd-bg);
+  color: var(--pia-kbd-fg);
+  font-family: var(--pia-font);
+  font-size: var(--pia-font-size-xs);
+  line-height: 14px;
+  text-align: center;
+}
+
+/* --- TextInput ------------------------------------------------------------------------------- */
+
+.pia-input {
+  width: 100%;
+  min-height: var(--pia-control-height);
+  padding: 3px var(--pia-space-3);
+  border: 1px solid var(--pia-input-border);
+  border-radius: var(--pia-radius-sm);
+  background: var(--pia-input-bg);
+  color: var(--pia-input-fg);
+  font: inherit;
+}
+
+.pia-input::placeholder {
+  color: var(--pia-input-placeholder);
+}
+
+.pia-input:focus {
+  outline: 1px solid var(--pia-focus);
+  outline-offset: -1px;
+  border-color: var(--pia-focus);
+}
+
+.pia-input:disabled {
+  opacity: 0.5;
+}
+
+textarea.pia-input {
+  resize: vertical;
+  line-height: var(--pia-line-height);
+}

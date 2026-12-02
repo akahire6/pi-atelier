@@ -1,0 +1,141 @@
+/* Button and IconButton. */
+
+.pia-button {
+  display: inline-flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: var(--pia-control-height);
+  padding: 0 var(--pia-space-5);
+  border: 1px solid var(--pia-button-border);
+  border-radius: var(--pia-radius-sm);
+  font: inherit;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--pia-duration) var(--pia-easing);
+}
+
+.pia-button[data-size="sm"] {
+  height: var(--pia-control-height-sm);
+  padding: 0 var(--pia-space-4);
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-button:focus-visible {
+  outline: 1px solid var(--pia-focus);
+  outline-offset: 2px;
+}
+
+.pia-button[data-variant="primary"] {
+  background: var(--pia-button-bg);
+  color: var(--pia-button-fg);
+}
+
+.pia-button[data-variant="primary"]:hover:not(:disabled) {
+  background: var(--pia-button-hover-bg);
+}
+
+.pia-button[data-variant="secondary"] {
+  background: var(--pia-button2-bg);
+  color: var(--pia-button2-fg);
+}
+
+.pia-button[data-variant="secondary"]:hover:not(:disabled) {
+  background: var(--pia-button2-hover-bg);
+}
+
+.pia-button[data-variant="ghost"] {
+  border-color: var(--vscode-contrastBorder, transparent);
+  background: transparent;
+  color: var(--pia-fg);
+}
+
+.pia-button[data-variant="ghost"]:hover:not(:disabled) {
+  background: var(--pia-toolbar-hover-bg);
+}
+
+.pia-button[data-variant="danger"] {
+  border-color: var(--pia-error-border);
+  background: transparent;
+  color: var(--pia-danger-fg);
+}
+
+.pia-button[data-variant="danger"]:hover:not(:disabled) {
+  background: var(--pia-error-bg);
+}
+
+.pia-button:disabled,
+.pia-button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pia-button__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pia-button__kbd {
+  margin-left: var(--pia-space-2);
+  opacity: 0.85;
+}
+
+/* --- IconButton ------------------------------------------------------------------------------ */
+
+.pia-icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--pia-control-height-sm);
+  height: var(--pia-control-height-sm);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--pia-radius);
+  background: transparent;
+  color: var(--pia-icon-fg);
+  cursor: pointer;
+}
+
+.pia-icon-button[data-size="md"] {
+  width: var(--pia-control-height);
+  height: var(--pia-control-height);
+}
+
+.pia-icon-button:focus-visible {
+  outline: 1px solid var(--pia-focus);
+  outline-offset: -1px;
+}
+
+.pia-icon-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pia-icon-button:hover:not(:disabled) {
+  background: var(--pia-toolbar-hover-bg);
+  outline: 1px dashed var(--pia-contrast-active-border);
+  outline-offset: -1px;
+}
+
+.pia-icon-button:active:not(:disabled),
+.pia-icon-button[aria-pressed="true"],
+.pia-icon-button[data-popup-open] {
+  background: var(--pia-toolbar-active-bg);
+}
+
+.pia-icon-button[data-variant="primary"] {
+  background: var(--pia-button-bg);
+  color: var(--pia-button-fg);
+}
+
+.pia-icon-button[data-variant="primary"]:hover:not(:disabled) {
+  background: var(--pia-button-hover-bg);
+}
+
+.pia-icon-button[data-variant="danger"] {
+  color: var(--pia-danger-fg);
+}

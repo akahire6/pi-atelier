@@ -1,0 +1,198 @@
+/* Styles of the spike pages (harness only). */
+
+.spk {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--vscode-editor-background, #1e1e1e);
+  color: var(--vscode-foreground, #ccc);
+  font-family: var(--vscode-font-family, sans-serif);
+  font-size: 13px;
+}
+
+.spk-nav {
+  display: flex;
+  gap: 16px;
+  padding: 6px 12px;
+  border-bottom: 1px solid #8885;
+}
+
+.spk-nav a {
+  color: var(--vscode-textLink-foreground, #3794ff);
+}
+
+.spk-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* --- scroll spike --------------------------------------------------------------------------- */
+
+.sp-scroll-page {
+  display: flex;
+  height: 100%;
+}
+
+.sp-log {
+  flex: 0 0 360px;
+  padding: 8px;
+  overflow: auto;
+  border-right: 1px solid #8885;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11px;
+}
+
+.sp-scroller {
+  flex: 0 0 420px;
+  height: 100%;
+  overflow: auto;
+  overflow-anchor: auto;
+}
+
+.sp-turn {
+  padding: 4px 12px 12px;
+  border-bottom: 1px solid #8883;
+}
+
+.sp-cv .sp-turn {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 140px;
+}
+
+.sp-user {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 8px;
+  border: 1px solid #8886;
+  border-radius: 4px;
+  background: var(--vscode-input-background, #3c3c3c);
+}
+
+.sp-assistant {
+  padding: 6px 2px;
+  white-space: pre-wrap;
+  line-break: strict;
+  overflow-wrap: anywhere;
+}
+
+/* --- overlay spike -------------------------------------------------------------------------- */
+
+.ov-page {
+  padding: 12px;
+}
+
+.ov-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  align-items: flex-start;
+}
+
+.ov-editor {
+  position: relative;
+}
+
+.ov-overlay,
+.ov-area {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  font-family: var(--vscode-font-family, sans-serif);
+  font-size: 13px;
+  font-weight: normal;
+  line-height: 20px;
+  letter-spacing: normal;
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  line-break: strict;
+  text-rendering: auto;
+  scrollbar-gutter: stable;
+}
+
+.ov-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ov-area {
+  position: relative;
+  display: block;
+  min-height: 34px;
+  max-height: 240px;
+  overflow-y: auto;
+  resize: none;
+  border-color: var(--vscode-input-border, #8886);
+  border-radius: 4px;
+  outline: none;
+  background: transparent;
+  color: var(--vscode-input-foreground, #ccc);
+}
+
+.ov-editor {
+  background: var(--vscode-input-background, #3c3c3c);
+  border-radius: 4px;
+}
+
+.ov-mark {
+  border-radius: 3px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+}
+
+/* A: the textarea's text is invisible; the overlay paints colored text. */
+.ov-A .ov-area {
+  color: transparent;
+  caret-color: var(--vscode-input-foreground, #ccc);
+}
+
+.ov-A .ov-overlay {
+  color: var(--vscode-input-foreground, #ccc);
+}
+
+.ov-A .ov-ref {
+  color: var(--vscode-textLink-foreground, #3794ff);
+  background: var(--vscode-chat-slashCommandBackground, #34414b);
+}
+
+.ov-A .ov-command,
+.ov-A .ov-shell {
+  color: var(--vscode-chat-slashCommandForeground, #40a6ff);
+}
+
+/* B: native text; the underlay only paints backgrounds behind the tokens. */
+.ov-B .ov-overlay {
+  color: transparent;
+}
+
+.ov-B .ov-ref,
+.ov-B .ov-command,
+.ov-B .ov-shell {
+  background: var(--vscode-chat-slashCommandBackground, #34414b);
+  box-shadow: 0 0 0 1px var(--vscode-chat-slashCommandBackground, #34414b);
+}
+
+/* --- shiki spike ---------------------------------------------------------------------------- */
+
+.sh-pre {
+  margin: 8px 12px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 12px;
+  white-space: pre;
+}
+
+.sh-title {
+  margin-bottom: 4px;
+  opacity: 0.6;
+  font-family: var(--vscode-font-family, sans-serif);
+}

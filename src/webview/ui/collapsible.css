@@ -1,0 +1,72 @@
+/* Collapsible and Tabs. */
+
+.pia-collapsible__trigger {
+  display: flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--pia-control-height-sm);
+  padding: 0 var(--pia-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--pia-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.pia-collapsible__trigger:hover {
+  background: var(--pia-hover-bg);
+}
+
+.pia-collapsible__chevron {
+  transition: transform var(--pia-duration) var(--pia-easing);
+}
+
+.pia-collapsible__trigger[data-panel-open] .pia-collapsible__chevron {
+  transform: rotate(90deg);
+}
+
+.pia-collapsible__panel[hidden]:not([hidden="until-found"]) {
+  display: none;
+}
+
+/* --- Tabs ------------------------------------------------------------------------------------ */
+
+.pia-tabs__list {
+  position: relative;
+  display: flex;
+  gap: var(--pia-space-1);
+  border-bottom: 1px solid var(--pia-border);
+}
+
+.pia-tabs__tab {
+  padding: var(--pia-space-2) var(--pia-space-4);
+  border: 0;
+  border-bottom: 1px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--pia-fg-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pia-tabs__tab:hover {
+  color: var(--pia-fg);
+}
+
+.pia-tabs__tab[data-active] {
+  color: var(--pia-fg);
+  border-bottom-color: var(--vscode-panelTitle-activeBorder, var(--pia-focus));
+}
+
+.pia-tabs__tab:focus-visible {
+  outline: 1px solid var(--pia-focus);
+  outline-offset: -1px;
+}
+
+.pia-tabs__panel {
+  padding-top: var(--pia-space-4);
+}

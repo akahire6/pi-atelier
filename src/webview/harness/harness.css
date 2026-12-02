@@ -1,0 +1,221 @@
+/* Harness chrome (not part of the product). Uses the VS Code variables so it follows the selected theme. */
+
+.hx {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--vscode-editor-background);
+  color: var(--vscode-foreground);
+  font-family: var(--vscode-font-family);
+  font-size: 12px;
+}
+
+.hx-toolbar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--vscode-panel-border, #8885);
+  background: var(--vscode-titleBar-activeBackground, var(--vscode-sideBar-background));
+}
+
+.hx-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+}
+
+.hx-row--small {
+  font-size: 11px;
+}
+
+.hx-toolbar select,
+.hx-toolbar input,
+.hx-toolbar button,
+.hx-log input,
+.hx-log button,
+.gx-controls select,
+.gx-controls input {
+  font: inherit;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border, #8885));
+  border-radius: 2px;
+  padding: 1px 4px;
+}
+
+.hx-toolbar button:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.hx-slider {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.hx-slider output {
+  min-width: 3ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.hx-toolbar a,
+.gx-controls a {
+  color: var(--vscode-textLink-foreground);
+}
+
+.hx-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--vscode-descriptionForeground);
+  font-variant-numeric: tabular-nums;
+}
+
+.hx-desc {
+  flex: 1 1 400px;
+}
+
+.hx-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.hx-stage {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  min-width: 0;
+  padding: 12px;
+  overflow: auto;
+  background: repeating-linear-gradient(45deg, transparent 0 10px, rgb(128 128 128 / 6%) 10px 20px);
+}
+
+.hx-panel {
+  flex: none;
+  max-width: 100%;
+  height: 100%;
+  border: 1px solid var(--vscode-panel-border, #8885);
+  overflow: hidden;
+}
+
+.hx-log {
+  display: flex;
+  flex: 0 0 320px;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--vscode-panel-border, #8885);
+  background: var(--vscode-sideBar-background);
+}
+
+.hx-log__head {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--vscode-panel-border, #8885);
+}
+
+.hx-log__head input {
+  flex: 1;
+  min-width: 0;
+}
+
+.hx-log__list {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.hx-log__list li {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--vscode-panel-border, #8883);
+}
+
+.hx-log__list pre {
+  margin: 2px 0 0;
+  font-family: var(--vscode-editor-font-family);
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--vscode-descriptionForeground);
+}
+
+.hx-log__kind {
+  font-weight: 600;
+}
+
+.hx-log__req,
+.hx-log__time {
+  color: var(--vscode-descriptionForeground);
+}
+
+.hx-log__list pre.hx-log__ok {
+  color: var(--vscode-testing-iconPassed, #73c991);
+}
+
+.hx-log__list pre.hx-log__err {
+  color: var(--vscode-errorForeground);
+}
+
+/* --- gallery --------------------------------------------------------------------------------- */
+
+.gx {
+  height: 100vh;
+  overflow: auto;
+  background: var(--vscode-editor-background);
+  color: var(--vscode-foreground);
+  font-family: var(--vscode-font-family);
+  font-size: 12px;
+}
+
+.gx-controls {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--vscode-panel-border, #8885);
+  background: var(--vscode-titleBar-activeBackground, var(--vscode-sideBar-background));
+}
+
+.gx-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+  padding: 16px;
+}
+
+.gx-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gx-cell h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.gx-cell p {
+  max-width: 100%;
+  margin: 0;
+  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
+}
+
+.gx-frame {
+  border: 1px solid var(--vscode-panel-border, #8885);
+  overflow: hidden;
+  color: var(--vscode-foreground);
+}

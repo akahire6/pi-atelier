@@ -1,0 +1,148 @@
+/*
+ * Page-level base styles and small utilities shared by every lane.
+ * VS Code's default webview stylesheet adds `padding: 0 20px` to <body>; the chat fills the whole view instead.
+ */
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  overflow: hidden;
+  background: transparent;
+  color: var(--pia-fg);
+  font-family: var(--pia-font);
+  font-size: var(--pia-font-size);
+  font-weight: var(--pia-font-weight);
+}
+
+#root {
+  height: 100%;
+}
+
+.pia-root {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  background: var(--pia-bg);
+  color: var(--pia-fg);
+  font-family: var(--pia-font);
+  font-size: var(--pia-font-size);
+  line-height: var(--pia-line-height);
+}
+
+.pia-root *,
+.pia-root *::before,
+.pia-root *::after,
+.pia-popup,
+.pia-popup *,
+.pia-popup *::before,
+.pia-popup *::after {
+  box-sizing: border-box;
+}
+
+/* Focus is always visible for keyboard users. */
+.pia-root :focus-visible,
+.pia-popup :focus-visible {
+  outline: var(--pia-focus-ring);
+  outline-offset: -1px;
+}
+
+.pia-root[data-reduced-motion] *,
+.pia-root[data-reduced-motion] *::before,
+.pia-root[data-reduced-motion] *::after {
+  animation-duration: 0.01ms;
+  animation-iteration-count: 1;
+  scroll-behavior: auto;
+}
+
+/* Prose (Markdown, user messages): Japanese line breaking, no reliance on spaces for wrapping. */
+.pia-prose {
+  line-break: strict;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+/* Monospace text that should look like the editor. */
+.pia-mono {
+  font-family: var(--pia-mono);
+  font-size: var(--pia-mono-size);
+}
+
+/* Centered column in editor tabs (`--pia-content-max` comes from `UiConfig.maxContentWidth`). */
+.pia-column {
+  width: 100%;
+  max-width: var(--pia-content-max);
+  margin-inline: auto;
+}
+
+.pia-muted {
+  color: var(--pia-fg-muted);
+}
+
+/* Visually hidden but read by screen readers. */
+.pia-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Truncate a single line with an ellipsis. */
+.pia-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* Native-looking scrollbars, as in VS Code's own webview stylesheet. */
+.pia-root ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.pia-root ::-webkit-scrollbar-corner {
+  background-color: transparent;
+}
+
+.pia-root ::-webkit-scrollbar-thumb {
+  background-color: var(--pia-scrollbar-thumb);
+}
+
+.pia-root ::-webkit-scrollbar-thumb:hover {
+  background-color: var(--pia-scrollbar-thumb-hover);
+}
+
+.pia-root ::-webkit-scrollbar-thumb:active {
+  background-color: var(--pia-scrollbar-thumb-active);
+}
+
+.pia-root a,
+.pia-link {
+  color: var(--pia-link);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.pia-root a:hover,
+.pia-link:hover {
+  color: var(--pia-link-active);
+  text-decoration: underline;
+}
+
+/* A button that looks like a link (links never navigate the webview; they send intents). */
+button.pia-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+}

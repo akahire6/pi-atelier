@@ -1,0 +1,211 @@
+/* Layout of the chat shell (wireframe §6.1). */
+
+.pia-app {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  container-type: inline-size;
+  container-name: pia-app;
+}
+
+/* --- header ---------------------------------------------------------------------------------- */
+
+.pia-header {
+  display: flex;
+  flex: none;
+  gap: var(--pia-space-3);
+  align-items: center;
+  min-height: 32px;
+  padding: var(--pia-space-1) var(--pia-space-3) var(--pia-space-1) var(--pia-gutter);
+  border-bottom: 1px solid var(--pia-border-subtle);
+}
+
+.pia-header__titles {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pia-header__title {
+  margin: 0;
+  font-size: var(--pia-font-size);
+  font-weight: var(--pia-font-weight-strong);
+  line-height: var(--pia-line-height-tight);
+}
+
+.pia-header__subtitle {
+  color: var(--pia-fg-muted);
+  font-size: var(--pia-font-size-sm);
+  line-height: var(--pia-line-height-tight);
+}
+
+.pia-header__actions {
+  display: flex;
+  flex: none;
+  gap: var(--pia-space-1);
+  align-items: center;
+}
+
+/* --- main (transcript) ----------------------------------------------------------------------- */
+
+.pia-app__main {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pia-app__onboarding {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.pia-app__connecting {
+  display: flex;
+  flex: 1;
+  gap: var(--pia-space-3);
+  align-items: center;
+  justify-content: center;
+  color: var(--pia-fg-muted);
+  animation: pia-fade-in var(--pia-duration-slow) var(--pia-easing) 400ms both;
+}
+
+@keyframes pia-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.pia-app__crash {
+  margin: var(--pia-space-4) var(--pia-gutter);
+}
+
+/* --- bottom region --------------------------------------------------------------------------- */
+
+/* The bottom region never takes more than three quarters of the panel; its content scrolls inside.
+   Toasts are positioned against it (outside the scrolling stack, so they are not clipped). */
+.pia-app__bottom {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  max-height: 75%;
+  min-height: 0;
+  border-top: 1px solid var(--pia-border-subtle);
+}
+
+.pia-app__stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-3);
+  min-height: 0;
+  overflow: auto;
+  padding: var(--pia-space-3) var(--pia-gutter) var(--pia-space-2);
+}
+
+/* --- onboarding ------------------------------------------------------------------------------ */
+
+.pia-onboarding__p {
+  margin: 0;
+}
+
+.pia-onboarding__list {
+  margin: 0;
+  padding-inline-start: var(--pia-space-6);
+}
+
+.pia-onboarding__code {
+  padding: 0 3px;
+  border-radius: var(--pia-radius-sm);
+  background: var(--pia-inline-code-bg);
+  font-family: var(--pia-mono);
+  font-size: var(--pia-mono-size);
+  overflow-wrap: anywhere;
+}
+
+.pia-onboarding__detail {
+  margin-top: var(--pia-space-2);
+  color: var(--pia-fg-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pia-onboarding__stderr {
+  max-height: 14em;
+  margin: 0;
+  padding: var(--pia-space-4);
+  overflow: auto;
+  border: 1px solid var(--pia-surface-border);
+  border-radius: var(--pia-radius);
+  background: var(--pia-terminal-bg);
+  color: var(--pia-terminal-fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* --- footer ---------------------------------------------------------------------------------- */
+
+.pia-footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-1);
+  color: var(--pia-fg-muted);
+  font-size: var(--pia-font-size-sm);
+  line-height: var(--pia-line-height-tight);
+}
+
+.pia-footer__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-1) var(--pia-space-5);
+  align-items: center;
+  min-height: 18px;
+}
+
+.pia-footer__phase {
+  display: inline-flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+  color: var(--pia-fg);
+}
+
+.pia-footer__phase[data-phase="awaitingApproval"] {
+  color: var(--pia-attention);
+}
+
+.pia-footer__phase .pia-codicon {
+  font-size: 14px;
+}
+
+.pia-footer__perf {
+  font-variant-numeric: tabular-nums;
+}
+
+.pia-footer__spacer {
+  flex: 1;
+}
+
+.pia-footer__hint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-3);
+  align-items: center;
+  color: var(--pia-fg);
+}
+
+.pia-footer__hint[data-tone="warning"] > .pia-codicon {
+  color: var(--pia-warning);
+}
+
+.pia-footer__hint[data-tone="error"] > .pia-codicon {
+  color: var(--pia-error-icon);
+}
+
+.pia-footer__raw {
+  color: var(--pia-fg-muted);
+}

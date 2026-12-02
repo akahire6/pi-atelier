@@ -1,0 +1,190 @@
+/* Banner, EmptyState, Toasts. */
+
+.pia-banner {
+  display: flex;
+  gap: var(--pia-space-4);
+  align-items: flex-start;
+  padding: var(--pia-space-3) var(--pia-space-4);
+  border: 1px solid var(--pia-info-border);
+  border-radius: var(--pia-radius);
+  background: var(--pia-info-bg);
+  color: var(--pia-fg);
+  line-height: var(--pia-line-height-tight);
+}
+
+.pia-banner[data-tone="warning"] {
+  border-color: var(--pia-warning-border);
+  background: var(--pia-warning-bg);
+}
+
+.pia-banner[data-tone="error"] {
+  border-color: var(--pia-error-border);
+  background: var(--pia-error-bg);
+}
+
+.pia-banner[data-tone="neutral"] {
+  border-color: var(--pia-surface-border);
+  background: var(--pia-surface);
+}
+
+.pia-banner__icon {
+  margin-top: 1px;
+}
+
+.pia-banner[data-tone="info"] .pia-banner__icon {
+  color: var(--pia-info);
+}
+
+.pia-banner[data-tone="warning"] .pia-banner__icon {
+  color: var(--pia-warning);
+}
+
+.pia-banner[data-tone="error"] .pia-banner__icon {
+  color: var(--pia-error-icon);
+}
+
+.pia-banner__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--pia-space-2);
+  min-width: 0;
+}
+
+.pia-banner__title {
+  font-weight: var(--pia-font-weight-strong);
+  overflow-wrap: anywhere;
+}
+
+.pia-banner__body {
+  color: var(--pia-fg);
+  overflow-wrap: anywhere;
+}
+
+.pia-banner__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-3);
+  margin-top: var(--pia-space-1);
+}
+
+/* --- EmptyState ------------------------------------------------------------------------------ */
+
+.pia-empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-4);
+  align-items: flex-start;
+  width: 100%;
+  max-width: 520px;
+  margin: auto;
+  padding: var(--pia-space-7) var(--pia-gutter);
+}
+
+/* Beats `.codicon[class*="codicon-"]` (which sets a 16px font) without !important. */
+.pia-empty .pia-empty__icon.codicon {
+  font-size: 28px;
+  color: var(--pia-fg-muted);
+}
+
+.pia-empty__title {
+  margin: 0;
+  font-size: calc(var(--pia-font-size) + 3px);
+  font-weight: var(--pia-font-weight-strong);
+  line-height: var(--pia-line-height-tight);
+}
+
+.pia-empty__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-3);
+  color: var(--pia-fg);
+  overflow-wrap: anywhere;
+}
+
+.pia-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-3);
+  margin-top: var(--pia-space-3);
+}
+
+/* --- Toasts ---------------------------------------------------------------------------------- */
+
+.pia-toasts {
+  position: absolute;
+  right: var(--pia-gutter);
+  bottom: calc(100% + var(--pia-space-3));
+  left: var(--pia-gutter);
+  z-index: var(--pia-z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-3);
+  align-items: stretch;
+  pointer-events: none;
+}
+
+.pia-toasts:empty {
+  display: none;
+}
+
+.pia-toast {
+  display: flex;
+  gap: var(--pia-space-4);
+  align-items: flex-start;
+  padding: var(--pia-space-3) var(--pia-space-3) var(--pia-space-3) var(--pia-space-4);
+  border: 1px solid var(--pia-popup-border);
+  border-radius: var(--pia-radius-lg);
+  box-shadow: var(--pia-popup-shadow);
+  background: var(--vscode-notifications-background, var(--pia-popup-bg));
+  color: var(--vscode-notifications-foreground, var(--pia-popup-fg));
+  pointer-events: auto;
+  animation: pia-toast-in var(--pia-duration-slow) var(--pia-easing);
+}
+
+.pia-toast__icon {
+  margin-top: 2px;
+}
+
+.pia-toast[data-level="info"] .pia-toast__icon {
+  color: var(--vscode-notificationsInfoIcon-foreground, var(--pia-info));
+}
+
+.pia-toast[data-level="warning"] .pia-toast__icon {
+  color: var(--vscode-notificationsWarningIcon-foreground, var(--pia-warning));
+}
+
+.pia-toast[data-level="error"] .pia-toast__icon {
+  color: var(--vscode-notificationsErrorIcon-foreground, var(--pia-error-icon));
+}
+
+.pia-toast__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--pia-space-1);
+  min-width: 0;
+  padding-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.pia-toast__detail {
+  color: var(--pia-fg-muted);
+  font-size: var(--pia-font-size-sm);
+  white-space: pre-wrap;
+  max-height: 8em;
+  overflow: auto;
+}
+
+.pia-toast__actions {
+  display: flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+}
+
+@keyframes pia-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}

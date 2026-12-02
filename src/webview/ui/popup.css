@@ -1,0 +1,149 @@
+/* Shared popup surface for Menu, Popover and Tooltip (rendered in a portal on <body>, outside `.pia-root`). */
+
+.pia-popup-positioner {
+  z-index: var(--pia-z-popup);
+  outline: 0;
+}
+
+.pia-popup {
+  max-width: min(420px, calc(100vw - 16px));
+  max-height: var(--available-height, 60vh);
+  overflow: auto;
+  border: 1px solid var(--pia-popup-border);
+  border-radius: var(--pia-radius-lg);
+  box-shadow: var(--pia-popup-shadow);
+  background: var(--pia-popup-bg);
+  color: var(--pia-popup-fg);
+  font-family: var(--pia-font);
+  font-size: var(--pia-font-size);
+  line-height: var(--pia-line-height-tight);
+  outline: 0;
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity var(--pia-duration) var(--pia-easing),
+    transform var(--pia-duration) var(--pia-easing);
+}
+
+.pia-popup[data-starting-style],
+.pia-popup[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.98);
+}
+
+/* --- Tooltip --------------------------------------------------------------------------------- */
+
+.pia-tooltip {
+  display: flex;
+  gap: var(--pia-space-3);
+  align-items: center;
+  padding: var(--pia-space-2) var(--pia-space-4);
+  border-color: var(--pia-tooltip-border);
+  border-radius: var(--pia-radius);
+  background: var(--pia-tooltip-bg);
+  color: var(--pia-tooltip-fg);
+  font-size: var(--pia-font-size-sm);
+  pointer-events: none;
+}
+
+/* --- Menu ------------------------------------------------------------------------------------ */
+
+.pia-menu {
+  min-width: 180px;
+  padding: var(--pia-space-2);
+}
+
+.pia-menu__item {
+  display: flex;
+  gap: var(--pia-space-3);
+  align-items: flex-start;
+  padding: 3px var(--pia-space-4) 3px var(--pia-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--pia-radius);
+  cursor: default;
+  user-select: none;
+  outline: 0;
+}
+
+.pia-menu__item[data-highlighted] {
+  background: var(--pia-highlight-bg);
+  color: var(--pia-highlight-fg);
+  border-color: var(--pia-highlight-border);
+  outline: 1px dotted var(--pia-contrast-active-border);
+  outline-offset: -1px;
+}
+
+.pia-menu__item[data-disabled] {
+  color: var(--pia-fg-disabled);
+}
+
+.pia-menu__icon {
+  width: 16px;
+  margin-top: 1px;
+}
+
+.pia-menu__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pia-menu__description {
+  color: var(--pia-fg-muted);
+  font-size: var(--pia-font-size-sm);
+  white-space: normal;
+}
+
+.pia-menu__item[data-highlighted] .pia-menu__description {
+  color: inherit;
+  opacity: 0.85;
+}
+
+.pia-menu__kbd {
+  margin-left: var(--pia-space-5);
+  opacity: 0.8;
+}
+
+.pia-menu__separator {
+  height: 1px;
+  margin: var(--pia-space-2) var(--pia-space-1);
+  background: var(--pia-popup-separator);
+}
+
+.pia-menu__group-label {
+  padding: var(--pia-space-2) var(--pia-space-3);
+  color: var(--pia-fg-muted);
+  font-size: var(--pia-font-size-xs);
+  font-weight: var(--pia-font-weight-strong);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* --- Popover --------------------------------------------------------------------------------- */
+
+.pia-popover {
+  min-width: 200px;
+  padding: var(--pia-space-4) var(--pia-space-5);
+}
+
+.pia-popover__title {
+  margin: 0 0 var(--pia-space-2);
+  font-size: var(--pia-font-size);
+  font-weight: var(--pia-font-weight-strong);
+}
+
+.pia-popover__description {
+  margin: 0 0 var(--pia-space-3);
+  color: var(--pia-fg-muted);
+}
+
+.pia-menu__check {
+  display: inline-flex;
+  flex: none;
+  width: 16px;
+  margin-top: 1px;
+}
+
+.pia-menu__check[data-unchecked] {
+  visibility: hidden;
+}

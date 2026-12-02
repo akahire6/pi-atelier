@@ -1,0 +1,236 @@
+/*
+ * Design tokens. Components use only `--pia-*` tokens, the VS Code font variables and codicons.
+ *
+ * Every color maps onto a `--vscode-*` variable that VS Code injects into webviews, so the UI follows the user's
+ * theme. High contrast needs no separate rules for most surfaces: `--vscode-contrastBorder` only exists in
+ * high-contrast themes, so `var(--vscode-contrastBorder, <normal>)` picks the HC border there and the normal
+ * value elsewhere.
+ *
+ * Reduced motion: `--pia-duration` becomes 0 and `[data-reduced-motion]` is set on `.pia-root`.
+ *
+ * The tokens are declared on `.pia-root` and `.pia-popup` as well as `:root`: a custom property that references
+ * another one is resolved where it is declared, so this makes the tokens follow `--vscode-*` variables scoped to a
+ * subtree (the gallery shows four themes at once that way). In VS Code everything lives under <html> anyway.
+ */
+
+:root,
+.pia-root,
+.pia-popup {
+  /* --- type ------------------------------------------------------------------------------- */
+  --pia-font: var(--vscode-font-family, system-ui, -apple-system, "Segoe UI", sans-serif);
+  --pia-font-size: var(--vscode-font-size, 13px);
+  --pia-font-size-sm: calc(var(--pia-font-size) - 1px);
+  --pia-font-size-xs: calc(var(--pia-font-size) - 2px);
+  --pia-font-weight: var(--vscode-font-weight, normal);
+  --pia-font-weight-strong: 600;
+  --pia-mono: var(--vscode-editor-font-family, ui-monospace, Menlo, Consolas, monospace);
+  --pia-mono-size: var(--vscode-editor-font-size, 12px);
+  --pia-line-height: 1.5;
+  --pia-line-height-tight: 1.3;
+
+  /* --- surfaces ----------------------------------------------------------------------------- */
+  /* The panel background. Sidebar by default; `.pia-root[data-location="editor"]` switches to the editor. */
+  --pia-bg: var(--vscode-sideBar-background, var(--vscode-editor-background, #1e1e1e));
+  --pia-fg: var(--vscode-foreground, var(--vscode-editor-foreground, #cccccc));
+  --pia-fg-muted: var(--vscode-descriptionForeground, #9d9d9d);
+  --pia-fg-disabled: var(--vscode-disabledForeground, #808080);
+  --pia-icon-fg: var(--vscode-icon-foreground, var(--pia-fg));
+
+  /* A raised card or region inside the panel (user message, dock, composer). */
+  --pia-surface: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  --pia-surface-fg: var(--vscode-editorWidget-foreground, var(--pia-fg));
+  --pia-surface-border: var(
+    --vscode-contrastBorder,
+    var(--vscode-editorWidget-border, var(--vscode-widget-border, transparent))
+  );
+  /* Dividers between regions and rows. */
+  --pia-border: var(
+    --vscode-contrastBorder,
+    var(--vscode-panel-border, var(--vscode-widget-border, rgb(128 128 128 / 35%)))
+  );
+  --pia-border-subtle: var(--vscode-contrastBorder, var(--vscode-tree-indentGuidesStroke, rgb(128 128 128 / 20%)));
+
+  /* Popups: menus, popovers, tooltips. */
+  --pia-popup-bg: var(--vscode-menu-background, var(--vscode-editorWidget-background));
+  --pia-popup-fg: var(--vscode-menu-foreground, var(--pia-fg));
+  --pia-popup-border: var(--vscode-contrastBorder, var(--vscode-menu-border, var(--vscode-widget-border, transparent)));
+  --pia-popup-shadow: 0 2px 8px var(--vscode-widget-shadow, rgb(0 0 0 / 36%));
+  --pia-popup-separator: var(--vscode-menu-separatorBackground, var(--pia-border));
+  --pia-tooltip-bg: var(--vscode-editorHoverWidget-background, var(--pia-popup-bg));
+  --pia-tooltip-fg: var(--vscode-editorHoverWidget-foreground, var(--pia-popup-fg));
+  --pia-tooltip-border: var(--vscode-contrastBorder, var(--vscode-editorHoverWidget-border, var(--pia-popup-border)));
+
+  /* Interactive rows (menu items, list entries, hovered rows). */
+  --pia-hover-bg: var(--vscode-list-hoverBackground, rgb(128 128 128 / 12%));
+  --pia-hover-fg: var(--vscode-list-hoverForeground, inherit);
+  --pia-toolbar-hover-bg: var(--vscode-toolbar-hoverBackground, rgb(90 93 94 / 31%));
+  --pia-toolbar-active-bg: var(--vscode-toolbar-activeBackground, rgb(99 102 103 / 31%));
+  --pia-highlight-bg: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground));
+  --pia-highlight-fg: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground, inherit));
+  --pia-highlight-border: var(--vscode-menu-selectionBorder, var(--vscode-contrastActiveBorder, transparent));
+  --pia-selected-bg: var(--vscode-list-inactiveSelectionBackground, rgb(128 128 128 / 20%));
+
+  /* Focus: always visible, never color alone (2px outline). */
+  --pia-focus: var(--vscode-focusBorder, #007fd4);
+  --pia-focus-ring: 1px solid var(--pia-focus);
+  --pia-contrast-active-border: var(--vscode-contrastActiveBorder, transparent);
+
+  /* --- controls ----------------------------------------------------------------------------- */
+  /* High Contrast Dark leaves button backgrounds unset (bordered buttons), hence the transparent fallbacks. */
+  --pia-button-bg: var(--vscode-button-background, transparent);
+  --pia-button-fg: var(--vscode-button-foreground, var(--pia-fg));
+  --pia-button-hover-bg: var(--vscode-button-hoverBackground, var(--pia-toolbar-hover-bg));
+  --pia-button-border: var(--vscode-button-border, var(--vscode-contrastBorder, transparent));
+  --pia-button2-bg: var(--vscode-button-secondaryBackground, transparent);
+  --pia-button2-fg: var(--vscode-button-secondaryForeground, var(--pia-fg));
+  --pia-button2-hover-bg: var(--vscode-button-secondaryHoverBackground, var(--pia-toolbar-hover-bg));
+  --pia-danger-fg: var(--vscode-errorForeground, #f48771);
+
+  --pia-input-bg: var(--vscode-input-background, #3c3c3c);
+  --pia-input-fg: var(--vscode-input-foreground, var(--pia-fg));
+  --pia-input-border: var(--vscode-input-border, var(--vscode-contrastBorder, transparent));
+  --pia-input-placeholder: var(--vscode-input-placeholderForeground, var(--pia-fg-muted));
+
+  --pia-badge-bg: var(--vscode-badge-background, #4d4d4d);
+  --pia-badge-fg: var(--vscode-badge-foreground, #ffffff);
+
+  --pia-kbd-bg: var(--vscode-keybindingLabel-background, rgb(128 128 128 / 17%));
+  --pia-kbd-fg: var(--vscode-keybindingLabel-foreground, var(--pia-fg));
+  --pia-kbd-border: var(--vscode-keybindingLabel-border, rgb(51 51 51 / 60%));
+  --pia-kbd-bottom-border: var(--vscode-keybindingLabel-bottomBorder, rgb(68 68 68 / 60%));
+
+  --pia-link: var(--vscode-textLink-foreground, #3794ff);
+  --pia-link-active: var(--vscode-textLink-activeForeground, #3794ff);
+
+  --pia-progress: var(--vscode-progressBar-background, #0e70c0);
+
+  /* --- status ------------------------------------------------------------------------------- */
+  --pia-error: var(--vscode-errorForeground, #f48771);
+  --pia-error-icon: var(--vscode-editorError-foreground, var(--pia-error));
+  --pia-warning: var(--vscode-editorWarning-foreground, #cca700);
+  --pia-info: var(--vscode-editorInfo-foreground, #3794ff);
+  --pia-success: var(--vscode-testing-iconPassed, var(--vscode-charts-green, #73c991));
+  --pia-error-bg: var(--vscode-inputValidation-errorBackground, rgb(90 29 29 / 60%));
+  --pia-error-border: var(--vscode-inputValidation-errorBorder, var(--pia-error));
+  --pia-warning-bg: var(--vscode-inputValidation-warningBackground, rgb(53 43 0 / 60%));
+  --pia-warning-border: var(--vscode-inputValidation-warningBorder, var(--pia-warning));
+  --pia-info-bg: var(--vscode-inputValidation-infoBackground, rgb(6 50 100 / 60%));
+  --pia-info-border: var(--vscode-inputValidation-infoBorder, var(--pia-info));
+  /* Attention color for the `auto` mode pill and other "nothing asks" states. */
+  --pia-attention: var(--vscode-editorWarning-foreground, #cca700);
+
+  /* --- content ------------------------------------------------------------------------------ */
+  --pia-code-bg: var(--vscode-textCodeBlock-background, rgb(10 10 10 / 40%));
+  --pia-inline-code-bg: var(--vscode-textPreformat-background, rgb(255 255 255 / 10%));
+  --pia-inline-code-fg: var(--vscode-textPreformat-foreground, #d7ba7d);
+  --pia-quote-bg: var(--vscode-textBlockQuote-background, rgb(127 127 127 / 10%));
+  --pia-quote-border: var(--vscode-textBlockQuote-border, rgb(0 122 204 / 50%));
+  --pia-separator: var(--vscode-textSeparator-foreground, rgb(255 255 255 / 18%));
+
+  /* Chat specifics (VS Code's own chat colors where they exist). */
+  --pia-user-bg: var(--vscode-chat-requestBackground, var(--vscode-input-background, var(--pia-surface)));
+  --pia-user-border: var(--vscode-contrastBorder, var(--vscode-chat-requestBorder, var(--pia-surface-border)));
+  --pia-mention-bg: var(--vscode-chat-slashCommandBackground, var(--pia-badge-bg));
+  --pia-mention-fg: var(--vscode-chat-slashCommandForeground, var(--pia-badge-fg));
+  --pia-out-of-context-opacity: 0.55;
+
+  /* Diffs (always paired with +/− glyphs: never color alone). */
+  --pia-diff-insert-bg: var(
+    --vscode-diffEditor-insertedLineBackground,
+    var(--vscode-diffEditor-insertedTextBackground, rgb(155 185 85 / 20%))
+  );
+  --pia-diff-remove-bg: var(
+    --vscode-diffEditor-removedLineBackground,
+    var(--vscode-diffEditor-removedTextBackground, rgb(255 0 0 / 20%))
+  );
+  --pia-diff-insert-text-bg: var(--vscode-diffEditor-insertedTextBackground, rgb(156 204 44 / 20%));
+  --pia-diff-remove-text-bg: var(--vscode-diffEditor-removedTextBackground, rgb(255 0 0 / 20%));
+  --pia-diff-insert-border: var(--vscode-diffEditor-insertedTextBorder, transparent);
+  --pia-diff-remove-border: var(--vscode-diffEditor-removedTextBorder, transparent);
+  --pia-diff-gutter-insert: var(--vscode-editorGutter-addedBackground, #587c0c);
+  --pia-diff-gutter-remove: var(--vscode-editorGutter-deletedBackground, #94151b);
+
+  /* Terminal output (ANSI colors for `anser`). */
+  --pia-terminal-bg: var(--vscode-terminal-background, var(--pia-code-bg));
+  --pia-terminal-fg: var(--vscode-terminal-foreground, var(--pia-fg));
+  --pia-ansi-black: var(--vscode-terminal-ansiBlack, #000000);
+  --pia-ansi-red: var(--vscode-terminal-ansiRed, #cd3131);
+  --pia-ansi-green: var(--vscode-terminal-ansiGreen, #0dbc79);
+  --pia-ansi-yellow: var(--vscode-terminal-ansiYellow, #e5e510);
+  --pia-ansi-blue: var(--vscode-terminal-ansiBlue, #2472c8);
+  --pia-ansi-magenta: var(--vscode-terminal-ansiMagenta, #bc3fbc);
+  --pia-ansi-cyan: var(--vscode-terminal-ansiCyan, #11a8cd);
+  --pia-ansi-white: var(--vscode-terminal-ansiWhite, #e5e5e5);
+  --pia-ansi-bright-black: var(--vscode-terminal-ansiBrightBlack, #666666);
+  --pia-ansi-bright-red: var(--vscode-terminal-ansiBrightRed, #f14c4c);
+  --pia-ansi-bright-green: var(--vscode-terminal-ansiBrightGreen, #23d18b);
+  --pia-ansi-bright-yellow: var(--vscode-terminal-ansiBrightYellow, #f5f543);
+  --pia-ansi-bright-blue: var(--vscode-terminal-ansiBrightBlue, #3b8eea);
+  --pia-ansi-bright-magenta: var(--vscode-terminal-ansiBrightMagenta, #d670d6);
+  --pia-ansi-bright-cyan: var(--vscode-terminal-ansiBrightCyan, #29b8db);
+  --pia-ansi-bright-white: var(--vscode-terminal-ansiBrightWhite, #e5e5e5);
+
+  /* Scrollbars (VS Code's default webview CSS uses the same variables). */
+  --pia-scrollbar-thumb: var(--vscode-scrollbarSlider-background, rgb(121 121 121 / 40%));
+  --pia-scrollbar-thumb-hover: var(--vscode-scrollbarSlider-hoverBackground, rgb(100 100 100 / 70%));
+  --pia-scrollbar-thumb-active: var(--vscode-scrollbarSlider-activeBackground, rgb(191 191 191 / 40%));
+
+  /* --- geometry ----------------------------------------------------------------------------- */
+  --pia-space-1: 2px;
+  --pia-space-2: 4px;
+  --pia-space-3: 6px;
+  --pia-space-4: 8px;
+  --pia-space-5: 12px;
+  --pia-space-6: 16px;
+  --pia-space-7: 24px;
+  --pia-radius-sm: 2px;
+  --pia-radius: 4px;
+  --pia-radius-lg: 6px;
+  --pia-control-height: 26px;
+  --pia-control-height-sm: 22px;
+  --pia-icon-size: 16px;
+  /* Horizontal padding of the panel. Narrow sidebars get less (see the container query below). */
+  --pia-gutter: 12px;
+  /* Transcript column width in an editor tab (`UiConfig.maxContentWidth`, 0 = none). Set on `.pia-root`. */
+  --pia-content-max: none;
+
+  /* --- motion ------------------------------------------------------------------------------- */
+  --pia-duration: 120ms;
+  --pia-duration-slow: 240ms;
+  --pia-easing: cubic-bezier(0.2, 0, 0, 1);
+
+  /* --- stacking ----------------------------------------------------------------------------- */
+  --pia-z-sticky: 2;
+  --pia-z-overlay: 10;
+  --pia-z-popup: 50;
+  --pia-z-toast: 60;
+}
+
+.pia-root[data-location="editor"] {
+  --pia-bg: var(--vscode-editor-background, #1e1e1e);
+}
+
+/* The app root is a size container named `pia-app`: lanes adapt narrow sidebars with
+   `@container pia-app (max-width: 360px) { … }` instead of measuring in JS. */
+@container pia-app (max-width: 360px) {
+  .pia-app > * {
+    --pia-gutter: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root,
+  .pia-root,
+  .pia-popup {
+    --pia-duration: 0ms;
+    --pia-duration-slow: 0ms;
+  }
+}
+
+body.vscode-reduce-motion,
+body.vscode-reduce-motion .pia-root,
+body.vscode-reduce-motion .pia-popup,
+.pia-root[data-reduced-motion] {
+  --pia-duration: 0ms;
+  --pia-duration-slow: 0ms;
+}
