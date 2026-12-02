@@ -21,6 +21,7 @@
   "chat.command.showLogs": "Show Logs",
   "chat.config.approval.title": "Approvals",
   "chat.config.chat.title": "Chat",
+  "chat.config.checkpointsEnabled": "Save files before the agent changes them, so that changes can be rewound. While this is on, edits pass through Pi Atelier in the Auto mode too (they still run without asking).",
   "chat.config.defaultMode": "Approval mode of new chats. In an untrusted workspace only `ask` and `plan` are available, and this setting is read from your user settings only.",
   "chat.config.defaultMode.acceptEdits": "Auto-edit: edits inside the workspace run without asking.",
   "chat.config.defaultMode.ask": "Ask: confirm edits (with a diff), shell commands and other tools that change things.",

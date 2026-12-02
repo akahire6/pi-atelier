@@ -3,7 +3,7 @@ import { DEFAULT_UI_CONFIG, type HostMsg } from "@shared/protocol/messages";
 import { UI_SCHEMA } from "@shared/protocol/viewmodel";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { IntentResult } from "../ports";
-import { type UiState, WebviewLink, type WebviewLinkOptions } from "./link";
+import { prefLocalIntent, type UiState, WebviewLink, type WebviewLinkOptions } from "./link";
 import { FakePort, FakeSession, flush, memoryLogger } from "./testing";
 
 const READY = { type: "ready", schema: UI_SCHEMA };
@@ -257,6 +257,37 @@ describe("intents", () => {
       { type: "reply", reqId: "p", ok: true, data: null },
       { type: "reply", reqId: "c", ok: true, data: null },
     ]);
+  });
+
+  it("answers pref.set exactly once, in the VS Code layer, and never forwards it to the session", async () => {
+    const writes: [string, string][] = [];
+    const link = makeLink({
+      localIntent: prefLocalIntent(async (key, value) => {
+        writes.push([key, value]);
+        return value !== "huge";
+      }),
+    });
+    link.bind(session);
+    port.receive(READY);
+    port.take();
+    port.receive({ type: "intent", reqId: "a", intent: { kind: "pref.set", key: "density", value: "focus" } });
+    port.receive({ type: "intent", reqId: "b", intent: { kind: "pref.set", key: "density", value: "huge" } });
+    port.receive({ type: "intent", reqId: "c", intent: { kind: "abort" } });
+    await flush();
+    expect(writes).toEqual([
+      ["density", "focus"],
+      ["density", "huge"],
+    ]);
+    expect(session.intents).toEqual([{ kind: "abort" }]);
+    const replies = port.take();
+    expect(replies).toHaveLength(3);
+    expect(replies).toEqual(
+      expect.arrayContaining([
+        { type: "reply", reqId: "a", ok: true, data: null },
+        { type: "reply", reqId: "b", ok: false, error: { code: "invalid", message: "unsupported value for density" } },
+        { type: "reply", reqId: "c", ok: true, data: null },
+      ]),
+    );
   });
 
   it("holds a reply produced while hidden until the webview is shown again", async () => {

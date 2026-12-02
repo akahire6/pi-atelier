@@ -8,9 +8,12 @@ import {
   type ApprovalRequest,
   type ApprovalRule,
   createApprovalRequest,
+  DEFAULT_PROTECTED_GLOBS,
   type Decision,
   type DecisionCode,
   decide,
+  escapeGlob,
+  normalizePath,
   type RuleMatcher,
   type RuleSuggestion,
   suggestRules,
@@ -34,25 +37,49 @@ import type { Logger, PendingGate, Unsubscribe } from "../ports";
 import { safeJson } from "./bodies";
 import type { Clock } from "./clock";
 import { diffContents, diffMeta, diffSummary, opaqueDiff } from "./diffs";
+import type { RuleStore } from "./rules";
 import { fileRef, oneLine, type PathContext } from "./tools";
 import type { Transcript } from "./transcript";
 
 /** Arguments shown in the dock for MCP and other tools are cut here; the tool card has the full text. */
 const DOCK_ARGS_MAX_CHARS = 4 * 1024;
 
-/** Where persisted (workspace / user) rules live in the per-workspace store. Written by the settings view. */
-export const RULES_STORAGE_KEY = "approval.rules";
+/**
+ * Always-confirm paths (core.md §5): the shared defaults (`.git/`, `.env`, `.pi/` — which covers `~/.pi/agent` —,
+ * `.vscode/`, `.ssh/`, …) plus what only the host knows: the user's VS Code settings and extension folders
+ * below `home`, workspace files (they carry settings and tasks), `.env*` (`.envrc` runs code) and a `.git` file.
+ */
+export function hostProtectedGlobs(home: string): string[] {
+  const h = escapeGlob(normalizePath(home)).replace(/\/+$/, "");
+  return [
+    ...DEFAULT_PROTECTED_GLOBS,
+    "**/.git",
+    "**/.env*",
+    "**/*.code-workspace",
+    `${h}/.vscode*/**`,
+    `${h}/Library/Application Support/Code*/User/**`,
+    `${h}/Library/Application Support/VSCodium*/User/**`,
+    `${h}/.config/Code*/User/**`,
+    `${h}/.config/VSCodium*/User/**`,
+    `${h}/AppData/Roaming/Code*/User/**`,
+    `${h}/AppData/Roaming/VSCodium*/User/**`,
+  ];
+}
 
 export interface ApprovalDeps {
   clock: Clock;
   logger: Logger;
   transcript: Transcript;
   paths: PathContext;
+  /** Workspace folders, for "inside the workspace". The session's cwd counts only when it is inside one of them. */
+  workspaceFolders(): readonly string[];
+  /** Always-confirm globs (`hostProtectedGlobs`). */
+  protectedGlobs: readonly string[];
   apply(deltas: { t: "set"; key: "approvals"; value: ApprovalVM[] }[]): void;
   mode(): PermissionMode;
   workspaceTrusted(): boolean;
-  /** Rules from storage (workspace and user scope). Session rules are kept here. */
-  storedRules(): readonly ApprovalRule[];
+  /** Session, workspace and user rules. */
+  rules: RuleStore;
   /** Tool annotations announced by the bridge's hello / tools event. */
   toolHints(name: string): ToolHints | undefined;
   /** Authoritative MCP server / tool split, when the bridge's tool list has it. */
@@ -81,7 +108,6 @@ export class Approvals {
   private readonly pending = new Map<ApprovalId, Pending>();
   private readonly idByTool = new Map<ToolCallId, ApprovalId>();
   private readonly gatedCalls = new Set<ToolCallId>();
-  private sessionRules: ApprovalRule[] = [];
   private counter = 0;
 
   constructor(private readonly deps: ApprovalDeps) {}
@@ -96,7 +122,7 @@ export class Approvals {
   }
 
   rules(): ApprovalRule[] {
-    return [...this.sessionRules, ...this.deps.storedRules()];
+    return this.deps.rules.all();
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -151,7 +177,8 @@ export class Approvals {
       {
         cwd: this.deps.paths.cwd,
         home: this.deps.paths.home,
-        workspaceFolders: [this.deps.paths.cwd],
+        workspaceFolders: this.deps.workspaceFolders(),
+        protectedGlobs: this.deps.protectedGlobs,
         seenUrlKeys: this.deps.seenUrlKeys(),
         ...(annotations ? { annotations } : {}),
         ...(mcp ? { mcp } : {}),
@@ -244,7 +271,8 @@ export class Approvals {
     if (decision === "allowRule") {
       const suggestion = options.ruleId === undefined ? undefined : entry.suggestions.get(options.ruleId);
       if (!suggestion) return { ok: false, error: { code: "invalid", message: `unknown rule ${options.ruleId}` } };
-      this.sessionRules.push(
+      // Session scope: stored synchronously, so the re-evaluation below already sees it.
+      void this.deps.rules.add(
         toRule(suggestion.match, { id: this.deps.newId(), scope: "session", createdAt: this.deps.clock.now() }),
       );
     }
@@ -316,7 +344,7 @@ export class Approvals {
 
   /** Forgets session rules (a new process for another session). */
   resetSession(): void {
-    this.sessionRules = [];
+    this.deps.rules.clearSession();
     this.gatedCalls.clear();
   }
 
@@ -481,27 +509,5 @@ function toAnnotations(hints: ToolHints | undefined): ToolAnnotations | undefine
   if (hints.destructive !== undefined) out.destructiveHint = hints.destructive;
   if (hints.idempotent !== undefined) out.idempotentHint = hints.idempotent;
   if (hints.openWorld !== undefined) out.openWorldHint = hints.openWorld;
-  return out;
-}
-
-/** Validates rules read from storage (written by other code; never trusted blindly). */
-export function parseStoredRules(value: unknown): ApprovalRule[] {
-  if (!Array.isArray(value)) return [];
-  const out: ApprovalRule[] = [];
-  for (const item of value) {
-    if (item === null || typeof item !== "object") continue;
-    const rule = item as Record<string, unknown>;
-    const match = rule.match as Record<string, unknown> | undefined;
-    if (
-      typeof rule.id !== "string" ||
-      (rule.scope !== "workspace" && rule.scope !== "user") ||
-      (rule.effect !== "allow" && rule.effect !== "deny") ||
-      !match ||
-      typeof match.kind !== "string"
-    ) {
-      continue;
-    }
-    out.push(item as ApprovalRule);
-  }
   return out;
 }

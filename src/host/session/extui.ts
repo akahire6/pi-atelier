@@ -24,6 +24,8 @@ export interface ExtUiDeps {
   uiAction(action: UiAction): void;
   /** Number of dialogs that still need an answer changed. */
   onWaitingChanged(count: number): void;
+  /** A new dialog is waiting for the user. */
+  onDialog?(vm: ExtDialogVM): void;
 }
 
 export type DialogResult = { ok: true } | { ok: false; error: ReplyError };
@@ -134,8 +136,10 @@ export class ExtUi {
         this.deps.clock.setTimeout(() => this.expire(request.id), timeout),
       );
     }
-    const dialogs = this.deps.current().dialogs.filter((d) => d.id !== request.id);
+    const previous = this.deps.current().dialogs;
+    const dialogs = previous.filter((d) => d.id !== request.id);
     this.publish([...dialogs, vm]);
+    if (dialogs.length === previous.length) this.deps.onDialog?.(vm);
   }
 
   private expire(id: DialogId): void {

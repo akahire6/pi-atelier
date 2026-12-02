@@ -39,7 +39,29 @@ export const l10n = {
     message.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)] ?? "")),
 };
 
-export const env = { language: "en" };
-export const workspace = { isTrusted: true, workspaceFolders: undefined as undefined | unknown[] };
-export const window = {};
-export const commands = {};
+const noopDisposable = () => new Disposable(() => {});
+
+// Calls that only show something resolve with `undefined` (nothing chosen); spy on them with `vi.spyOn`.
+export const env = {
+  language: "en",
+  openExternal: (_uri: unknown): Thenable<boolean> => Promise.resolve(true),
+};
+export const workspace = {
+  isTrusted: true,
+  workspaceFolders: undefined as undefined | unknown[],
+  registerTextDocumentContentProvider: (_scheme: string, _provider: unknown) => noopDisposable(),
+  onDidCloseTextDocument: (_listener: unknown) => noopDisposable(),
+};
+export const window = {
+  showInformationMessage: (_message: string, ..._items: string[]): Thenable<string | undefined> =>
+    Promise.resolve(undefined),
+  showWarningMessage: (_message: string, ..._items: string[]): Thenable<string | undefined> =>
+    Promise.resolve(undefined),
+  showErrorMessage: (_message: string, ..._items: string[]): Thenable<string | undefined> => Promise.resolve(undefined),
+  showOpenDialog: (_options?: unknown): Thenable<{ fsPath: string }[] | undefined> => Promise.resolve(undefined),
+};
+export const commands = {
+  executeCommand: (_command: string, ..._args: unknown[]): Thenable<unknown> => Promise.resolve(undefined),
+};
+
+type Thenable<T> = PromiseLike<T>;

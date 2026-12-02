@@ -101,7 +101,21 @@ describe("readSessionConfig", () => {
   const user = from({ "approval.defaultMode": "acceptEdits" });
 
   it("reads the effective values in a trusted workspace", () => {
-    expect(readSessionConfig(workspace, user, true)).toEqual({ defaultMode: "auto", notifyWhenHidden: false });
+    expect(readSessionConfig(workspace, user, true)).toEqual({
+      defaultMode: "auto",
+      notifyWhenHidden: false,
+      enterWhileStreaming: "steer",
+      checkpointsEnabled: true,
+    });
+    expect(
+      readSessionConfig(from({ "chat.enterWhileStreaming": "followUp", "checkpoints.enabled": false }), user, true),
+    ).toMatchObject({ enterWhileStreaming: "followUp", checkpointsEnabled: false });
+  });
+
+  it("reads checkpoints from user settings only in an untrusted workspace", () => {
+    const off = from({ "checkpoints.enabled": false });
+    expect(readSessionConfig(off, from({}), false).checkpointsEnabled).toBe(true);
+    expect(readSessionConfig(off, off, false).checkpointsEnabled).toBe(false);
   });
 
   it("ignores workspace values and allows only ask and plan in an untrusted workspace", () => {
@@ -111,7 +125,15 @@ describe("readSessionConfig", () => {
   });
 
   it("defaults to ask and notifying", () => {
-    expect(readSessionConfig(from({}), from({}), true)).toEqual({ defaultMode: "ask", notifyWhenHidden: true });
+    expect(readSessionConfig(from({}), from({}), true)).toEqual({
+      defaultMode: "ask",
+      notifyWhenHidden: true,
+      enterWhileStreaming: "steer",
+      checkpointsEnabled: true,
+    });
+    expect(readSessionConfig(from({ "chat.enterWhileStreaming": "later" }), from({}), true).enterWhileStreaming).toBe(
+      "steer",
+    );
     expect(readSessionConfig(from({ "approval.defaultMode": "yolo" }), from({}), true).defaultMode).toBe("ask");
   });
 });

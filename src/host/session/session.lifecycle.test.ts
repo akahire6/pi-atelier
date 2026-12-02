@@ -296,9 +296,9 @@ describe("visibility", () => {
     h.bridge.gate({ toolCallId: "c1", tool: "bash", input: { command: "npm test" } });
     await h.settle(500);
     expect(h.mirror.batches).toBe(batches);
-    expect(h.actions.calls.find((c) => c.name === "notify")?.args).toEqual([
-      "info",
-      expect.stringContaining("npm test"),
+    expect(h.actions.calls.find((c) => c.name === "notifyNotice")?.args).toEqual([
+      { kind: "approvalWaiting", tool: "bash", summary: "npm test" },
+      "k1",
     ]);
     const resyncs = h.mirror.resyncs;
     h.session.setVisible(true);
@@ -317,7 +317,7 @@ describe("visibility", () => {
     h.emit(toolStart("c1", "bash", { command: "make" }));
     h.bridge.gate({ toolCallId: "c1", tool: "bash", input: { command: "make" } });
     await h.settle();
-    expect(h.actions.calls.some((c) => c.name === "notify")).toBe(false);
+    expect(h.actions.calls.some((c) => c.name === "notifyNotice")).toBe(false);
   });
 
   it("disposes the process", async () => {

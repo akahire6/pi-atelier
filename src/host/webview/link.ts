@@ -11,7 +11,7 @@
 //     `invalid` reply. Intents with a `reqId` get exactly one reply.
 
 import type { DeltaBatch } from "@shared/protocol/delta";
-import type { Intent } from "@shared/protocol/intents";
+import type { Intent, UiPrefKey } from "@shared/protocol/intents";
 import { REPLY_ERROR_CODES, type ReplyError } from "@shared/protocol/intents";
 import {
   type HostMsg,
@@ -63,6 +63,25 @@ export interface WebviewLinkOptions {
 }
 
 const MAX_LOGGED_REJECTIONS = 20;
+
+/**
+ * The `localIntent` of every chat surface: `pref.set` is answered here, by writing the VS Code setting through
+ * `setPref`, and never reaches the session (whose handler only reports the mistake). Everything else passes on.
+ */
+export function prefLocalIntent(
+  setPref: (key: UiPrefKey, value: string) => Promise<boolean>,
+): (intent: Intent) => Promise<IntentResult> | undefined {
+  return (intent) => {
+    if (intent.kind !== "pref.set") return undefined;
+    return setPref(intent.key, intent.value).then(
+      (ok): IntentResult =>
+        ok
+          ? { ok: true, data: null }
+          : { ok: false, error: { code: "invalid", message: `unsupported value for ${intent.key}` } },
+      (err: unknown): IntentResult => ({ ok: false, error: { code: "failed", message: errorMessage(err) } }),
+    );
+  };
+}
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

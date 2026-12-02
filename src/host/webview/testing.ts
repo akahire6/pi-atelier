@@ -73,6 +73,7 @@ export class FakeSession implements ChatSession {
   disposed = false;
   visible: boolean | undefined;
   readonly visibleCalls: boolean[] = [];
+  readonly trustChanges: boolean[] = [];
   readonly intents: Intent[] = [];
   current: ChatSnapshot;
   /** Fire `onSnapshotInvalidated` synchronously inside `setVisible(true)`, as a session may do. */
@@ -114,6 +115,9 @@ export class FakeSession implements ChatSession {
     this.visible = visible;
     this.visibleCalls.push(visible);
     if (visible && this.invalidateOnShow) this.invalidations.fire();
+  }
+  onWorkspaceTrustChanged(trusted: boolean): void {
+    this.trustChanges.push(trusted);
   }
   async dispose(): Promise<void> {
     this.disposed = true;

@@ -7,18 +7,29 @@ export const setupHandlers = {
     switch (intent.action) {
       case "retryDetect":
         return ctx.retryDetect();
+      case "pickPiPath":
+        // The VS Code layer saves the choice to `piAtelier.pi.path` and invalidates the launcher; look again.
+        return (await ctx.deps.actions.pickPiPath()) ? ctx.retryDetect() : done();
+      case "openInstallGuide":
+        await ctx.deps.actions.openInstallGuide();
+        return done();
+      case "manageTrust":
+        await ctx.deps.actions.manageTrust();
+        return done();
       case "openModelSettings":
         await ctx.deps.actions.openSettings("models");
         return done();
       case "dismiss":
       case "retryConnect":
         return ctx.dismissOnboarding();
-      default:
-        // pickPiPath, openInstallGuide, detectServers, manageTrust need VS Code commands that are not part of
-        // HostActions yet.
-        return fail("failed", `onboarding action ${intent.action} is not available yet`);
+      case "detectServers":
+        return fail("failed", "onboarding action detectServers is not available yet");
     }
   },
 
   "process.restart": (ctx) => ctx.restart(),
+
+  // Answered by the VS Code layer (WebviewLink's `localIntent`), which writes the setting. Reaching the
+  // session means the caller skipped that layer.
+  "pref.set": () => fail("invalid", "pref.set is answered by the VS Code layer, not by the chat session"),
 } satisfies Partial<HandlerTable>;

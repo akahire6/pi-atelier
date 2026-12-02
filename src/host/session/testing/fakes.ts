@@ -33,6 +33,7 @@ import {
   type CreateHostBridge,
   type HostActions,
   type HostBridge,
+  type HostNotice,
   type KeyValueStore,
   type Logger,
   type PendingGate,
@@ -99,7 +100,7 @@ export class FakeConnection implements PiConnection {
 
   constructor(
     readonly log: string[],
-    readonly state: { model?: PiModel; sessionId: string; sessionFile?: string } = {
+    readonly state: { model?: PiModel; sessionId: string; sessionFile?: string; thinkingLevel?: string } = {
       model: LOCAL_PI_MODEL,
       sessionId: "s1",
     },
@@ -134,7 +135,7 @@ export class FakeConnection implements PiConnection {
       case "get_state":
         return {
           ...(this.state.model ? { model: this.state.model } : {}),
-          thinkingLevel: "medium",
+          thinkingLevel: this.state.thinkingLevel ?? "medium",
           isStreaming: false,
           isCompacting: false,
           steeringMode: "one-at-a-time",
@@ -147,6 +148,12 @@ export class FakeConnection implements PiConnection {
         };
       case "get_available_thinking_levels":
         return { levels: ["off", "low", "medium", "high"] };
+      case "set_thinking_level": {
+        // Like Pi: clamp to the available levels (here: anything above high becomes high).
+        const level = String(params.level);
+        this.state.thinkingLevel = ["off", "low", "medium", "high"].includes(level) ? level : "high";
+        return undefined;
+      }
       case "get_entries": {
         const since = params.since;
         if (typeof since === "string") {
@@ -479,6 +486,8 @@ export class FakeLauncher implements PiLauncher {
 export class RecordingActions implements HostActions {
   readonly calls: { name: string; args: unknown[] }[] = [];
   linkAllowed = true;
+  /** What `pickPiPath` resolves with (the user picked and saved a file). */
+  pickResult = false;
   private record(name: string, ...args: unknown[]): void {
     this.calls.push({ name, args });
   }
@@ -504,8 +513,21 @@ export class RecordingActions implements HostActions {
   async openInTerminal(cwd: string, sessionFile: string | undefined) {
     this.record("openInTerminal", cwd, sessionFile);
   }
-  notify(level: "info" | "warning" | "error", message: string) {
-    this.record("notify", level, message);
+  notifyNotice(notice: HostNotice, chatKey: string) {
+    this.record("notifyNotice", notice, chatKey);
+  }
+  async pickPiPath() {
+    this.record("pickPiPath");
+    return this.pickResult;
+  }
+  async openInstallGuide() {
+    this.record("openInstallGuide");
+  }
+  async manageTrust() {
+    this.record("manageTrust");
+  }
+  notices(): HostNotice[] {
+    return this.calls.filter((c) => c.name === "notifyNotice").map((c) => c.args[0] as HostNotice);
   }
 }
 
@@ -532,16 +554,27 @@ export const quietLogger: Logger & { errors: unknown[][] } = Object.assign(
 );
 
 export interface DepsOptions {
-  trusted?: boolean;
+  /** Workspace Trust; a function lets a test change it later. */
+  trusted?: boolean | (() => boolean);
   config?: Partial<SessionConfig>;
   launcher?: FakeLauncherOptions;
+  workspaceFolders?: string[];
 }
 
 export function fakeDeps(options: DepsOptions = {}) {
   const log: string[] = [];
   const launcher = new FakeLauncher(log, options.launcher);
   const actions = new RecordingActions();
-  const storage = new MemoryStore();
+  const workspaceStorage = new MemoryStore();
+  const userStorage = new MemoryStore();
+  const config: SessionConfig = {
+    defaultMode: "ask",
+    notifyWhenHidden: true,
+    enterWhileStreaming: "steer",
+    checkpointsEnabled: true,
+    ...options.config,
+  };
+  const trusted = options.trusted;
   let counter = 0;
   const errors: unknown[][] = [];
   const logger: Logger = {
@@ -558,13 +591,16 @@ export function fakeDeps(options: DepsOptions = {}) {
     actions,
     logger,
     getExtensionPaths: () => [BRIDGE_PATH, "/ext/pi-ext/abc123/web.mjs", "/ext/pi-ext/abc123/guard.mjs"],
-    getConfig: () => ({ defaultMode: "ask", notifyWhenHidden: true, ...options.config }),
-    isWorkspaceTrusted: () => options.trusted ?? true,
-    storage,
+    getConfig: () => ({ ...config }),
+    isWorkspaceTrusted: () => (typeof trusted === "function" ? trusted() : (trusted ?? true)),
+    workspaceFolders: () => options.workspaceFolders ?? ["/work/app"],
+    homeDir: "/home/dev",
+    workspaceStorage,
+    userStorage,
     randomHex: (bytes) => {
       counter += 1;
       return counter.toString(16).padStart(bytes * 2, "0");
     },
   };
-  return { deps, log, launcher, actions, storage, errors };
+  return { deps, log, launcher, actions, workspaceStorage, userStorage, config, errors };
 }

@@ -66,7 +66,7 @@ export async function createHarness(options: HarnessOptions = {}) {
   const session = new ChatSessionImpl(
     { cwd: "/work/app", key: "k1", ...(options.sessionFile ? { sessionFile: options.sessionFile } : {}) },
     env.deps,
-    { home: "/home/dev", readFile: async (abs) => (abs in files ? (files[abs] ?? null) : null) },
+    { readFile: async (abs) => (abs in files ? (files[abs] ?? null) : null) },
   );
   const mirror = new Mirror(session);
   const actions: UiAction[] = [];

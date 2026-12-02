@@ -56,6 +56,7 @@
   "chat.config.defaultMode.auto": "Auto (Pi native): nothing asks.",
   "chat.config.defaultMode.plan": "Plan: read-only; explore and propose a plan.",
   "chat.config.notifyWhenHidden": "Show a notification when the agent needs your decision while the chat is not visible.",
+  "chat.config.checkpointsEnabled": "Save files before the agent changes them, so that changes can be rewound. While this is on, edits pass through Pi Atelier in the Auto mode too (they still run without asking).",
 
   "chat.config.pi.title": "Pi",
   "chat.config.piPath": "Path of the `pi` executable. Leave empty to search `PATH`, the usual install locations and your login shell.",

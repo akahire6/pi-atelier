@@ -2,12 +2,13 @@
 // factories, the chat registry and the chat surfaces, and registers commands and context keys.
 
 import { randomBytes } from "node:crypto";
+import os from "node:os";
 import path from "node:path";
 import { NS, PRODUCT_NAME } from "@shared/identity";
 import * as vscode from "vscode";
 import { createHostActions } from "./actions";
 import { createHostBridge } from "./bridge";
-import { createConfigReaders, onDidChangeConfig, setUiPref } from "./config";
+import { createConfigReaders, onDidChangeConfig, setPiPath, setUiPref } from "./config";
 import { createLogger } from "./log";
 import { createPiLauncher } from "./pi";
 import type { KeyValueStore } from "./ports";
@@ -43,6 +44,18 @@ export function activate(context: vscode.ExtensionContext): void {
     const located = await launcher.locate();
     return located.ok ? located.binary.path : undefined;
   };
+  // Assigned below; HostActions only use it from a notification's button, long after activation.
+  let hub: ChatHub | undefined;
+  const detectPi = () => {
+    void launcher.locate().then(
+      (located) => {
+        hub?.setContext(CONTEXT_KEYS.piFound, located.ok);
+        if (located.ok) log.info(`Pi ${located.binary.version} at ${located.binary.path} (${located.binary.source})`);
+        else log.warn(`Pi was not found or cannot be used: ${located.failure.reason}`);
+      },
+      (err: unknown) => log.error(`looking for Pi failed: ${err instanceof Error ? err.message : String(err)}`),
+    );
+  };
 
   const host = createHostActions({
     extensionId: context.extension.id,
@@ -50,6 +63,12 @@ export function activate(context: vscode.ExtensionContext): void {
     showLogs: () => log.show(),
     piSettings: config.pi,
     locatePi,
+    revealChat: (chatKey) => void hub?.revealChat(chatKey),
+    setPiPath,
+    onPiPathChanged: () => {
+      launcher.invalidate();
+      detectPi();
+    },
   });
   context.subscriptions.push(host);
 
@@ -79,16 +98,21 @@ export function activate(context: vscode.ExtensionContext): void {
     getConfig: config.session,
     // Restricted Mode: sessions never auto-approve and never load project `.pi` resources (core.md 10.4).
     isWorkspaceTrusted: () => vscode.workspace.isTrusted,
-    storage: prefixedStore(context.workspaceState, `${NS}.session.`),
+    workspaceFolders: () => (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath),
+    homeDir: os.homedir(),
+    // Approval rules: `piAtelier.approval.rules.v1` in workspaceState (workspace scope) and globalState (user).
+    workspaceStorage: prefixedStore(context.workspaceState, `${NS}.`),
+    userStorage: prefixedStore(context.globalState, `${NS}.`),
     randomHex: (bytes: number) => randomBytes(bytes).toString("hex"),
   });
 
-  registry = new ChatRegistry({ factory, store: prefixedStore(context.workspaceState, `${NS}.`), logger: log });
-  const hub = new ChatHub({
+  const chats = new ChatRegistry({ factory, store: prefixedStore(context.workspaceState, `${NS}.`), logger: log });
+  registry = chats;
+  hub = new ChatHub({
     extensionUri: context.extensionUri,
     extensionVersion: version,
     vscodeVersion: vscode.version,
-    registry,
+    registry: chats,
     logger: log,
     readUi: () => ({ config: config.ui(), theme: currentTheme() }),
     preferredLocation: config.preferredLocation,
@@ -96,16 +120,6 @@ export function activate(context: vscode.ExtensionContext): void {
   }).register();
   context.subscriptions.push(hub, ...registerChatCommands({ hub, actions: host.actions, logger: log }));
 
-  const detectPi = () => {
-    void launcher.locate().then(
-      (located) => {
-        hub.setContext(CONTEXT_KEYS.piFound, located.ok);
-        if (located.ok) log.info(`Pi ${located.binary.version} at ${located.binary.path} (${located.binary.source})`);
-        else log.warn(`Pi was not found or cannot be used: ${located.failure.reason}`);
-      },
-      (err: unknown) => log.error(`looking for Pi failed: ${err instanceof Error ? err.message : String(err)}`),
-    );
-  };
   detectPi();
 
   context.subscriptions.push(
@@ -114,11 +128,14 @@ export function activate(context: vscode.ExtensionContext): void {
         launcher.invalidate();
         detectPi();
       }
-      if (change.ui) hub.refreshUi();
-      if (change.location) hub.updateLocationContext();
+      if (change.ui) hub?.refreshUi();
+      if (change.location) hub?.updateLocationContext();
     }),
     vscode.workspace.onDidGrantWorkspaceTrust(() => {
-      log.info("the workspace is now trusted; chats started from now on may use every approval mode");
+      log.info(
+        "the workspace is now trusted: every approval mode is available; Pi loads project resources on its next start",
+      );
+      for (const session of chats.sessions()) session.onWorkspaceTrustChanged(true);
     }),
   );
   if (!vscode.workspace.isTrusted) log.info("Restricted Mode: chats are limited to the Ask and Plan modes");

@@ -347,6 +347,13 @@ export interface ChatSession {
   /** The webview is hidden or shown. While hidden, batches are withheld and a snapshot is sent on return. */
   setVisible(visible: boolean): void;
 
+  /**
+   * VS Code Workspace Trust changed while the chat is open (`onDidGrantWorkspaceTrust`). The modes and the
+   * approval policy follow at once; a running Pi keeps the project trust it was started with, so the user is
+   * told that project resources load from the next start.
+   */
+  onWorkspaceTrustChanged(trusted: boolean): void;
+
   readonly mode: PermissionMode;
   /** True while the agent is working (not idle). */
   readonly busy: boolean;
@@ -385,6 +392,23 @@ export interface DiffRequest {
   approvalId?: string;
 }
 
+/**
+ * Something about a chat that deserves a native notification. The session sends data only; the VS Code layer
+ * turns each kind into localized text and offers a button that reveals the chat. Raw fields (tool names, paths,
+ * commands, stderr) are shown as they are and never translated.
+ */
+export type HostNotice =
+  /** A tool call waits for approval. `summary` is the dock title: a path, a command, a URL, `server › tool`. */
+  | { kind: "approvalWaiting"; tool: string; summary: string }
+  /** A dialog from a Pi extension waits for an answer. `title` is the extension's own text. */
+  | { kind: "dialogWaiting"; title: string }
+  /** The Pi process stopped unexpectedly during a run. `detail` is the exit code / signal or the stderr tail. */
+  | { kind: "processCrashed"; detail: string }
+  /** Workspace trust was granted while Pi was running: project resources load when Pi starts again. */
+  | { kind: "trustGranted" };
+
+export type HostNoticeKind = HostNotice["kind"];
+
 export interface HostActions {
   /** Opens a file in the editor. Lines are 1-based. Relative paths are resolved by the caller beforehand. */
   openFile(path: string, range?: { line?: number; endLine?: number }): Promise<void>;
@@ -396,8 +420,20 @@ export interface HostActions {
   showLogs(): void;
   /** Continues a session in Pi's own terminal UI. */
   openInTerminal(cwd: string, sessionFile: string | undefined): Promise<void>;
-  /** A native notification, used when something needs attention while the chat is not visible. */
-  notify(level: "info" | "warning" | "error", message: string): void;
+  /**
+   * A native notification, used when something needs attention while the chat is not visible. Localized by
+   * the VS Code layer; its "Show" button reveals the chat `chatKey`. Identical notices are shown once.
+   */
+  notifyNotice(notice: HostNotice, chatKey: string): void;
+  /**
+   * Lets the user pick the `pi` executable, writes it to `piAtelier.pi.path` and invalidates the launcher's
+   * cached binary. Resolves true when a file was chosen and saved.
+   */
+  pickPiPath(): Promise<boolean>;
+  /** Opens Pi's installation instructions in the browser. */
+  openInstallGuide(): Promise<void>;
+  /** Opens VS Code's Workspace Trust editor (`workbench.trust.manage`). */
+  manageTrust(): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -437,7 +473,21 @@ export interface SessionConfig {
   defaultMode: PermissionMode;
   /** True when `piAtelier.approval.notifyWhenHidden` is on. */
   notifyWhenHidden: boolean;
+  /** `piAtelier.chat.enterWhileStreaming`: how a `send` with delivery `auto` is queued while the agent runs. */
+  enterWhileStreaming: "steer" | "followUp";
+  /**
+   * `piAtelier.checkpoints.enabled`. While on, `edit` / `write` round-trip through the approval gate even in
+   * `auto` mode so the previous content can be saved first (core.md §5.6).
+   */
+  checkpointsEnabled: boolean;
 }
+
+/**
+ * Storage key of persisted approval rules, in both `SessionDeps.workspaceStorage` (scope `workspace`) and
+ * `SessionDeps.userStorage` (scope `user`). The value is an `ApprovalRule[]` (src/shared/approval.ts); entries
+ * whose scope does not match the store are ignored.
+ */
+export const APPROVAL_RULES_KEY = "approval.rules.v1";
 
 export interface SessionDeps {
   launcher: PiLauncher;
@@ -449,8 +499,17 @@ export interface SessionDeps {
   getConfig(): SessionConfig;
   /** VS Code Workspace Trust. Untrusted workspaces never auto-approve and never load project `.pi` resources. */
   isWorkspaceTrusted(): boolean;
-  /** Per-workspace persistent storage (approval rules and similar). Values must be JSON-serializable. */
-  storage: KeyValueStore;
+  /** Absolute paths of the open workspace folders (edits inside them count as "inside the workspace"). */
+  workspaceFolders(): string[];
+  /** The user's home directory (`~` expansion and the protected paths below it). */
+  homeDir: string;
+  /**
+   * Per-workspace persistent storage (`workspaceState`). Workspace-scope approval rules live here under
+   * `APPROVAL_RULES_KEY`; they are read and written only while the workspace is trusted. JSON values only.
+   */
+  workspaceStorage: KeyValueStore;
+  /** Per-user persistent storage (`globalState`). User-scope approval rules live here under `APPROVAL_RULES_KEY`. */
+  userStorage: KeyValueStore;
   /** Cryptographically random hex string of the given byte length (bridge token, ids). */
   randomHex(bytes: number): string;
 }

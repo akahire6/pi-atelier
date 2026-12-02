@@ -458,6 +458,12 @@
             "default": true,
             "markdownDescription": "%chat.config.notifyWhenHidden%",
             "order": 2
+          },
+          "piAtelier.checkpoints.enabled": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%chat.config.checkpointsEnabled%",
+            "order": 3
           }
         }
       },
@@ -520,7 +526,8 @@
     "package": "npm run build && vsce package --no-dependencies",
     "check:vsix": "node scripts/check-vsix.mjs",
     "l10n:export": "node scripts/l10n.mjs export",
-    "l10n:check": "node scripts/l10n.mjs check"
+    "l10n:check": "node scripts/l10n.mjs check",
+    "l10n:merge": "node scripts/l10n.mjs merge"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

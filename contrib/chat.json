@@ -382,6 +382,12 @@
             "default": true,
             "markdownDescription": "%chat.config.notifyWhenHidden%",
             "order": 2
+          },
+          "piAtelier.checkpoints.enabled": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%chat.config.checkpointsEnabled%",
+            "order": 3
           }
         }
       },

@@ -17,6 +17,7 @@ export const CONFIG_KEYS = {
   piEnv: "pi.env",
   defaultMode: "approval.defaultMode",
   notifyWhenHidden: "approval.notifyWhenHidden",
+  checkpointsEnabled: "checkpoints.enabled",
   preferredLocation: "chat.preferredLocation",
   density: "chat.density",
   thinking: "chat.thinking",
@@ -113,6 +114,13 @@ export function readSessionConfig(get: ConfigGet, getUserOnly: ConfigGet, truste
   return {
     defaultMode,
     notifyWhenHidden: bool(get(CONFIG_KEYS.notifyWhenHidden), true),
+    enterWhileStreaming: oneOf(
+      STREAMING_DELIVERIES,
+      get(CONFIG_KEYS.enterWhileStreaming),
+      DEFAULT_UI_CONFIG.enterWhileStreaming,
+    ),
+    // Read like the mode: in an untrusted workspace a repository must not switch checkpoints off for itself.
+    checkpointsEnabled: bool(read(CONFIG_KEYS.checkpointsEnabled), true),
   };
 }
 

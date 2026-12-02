@@ -21,6 +21,7 @@
   "chat.command.showLogs": "ログを表示",
   "chat.config.approval.title": "承認",
   "chat.config.chat.title": "チャット",
+  "chat.config.checkpointsEnabled": "エージェントがファイルを変更する前に内容を保存し、変更を巻き戻せるようにする。オンの間は全自動モードでも編集が Pi Atelier を経由する(確認なしで実行される点は変わらない)。",
   "chat.config.defaultMode": "新しいチャットの承認モード。信頼されていないワークスペースでは `ask` と `plan` だけが使え、この設定はユーザー設定からのみ読み込まれます。",
   "chat.config.defaultMode.acceptEdits": "編集のみ自動: ワークスペース内の編集は確認せずに実行する。",
   "chat.config.defaultMode.ask": "確認あり: 編集(diff 付き)、シェルコマンド、その他の変更を伴うツールを確認する。",

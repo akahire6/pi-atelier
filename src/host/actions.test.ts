@@ -1,0 +1,109 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as vscode from "vscode";
+import { createHostActions, type HostActionsDeps, noticeMessage, PI_INSTALL_URL } from "./actions";
+import type { HostNotice } from "./ports";
+import { memoryLogger } from "./webview/testing";
+
+function setup(overrides: Partial<HostActionsDeps> = {}) {
+  let now = 1_000;
+  const revealed: string[] = [];
+  const saved: string[] = [];
+  let changed = 0;
+  const handle = createHostActions({
+    extensionId: "pi-atelier.pi-atelier",
+    logger: memoryLogger(),
+    showLogs: () => {},
+    piSettings: () => ({ path: "", extraArgs: [], env: {} }),
+    locatePi: async () => undefined,
+    revealChat: (key) => revealed.push(key),
+    setPiPath: async (file) => {
+      saved.push(file);
+    },
+    onPiPathChanged: () => {
+      changed += 1;
+    },
+    now: () => now,
+    ...overrides,
+  });
+  return {
+    actions: handle.actions,
+    revealed,
+    saved,
+    get changed() {
+      return changed;
+    },
+    advance(ms: number) {
+      now += ms;
+    },
+  };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("noticeMessage", () => {
+  it("turns each notice into a sentence with the raw details inserted", () => {
+    const cases: [HostNotice, string, string][] = [
+      [{ kind: "approvalWaiting", tool: "bash", summary: "npm test" }, "info", "approval: bash npm test"],
+      [{ kind: "approvalWaiting", tool: "mcp__x__y", summary: "mcp__x__y" }, "info", "approval: mcp__x__y"],
+      [{ kind: "dialogWaiting", title: "Deploy?" }, "info", "answer: Deploy?"],
+      [{ kind: "processCrashed", detail: "exit:1" }, "error", "unexpectedly: exit:1"],
+      [{ kind: "trustGranted" }, "info", "next time Pi starts"],
+    ];
+    for (const [notice, level, text] of cases) {
+      const message = noticeMessage(notice);
+      expect(message.level).toBe(level);
+      expect(message.message).toContain(text);
+    }
+  });
+});
+
+describe("createHostActions", () => {
+  it("shows a notice once, with a Show button that reveals its chat", async () => {
+    const shown = vi.spyOn(vscode.window, "showInformationMessage").mockResolvedValue("Show" as never);
+    const t = setup();
+    t.actions.notifyNotice({ kind: "trustGranted" }, "chat-a");
+    t.actions.notifyNotice({ kind: "trustGranted" }, "chat-b");
+    await settle();
+    expect(shown).toHaveBeenCalledTimes(1);
+    expect(shown.mock.calls[0]?.[1]).toBe("Show");
+    expect(t.revealed).toEqual(["chat-a"]);
+    t.advance(5_000);
+    t.actions.notifyNotice({ kind: "trustGranted" }, "chat-b");
+    await settle();
+    expect(shown).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses an error notification for a crash and reveals nothing when dismissed", async () => {
+    const error = vi.spyOn(vscode.window, "showErrorMessage").mockResolvedValue(undefined as never);
+    const t = setup();
+    t.actions.notifyNotice({ kind: "processCrashed", detail: "signal:SIGKILL" }, "chat-a");
+    await settle();
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("signal:SIGKILL"), "Show");
+    expect(t.revealed).toEqual([]);
+  });
+
+  it("saves a picked pi executable and invalidates the launcher; a cancelled pick changes nothing", async () => {
+    const dialog = vi.spyOn(vscode.window, "showOpenDialog").mockResolvedValue(undefined as never);
+    const t = setup();
+    expect(await t.actions.pickPiPath()).toBe(false);
+    expect(t.saved).toEqual([]);
+    dialog.mockResolvedValue([{ fsPath: "/opt/pi/bin/pi" }] as never);
+    expect(await t.actions.pickPiPath()).toBe(true);
+    expect(t.saved).toEqual(["/opt/pi/bin/pi"]);
+    expect(t.changed).toBe(1);
+  });
+
+  it("opens the install guide and the trust editor", async () => {
+    const open = vi.spyOn(vscode.env, "openExternal");
+    const command = vi.spyOn(vscode.commands, "executeCommand");
+    const t = setup();
+    await t.actions.openInstallGuide();
+    expect(String(open.mock.calls[0]?.[0])).toBe(PI_INSTALL_URL);
+    await t.actions.manageTrust();
+    expect(command).toHaveBeenCalledWith("workbench.trust.manage");
+  });
+});

@@ -1,5 +1,6 @@
 // Runtime string bundles (vscode.l10n in the host, @vscode/l10n in the webview).
 //   export  extract every l10n.t("…") call from src/host and src/webview into l10n/bundle.l10n.json
+//   merge   fold the lanes' src/**/l10n.ja.json fragments into l10n/bundle.l10n.ja.json
 //   check   export to a temp dir, then fail if l10n/bundle.l10n.json is stale or the Japanese bundle
 //           misses (or has extra) keys
 // Translations live in l10n/bundle.l10n.ja.json and are maintained by hand.
@@ -24,10 +25,44 @@ const sorted = (obj) => Object.fromEntries(Object.entries(obj).sort(([a], [b]) =
 const english = path.join(root, "l10n/bundle.l10n.json");
 const japanese = path.join(root, "l10n/bundle.l10n.ja.json");
 
+/** `src/**\/l10n.ja.json` fragments written by parallel lanes (merged into the bundle by `merge`). */
+function fragmentFiles(dir = path.join(root, "src"), out = []) {
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, ent.name);
+    if (ent.isDirectory()) fragmentFiles(p, out);
+    else if (ent.name === "l10n.ja.json") out.push(p);
+  }
+  return out;
+}
+
 if (mode === "export") {
   const bundle = sorted(exportTo(path.join(root, "l10n")));
   fs.writeFileSync(english, `${JSON.stringify(bundle, null, 2)}\n`);
   console.log(`l10n: ${Object.keys(bundle).length} strings`);
+} else if (mode === "merge") {
+  // Folds every lane fragment into l10n/bundle.l10n.ja.json. A key translated differently in two places is an error.
+  const ja = fs.existsSync(japanese) ? JSON.parse(fs.readFileSync(japanese, "utf8")) : {};
+  const conflicts = [];
+  let added = 0;
+  for (const file of fragmentFiles()) {
+    const fragment = JSON.parse(fs.readFileSync(file, "utf8"));
+    for (const [key, value] of Object.entries(fragment)) {
+      if (!(key in ja)) {
+        ja[key] = value;
+        added++;
+      } else if (ja[key] !== value) {
+        conflicts.push(
+          `${path.relative(root, file)}: ${JSON.stringify(key)} = ${JSON.stringify(value)} vs ${JSON.stringify(ja[key])}`,
+        );
+      }
+    }
+  }
+  if (conflicts.length > 0) {
+    console.error(`conflicting translations:\n${conflicts.join("\n")}`);
+    process.exit(1);
+  }
+  fs.writeFileSync(japanese, `${JSON.stringify(sorted(ja), null, 2)}\n`);
+  console.log(`l10n: merged ${added} Japanese strings from ${fragmentFiles().length} fragments`);
 } else {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pia-l10n-"));
   try {

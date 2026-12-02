@@ -56,6 +56,7 @@
   "chat.config.defaultMode.auto": "全自動(Pi 本来): 何も確認しない。",
   "chat.config.defaultMode.plan": "プラン: 読み取り専用。調査してプランを提案する。",
   "chat.config.notifyWhenHidden": "チャットが表示されていないときにエージェントが判断を求めたら通知する。",
+  "chat.config.checkpointsEnabled": "エージェントがファイルを変更する前に内容を保存し、変更を巻き戻せるようにする。オンの間は全自動モードでも編集が Pi Atelier を経由する(確認なしで実行される点は変わらない)。",
 
   "chat.config.pi.title": "Pi",
   "chat.config.piPath": "`pi` 実行ファイルのパス。空の場合は `PATH`、一般的なインストール先、ログインシェルの順に探します。",

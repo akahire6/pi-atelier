@@ -108,6 +108,11 @@ export class ChatRegistry {
     return [...this.live.keys()];
   }
 
+  /** Every live chat. */
+  sessions(): ChatSession[] {
+    return [...this.live.values()].map((live) => live.session);
+  }
+
   /** A remembered chat (live or not), for diagnostics and tests. */
   record(key: string): ChatRecord | undefined {
     return this.records.get(key) ?? this.closed.find((record) => record.key === key);

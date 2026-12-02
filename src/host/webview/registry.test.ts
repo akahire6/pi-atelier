@@ -58,6 +58,7 @@ describe("slots", () => {
     expect(registry.get("panel:1")).toBe(b);
     expect(registry.slotOf(a)).toBe(SIDEBAR_SLOT);
     expect(registry.slots().sort()).toEqual(["panel:1", SIDEBAR_SLOT]);
+    expect(registry.sessions()).toEqual([a, b]);
     expect(factory.created.map((s) => s.options)).toEqual([{ cwd: "/w" }, { cwd: "/w" }]);
   });
 

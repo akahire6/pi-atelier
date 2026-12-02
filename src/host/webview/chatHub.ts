@@ -4,10 +4,10 @@
 
 import os from "node:os";
 import { NS, PRODUCT_NAME } from "@shared/identity";
-import type { Intent, UiPrefKey } from "@shared/protocol/intents";
+import type { UiPrefKey } from "@shared/protocol/intents";
 import * as vscode from "vscode";
-import type { ChatSession, IntentResult, Logger } from "../ports";
-import { type UiState, WebviewLink, type WebviewLinkOptions, type WebviewPort } from "./link";
+import type { ChatSession, Logger } from "../ports";
+import { prefLocalIntent, type UiState, WebviewLink, type WebviewLinkOptions, type WebviewPort } from "./link";
 import { type ChatRegistry, SIDEBAR_SLOT } from "./registry";
 import { type ChatLocationPref, chatInPrimary } from "./settingsMap";
 import { renderWebview, type WebviewEnvironment, webviewOptions } from "./webviewContent";
@@ -109,6 +109,7 @@ export class ChatHub implements vscode.Disposable {
   private readonly contextValues = new Map<string, unknown>();
   private readonly sidebarWaiters = new Set<(surface: SidebarSurface) => void>();
   private readonly disposables: vscode.Disposable[] = [];
+  private readonly localIntent: WebviewLinkOptions["localIntent"];
   private panelCounter = 0;
 
   constructor(deps: ChatHubDeps) {
@@ -119,6 +120,7 @@ export class ChatHub implements vscode.Disposable {
       logger: deps.logger,
       readUi: deps.readUi,
     };
+    this.localIntent = prefLocalIntent(deps.setPref);
   }
 
   /** Registers the view providers, the panel serializer and the listeners. */
@@ -201,6 +203,13 @@ export class ChatHub implements vscode.Disposable {
     });
     await vscode.commands.executeCommand(`${viewId}.focus`);
     return this.sidebars.get(viewId) ?? (await resolved);
+  }
+
+  /** Reveals the chat with this session key (a notification's "Show"), or the chat commands act on. */
+  async revealChat(sessionKey: string): Promise<void> {
+    const surface = this.surfaces().find((s) => s.link.session?.key === sessionKey);
+    if (surface) surface.reveal(false);
+    else await this.ensureChat();
   }
 
   /** Reveals the chat that commands act on, or opens one where the user prefers it. */
@@ -294,21 +303,9 @@ export class ChatHub implements vscode.Disposable {
       readUi: this.deps.readUi,
       rendered,
       name,
-      localIntent: (intent) => this.localIntent(intent),
+      ...(this.localIntent ? { localIntent: this.localIntent } : {}),
       ...extra,
     });
-  }
-
-  /** `pref.set` writes a VS Code setting; the session has no access to those. */
-  private localIntent(intent: Intent): Promise<IntentResult> | undefined {
-    if (intent.kind !== "pref.set") return undefined;
-    return this.deps.setPref(intent.key, intent.value).then(
-      (ok): IntentResult =>
-        ok
-          ? { ok: true, data: null }
-          : { ok: false, error: { code: "invalid", message: `unsupported value for ${intent.key}` } },
-      (err: unknown): IntentResult => ({ ok: false, error: { code: "failed", message: errorMessage(err) } }),
-    );
   }
 
   private resolveSidebar(viewId: string, view: vscode.WebviewView): void {

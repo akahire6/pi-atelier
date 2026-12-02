@@ -6,9 +6,8 @@
 // Launcher failures become onboarding states (Pi missing / too old / no model) rather than errors.
 
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
-import { type ApprovalRule, extractUrlKeys, noDecisionReason } from "@shared/approval";
+import { extractUrlKeys, noDecisionReason } from "@shared/approval";
 import { PRODUCT_NAME } from "@shared/identity";
 import {
   BRIDGE_COMMAND,
@@ -50,6 +49,7 @@ import {
   type ChatSession,
   type ChatSessionOptions,
   type HostBridge,
+  type HostNotice,
   type IntentResult,
   isNoModelMessage,
   type Logger,
@@ -60,7 +60,7 @@ import {
   type SessionDeps,
   type Unsubscribe,
 } from "../ports";
-import { Approvals, parseStoredRules, RULES_STORAGE_KEY } from "./approvals";
+import { Approvals, hostProtectedGlobs } from "./approvals";
 import { BodyStore } from "./bodies";
 import { type Clock, realClock } from "./clock";
 import { buildTranscript } from "./entries";
@@ -69,6 +69,7 @@ import { dispatchIntent } from "./intents";
 import { done, errorReply, fail, type SessionContext } from "./intents/context";
 import { BUILTIN_COMMANDS, isThinkingLevel, slashCommands, sortLevels, toModelVM } from "./models";
 import { QueueTracker } from "./queue";
+import { RuleStore } from "./rules";
 import { RunTracker } from "./run";
 import { SnapshotStore } from "./store";
 import { type FileReader, Transcript } from "./transcript";
@@ -88,7 +89,6 @@ type SessionState = "cold" | "starting" | "handshaking" | "idle" | "running" | "
 export interface SessionInternals {
   clock?: Clock;
   readFile?: FileReader;
-  home?: string;
 }
 
 const AUTO_ALLOW_ORDER: Record<BridgeAutoAllow, number> = { readOnly: 0, nonWrites: 1, all: 2 };
@@ -120,6 +120,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   readonly transcript: Transcript;
   readonly approvals: Approvals;
   readonly extui: ExtUi;
+  readonly rules: RuleStore;
 
   private readonly clock: Clock;
   private readonly logger: Logger;
@@ -170,10 +171,10 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     this.sessionFile = options.sessionFile;
     this.clock = internals.clock ?? realClock;
     this.logger = deps.logger;
-    this.home = internals.home ?? os.homedir();
+    this.home = deps.homeDir;
 
     const trusted = deps.isWorkspaceTrusted();
-    const modes: PermissionMode[] = trusted ? [...PERMISSION_MODES] : ["ask", "plan"];
+    const modes = modesFor(trusted);
     const wanted = deps.getConfig().defaultMode;
     const initial: ChatSnapshot = {
       ...emptySnapshot(this.key, this.clock.now()),
@@ -197,15 +198,23 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       onAssistantEnd: (message) => this.onAssistantEnd(message),
       onToolEnd: (event) => this.onToolEnd(event),
     });
+    this.rules = new RuleStore({
+      workspace: deps.workspaceStorage,
+      user: deps.userStorage,
+      workspaceTrusted: () => this.deps.isWorkspaceTrusted(),
+      logger: this.logger,
+    });
     this.approvals = new Approvals({
       clock: this.clock,
       logger: this.logger,
       transcript: this.transcript,
       paths,
+      workspaceFolders: () => this.workspaceFolders(),
+      protectedGlobs: hostProtectedGlobs(this.home),
       apply: (deltas) => this.store.apply(deltas),
       mode: () => this.store.current.mode,
       workspaceTrusted: () => this.deps.isWorkspaceTrusted(),
-      storedRules: () => this.storedRules(),
+      rules: this.rules,
       toolHints: (name) => this.tools.get(name)?.hints,
       mcpOf: (name) => mcpOf(this.tools.get(name)),
       seenUrlKeys: () => this.seenUrls,
@@ -213,7 +222,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
         this.waitingApprovals = count;
         this.run.setWaiting(this.waitingApprovals + this.waitingDialogs);
       },
-      onAsk: (vm) => this.notifyIfHidden(vm.toolName, vm.title),
+      onAsk: (vm) => this.notifyIfHidden({ kind: "approvalWaiting", tool: vm.toolName, summary: vm.title }),
       stopRun: () => void this.stop(),
       newId: () => this.deps.randomHex(8),
     });
@@ -228,6 +237,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
         this.waitingDialogs = count;
         this.run.setWaiting(this.waitingApprovals + this.waitingDialogs);
       },
+      onDialog: (vm) => this.notifyIfHidden({ kind: "dialogWaiting", title: vm.title }),
     });
   }
 
@@ -280,6 +290,32 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   setVisible(visible: boolean): void {
     this.store.setVisible(visible);
     if (visible && !this.startAttempted && this.state === "cold") void this.ensureStarted();
+  }
+
+  onWorkspaceTrustChanged(trusted: boolean): void {
+    if (this.isDisposed()) return;
+    const current = this.store.current;
+    const modes = modesFor(trusted);
+    const deltas: UiDelta[] = [];
+    if (JSON.stringify(current.modes) !== JSON.stringify(modes)) deltas.push({ t: "set", key: "modes", value: modes });
+    if (!modes.includes(current.mode)) deltas.push({ t: "set", key: "mode", value: "ask" });
+    if (current.trust.workspace !== trusted) {
+      deltas.push({ t: "set", key: "trust", value: { ...current.trust, workspace: trusted } });
+    }
+    if (trusted && current.onboarding?.kind === "untrusted") deltas.push({ t: "unset", key: "onboarding" });
+    if (!trusted && !current.onboarding && this.dismissed !== "untrusted") {
+      deltas.push({ t: "set", key: "onboarding", value: { kind: "untrusted" } });
+    }
+    if (deltas.length === 0) return;
+    this.store.apply(deltas);
+    if (!modes.includes(current.mode)) this.transcript.addNotice("modeChanged", { mode: "ask" });
+    // Rules and the mode ceiling depend on trust: answer what the policy now decides on its own.
+    this.approvals.reevaluate();
+    if (this.connection()) void this.configureBridge();
+    // A running Pi keeps the project trust it was started with (`--no-approve`); tell the user once.
+    if (trusted && this.connection() && this.launchTrust === "noApprove") {
+      this.deps.actions.notifyNotice({ kind: "trustGranted" }, this.key);
+    }
   }
 
   async dispose(): Promise<void> {
@@ -525,7 +561,12 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     if (reason?.error === "bridge-missing")
       this.transcript.addNotice("bridgeMissing", undefined, "error", reason.detail);
     const error = reason?.error ?? (info.signal ? `signal:${info.signal}` : `exit:${String(info.code)}`);
-    this.recordCrash({ error, stderrTail: info.stderrTail || reason?.detail || "" });
+    const stderrTail = info.stderrTail || reason?.detail || "";
+    this.recordCrash({ error, stderrTail });
+    // Someone may be waiting for the run in another editor: say that it ended.
+    if (wasBusy && !this.store.isVisible) {
+      this.deps.actions.notifyNotice({ kind: "processCrashed", detail: lastLine(stderrTail) || error }, this.key);
+    }
   }
 
   private recordCrash(crash: { error: string; stderrTail: string }): void {
@@ -1000,8 +1041,14 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       if (!restarted.ok) return { ok: false, error: restarted.error };
       return this.send(text, delivery);
     }
+    // Checkpoints may have been switched on or off since the last run (auto mode only).
+    await this.configureBridge();
     const streaming = this.isStreaming();
-    const behavior = streaming ? (delivery === "followUp" ? "followUp" : "steer") : undefined;
+    const behavior = streaming
+      ? delivery === "auto"
+        ? this.deps.getConfig().enterWhileStreaming
+        : delivery
+      : undefined;
     if (!streaming) {
       this.transcript.expectPrompt(text);
       this.promptPending = true;
@@ -1150,9 +1197,10 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     return done();
   }
 
+  /** core.md §5.6: while checkpoints are on, edits round-trip through the gate even in auto mode. */
   private desiredAutoAllow(): BridgeAutoAllow {
-    // Checkpoints are not implemented yet; edits still round-trip in auto mode so they can be added later.
-    return this.store.current.mode === "auto" ? "nonWrites" : "readOnly";
+    if (this.store.current.mode !== "auto") return "readOnly";
+    return this.deps.getConfig().checkpointsEnabled ? "nonWrites" : "all";
   }
 
   /** core.md §5.6: keeps the bridge's local allow-list in line with the mode. */
@@ -1210,22 +1258,30 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     }
   }
 
+  /**
+   * Pi clamps the level to what the model supports, and only a real change is persisted (a
+   * `thinking_level_change` entry) and announced (`thinking_level_changed`, before the response). So the effective
+   * level is read back, and the notice row is added only when it changed.
+   */
   async setThinking(level: ThinkingLevel): Promise<IntentResult<"thinking.set">> {
     const ready = await this.ready();
     if (!ready.ok) return { ok: false, error: ready.error };
+    const before = this.store.current.model?.thinking;
     try {
       await ready.connection.request("set_thinking_level", { level });
     } catch (error) {
       return errorReply(error);
     }
+    const state = await this.optional(ready.connection.request("get_state", {}));
+    const effective = state && isThinkingLevel(state.thinkingLevel) ? state.thinkingLevel : level;
     const model = this.store.current.model;
-    if (model) {
-      const thinkingLevels = model.thinkingLevels.includes(level)
+    if (model && (model.thinking !== effective || !model.thinkingLevels.includes(effective))) {
+      const thinkingLevels = model.thinkingLevels.includes(effective)
         ? model.thinkingLevels
-        : sortLevels([...model.thinkingLevels, level]);
-      this.store.apply([{ t: "set", key: "model", value: { ...model, thinking: level, thinkingLevels } }]);
+        : sortLevels([...model.thinkingLevels, effective]);
+      this.store.apply([{ t: "set", key: "model", value: { ...model, thinking: effective, thinkingLevels } }]);
     }
-    this.transcript.addNotice("thinkingChanged", { level });
+    if (before !== effective) this.transcript.addNotice("thinkingChanged", { level: effective });
     return done();
   }
 
@@ -1266,19 +1322,20 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     }
   }
 
-  private storedRules(): ApprovalRule[] {
+  /** Workspace folders for "inside the workspace"; failures count as none (edits then ask). */
+  private workspaceFolders(): string[] {
     try {
-      return parseStoredRules(this.deps.storage.get<unknown>(RULES_STORAGE_KEY));
+      return this.deps.workspaceFolders();
     } catch (error) {
-      this.logger.warn("reading stored approval rules failed", error);
+      this.logger.warn("reading the workspace folders failed", error);
       return [];
     }
   }
 
-  private notifyIfHidden(toolName: string, title: string): void {
+  /** Something waits for the user while the chat is not visible (`approval.notifyWhenHidden`). */
+  private notifyIfHidden(notice: HostNotice): void {
     if (this.store.isVisible || !this.deps.getConfig().notifyWhenHidden) return;
-    // TODO(l10n): HostActions.notify takes a finished sentence; this module cannot import vscode.l10n.
-    this.deps.actions.notify("info", `Pi is waiting for your approval: ${toolName} ${title}`.trim());
+    this.deps.actions.notifyNotice(notice, this.key);
   }
 
   private updateTitle(): void {
@@ -1302,6 +1359,16 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       }
     }
   }
+}
+
+/** Modes the user may pick: all of them in a trusted workspace, only `ask` and `plan` otherwise (core.md §10.4). */
+function modesFor(trusted: boolean): PermissionMode[] {
+  return trusted ? [...PERMISSION_MODES] : ["ask", "plan"];
+}
+
+function lastLine(text: string): string {
+  const lines = text.trim().split(/\r?\n/);
+  return lines[lines.length - 1]?.trim() ?? "";
 }
 
 function maxAutoAllow(a: BridgeAutoAllow, b: BridgeAutoAllow): BridgeAutoAllow {

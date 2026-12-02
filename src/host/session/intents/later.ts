@@ -19,7 +19,6 @@ export const LATER_INTENTS = [
   "approval.openDiff",
   "open.diff",
   "dialog.openInEditor",
-  "pref.set",
 ] as const satisfies readonly IntentKind[];
 
 type LaterKind = (typeof LATER_INTENTS)[number];

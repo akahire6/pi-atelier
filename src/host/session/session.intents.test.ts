@@ -404,6 +404,12 @@ describe("model, thinking and other intents", () => {
     expect(await h.intent({ kind: "thinking.set", level: "high" })).toEqual({ ok: true, data: null });
     expect(h.snap.model?.thinking).toBe("high");
     expect(h.lastRow("notice")).toMatchObject({ code: "thinkingChanged", params: { level: "high" } });
+    // Pi clamps an unsupported level and reports no change: no second notice, and the effective level stays.
+    const notices = h.rows().filter((r) => r.kind === "notice").length;
+    expect(await h.intent({ kind: "thinking.set", level: "max" })).toEqual({ ok: true, data: null });
+    expect(h.snap.model?.thinking).toBe("high");
+    expect(h.snap.model?.thinkingLevels).not.toContain("max");
+    expect(h.rows().filter((r) => r.kind === "notice")).toHaveLength(notices);
     h.emit({ type: "thinking_level_changed", level: "low" });
     expect(h.snap.model?.thinking).toBe("low");
     h.expectMirrored();
@@ -482,10 +488,6 @@ describe("model, thinking and other intents", () => {
       ok: true,
       data: null,
     });
-    expect(await h.intent({ kind: "onboarding.action", action: "pickPiPath" })).toMatchObject({
-      ok: false,
-      error: { code: "failed" },
-    });
     expect(await h.intent({ kind: "bash.abort" })).toEqual({ ok: true, data: null });
     expect(await h.intent({ kind: "retry.abort" })).toEqual({ ok: true, data: null });
   });
@@ -507,11 +509,51 @@ describe("model, thinking and other intents", () => {
       "approval.openDiff": { kind: "approval.openDiff", id: "a" },
       "open.diff": { kind: "open.diff", toolCallId: "t" },
       "dialog.openInEditor": { kind: "dialog.openInEditor", id: "d" },
-      "pref.set": { kind: "pref.set", key: "density", value: "focus" },
     };
     for (const kind of LATER_INTENTS) {
       const result = await h.intent(samples[kind] as never);
       expect(result).toEqual({ ok: false, error: { code: "failed", message: `${kind} is not available yet` } });
     }
+  });
+
+  it("leaves pref.set to the VS Code layer", async () => {
+    const h = await createHarness();
+    expect(await h.intent({ kind: "pref.set", key: "density", value: "focus" })).toMatchObject({
+      ok: false,
+      error: { code: "invalid" },
+    });
+    expect(h.actions.calls).toEqual([]);
+  });
+});
+
+describe("onboarding actions", () => {
+  it("opens the install guide and the trust editor, and refuses server detection for now", async () => {
+    const h = await createHarness();
+    expect(await h.intent({ kind: "onboarding.action", action: "openInstallGuide" })).toEqual({ ok: true, data: null });
+    expect(await h.intent({ kind: "onboarding.action", action: "manageTrust" })).toEqual({ ok: true, data: null });
+    expect(await h.intent({ kind: "onboarding.action", action: "detectServers" })).toMatchObject({
+      ok: false,
+      error: { code: "failed" },
+    });
+    expect(h.actions.calls.map((c) => c.name)).toEqual(["openInstallGuide", "manageTrust"]);
+  });
+
+  it("looks for Pi again after the user picked an executable, and not when they cancelled", async () => {
+    const h = await createHarness({
+      launcher: { locate: { ok: false, failure: { reason: "notFound", searched: ["PATH"] } } },
+    });
+    expect(h.snap.onboarding?.kind).toBe("piMissing");
+    expect(await h.intent({ kind: "onboarding.action", action: "pickPiPath" })).toEqual({ ok: true, data: null });
+    expect(h.launcher.invalidated).toBe(0);
+    expect(h.snap.onboarding?.kind).toBe("piMissing");
+
+    h.actions.pickResult = true;
+    h.launcher.options.locate = { ok: true };
+    expect(await h.intent({ kind: "onboarding.action", action: "pickPiPath" })).toEqual({ ok: true, data: null });
+    await h.settle();
+    expect(h.launcher.invalidated).toBe(1);
+    expect(h.snap.onboarding).toBeUndefined();
+    expect(h.snap.link.state).toBe("ready");
+    h.expectMirrored();
   });
 });

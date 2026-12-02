@@ -8,6 +8,7 @@ import * as vscode from "vscode";
 import type { PiSettings, SessionConfig } from "./ports";
 import {
   type ChatLocationPref,
+  CONFIG_KEYS,
   type ConfigGet,
   parsePref,
   readPiSettings,
@@ -72,4 +73,9 @@ export async function setUiPref(key: UiPrefKey, value: string): Promise<boolean>
   if (!pref) return false;
   await section().update(pref.configKey, pref.value, vscode.ConfigurationTarget.Global);
   return true;
+}
+
+/** Saves the `pi` executable the user picked (`piAtelier.pi.path`, machine scope, so user settings). */
+export async function setPiPath(executable: string): Promise<void> {
+  await section().update(CONFIG_KEYS.piPath, executable, vscode.ConfigurationTarget.Global);
 }

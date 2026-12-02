@@ -5,8 +5,14 @@ import path from "node:path";
 import { DIFF_SCHEME } from "@shared/identity";
 import type { SettingsTab } from "@shared/protocol/intents";
 import * as vscode from "vscode";
-import type { DiffRequest, HostActions, Logger, PiSettings } from "./ports";
+import type { DiffRequest, HostActions, HostNotice, Logger, PiSettings } from "./ports";
 import { buildPiTerminalCommand, isAllowedExternalLink, shellKindOf, terminalProgram } from "./webview/helpers";
+
+/** Pi's installation instructions (the `openInstallGuide` onboarding action). */
+export const PI_INSTALL_URL = "https://pi.dev";
+
+/** An identical notice shown again within this time is dropped (several chats reporting the same thing). */
+const NOTICE_REPEAT_MS = 3_000;
 
 /**
  * Scheme of the interim read-only diff documents. The diff lane owns `pia-diff` (with accept / reject in the
@@ -24,6 +30,38 @@ export interface HostActionsDeps {
   piSettings(): PiSettings;
   /** The resolved Pi executable, or undefined when it cannot be found. */
   locatePi(): Promise<string | undefined>;
+  /** Shows the chat with this key (the "Show" button of a notification). */
+  revealChat(chatKey: string): void;
+  /** Writes `piAtelier.pi.path`. */
+  setPiPath(executable: string): Promise<void>;
+  /** `piAtelier.pi.path` was changed from here: forget the cached binary and look again. */
+  onPiPathChanged(): void;
+  now?(): number;
+}
+
+/** Localized text and severity of a notice. Raw fields (tool, path, command, stderr) are inserted as they are. */
+export function noticeMessage(notice: HostNotice): { level: "info" | "warning" | "error"; message: string } {
+  switch (notice.kind) {
+    case "approvalWaiting":
+      return {
+        level: "info",
+        message:
+          notice.summary.trim() === "" || notice.summary === notice.tool
+            ? vscode.l10n.t("Pi is waiting for your approval: {0}", notice.tool)
+            : vscode.l10n.t("Pi is waiting for your approval: {0} {1}", notice.tool, notice.summary),
+      };
+    case "dialogWaiting":
+      return { level: "info", message: vscode.l10n.t("A Pi extension is waiting for your answer: {0}", notice.title) };
+    case "processCrashed":
+      return { level: "error", message: vscode.l10n.t("Pi stopped unexpectedly: {0}", notice.detail) };
+    case "trustGranted":
+      return {
+        level: "info",
+        message: vscode.l10n.t(
+          "The workspace is now trusted. Project resources (.pi settings, extensions, MCP servers) load the next time Pi starts; restart Pi in an open chat to use them now.",
+        ),
+      };
+  }
 }
 
 export interface HostActionsHandle {
@@ -34,6 +72,8 @@ export interface HostActionsHandle {
 export function createHostActions(deps: HostActionsDeps): HostActionsHandle {
   const diffDocuments = new Map<string, string>();
   let diffCounter = 0;
+  const recentNotices = new Map<string, number>();
+  const now = () => deps.now?.() ?? Date.now();
   const subscriptions: vscode.Disposable[] = [
     vscode.workspace.registerTextDocumentContentProvider(READONLY_DIFF_SCHEME, {
       provideTextDocumentContent: (uri) => diffDocuments.get(uri.toString()) ?? "",
@@ -114,14 +154,49 @@ export function createHostActions(deps: HostActionsDeps): HostActionsHandle {
       terminal.sendText(buildPiTerminalCommand(terminalProgram(located), sessionFile, shell), true);
     },
 
-    notify(level, message) {
+    notifyNotice(notice, chatKey) {
+      const { level, message } = noticeMessage(notice);
+      const at = now();
+      for (const [text, shownAt] of recentNotices) if (at - shownAt >= NOTICE_REPEAT_MS) recentNotices.delete(text);
+      if (recentNotices.has(message)) return;
+      recentNotices.set(message, at);
       const show =
         level === "error"
           ? vscode.window.showErrorMessage
           : level === "warning"
             ? vscode.window.showWarningMessage
             : vscode.window.showInformationMessage;
-      void show(message);
+      const reveal = vscode.l10n.t("Show");
+      void Promise.resolve(show(message, reveal)).then(
+        (choice) => {
+          if (choice === reveal) deps.revealChat(chatKey);
+        },
+        (err: unknown) => deps.logger.warn(`showing a notification failed: ${String(err)}`),
+      );
+    },
+
+    async pickPiPath() {
+      const picked = await vscode.window.showOpenDialog({
+        canSelectFiles: true,
+        canSelectFolders: false,
+        canSelectMany: false,
+        title: vscode.l10n.t("Select the pi executable"),
+        openLabel: vscode.l10n.t("Use This File"),
+      });
+      const file = picked?.[0];
+      if (!file) return false;
+      await deps.setPiPath(file.fsPath);
+      deps.logger.info(`piAtelier.pi.path set to ${file.fsPath}`);
+      deps.onPiPathChanged();
+      return true;
+    },
+
+    async openInstallGuide() {
+      await vscode.env.openExternal(vscode.Uri.parse(PI_INSTALL_URL, true));
+    },
+
+    async manageTrust() {
+      await vscode.commands.executeCommand("workbench.trust.manage");
     },
   };
 

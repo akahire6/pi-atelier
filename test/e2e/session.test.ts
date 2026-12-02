@@ -1,0 +1,833 @@
+// The vertical slice: the REAL chat session (createChatSessionFactory) on the REAL launcher, host bridge and
+// bundled bridge extension, driving the REAL Pi (node_modules/.bin/pi) in a temp sandbox against the scripted
+// model server. Run `node esbuild.mjs` first (the session gets dist/pi-extensions/bridge.mjs).
+//
+// The session is driven only through `handleIntent` and observed only through `snapshot()` and its delta
+// batches, applied to a mirror with the shared `applyBatch`; every test ends by asserting mirror == snapshot.
+// To check the assumptions below, a launcher wrapper also records the raw Pi events (read only) and, in two
+// places, sends a read-only or deliberately out-of-band command on the live connection.
+//
+// Assumptions of the session code, checked against Pi 1.0.2:
+//  (a) message_start / message_end carry the same `message.timestamp`, and it equals the `message.timestamp`
+//      of the persisted entry, which is what live rows are matched on. CONFIRMED for user and assistant
+//      messages. The entry's own `timestamp` (ISO string) is when the entry was appended (at or after the
+//      message's time), so it cannot be used for matching; the session matches on `message.timestamp` only.
+//  (b) RPC `bash` output (`bash_execution_update`) belongs to the single running `!cmd`. CONFIRMED: every update
+//      repeats the id of the `bash` command (rpc.md), the agent's own bash tool never emits them, and the
+//      session allows one `!cmd` at a time.
+//  (c) A `prompt` with `streamingBehavior` is accepted while idle. CONFIRMED: Pi ignores the field when not
+//      streaming and starts a run (disposition "started"), so re-queueing after the run ended is safe.
+//  (d) Bash partial results (`tool_execution_update.partialResult`) carry the whole output so far. CONFIRMED:
+//      each update's text extends the previous one.
+//  (e) `queue_update` (with the item removed) arrives before the dequeued user message. CONFIRMED for steering
+//      and follow-up messages; the user rows get `via: "steer"` / `via: "followUp"`.
+//  (f) The session's missed-gate detection (`requiresGate`) never flags a call the bridge's `autoAllows` let
+//      through. CONFIRMED by reading both (src/pi-extensions/bridge/policy.ts, chatSession.ts): for every
+//      `autoAllow` the host's set of "must have been gated" calls is a subset of what the bridge gates (the host
+//      is more lenient for read-only names and for `readOnly` hints without `openWorld: false`). Exercised
+//      here: read in ask, bash and edit in auto with checkpoints on (`nonWrites`) and off (`all`) — the
+//      process is never stopped and no `bridgeMissing` notice appears.
+//  (g) `thinking_level_changed` follows `set_thinking_level`. PARTLY WRONG: Pi emits it (before the response)
+//      only when the effective level changes, and it clamps an unsupported level to the model's levels. The
+//      session used to show the requested level and always add a notice. FIXED: it now reads the effective
+//      level back (`get_state`) and adds the notice only on a real change.
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { isBridgeDialog } from "@shared/protocol/bridge";
+import { applyBatch, type DeltaIssue } from "@shared/protocol/delta";
+import type { PiEvent, RpcExtensionUIRequest } from "@shared/protocol/pi-rpc";
+import type {
+  AssistantRowVM,
+  BodyRef,
+  ChatSnapshot,
+  DiffVM,
+  RowVM,
+  ToolCallVM,
+  UserBashRowVM,
+  UserRowVM,
+} from "@shared/protocol/viewmodel";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createHostBridge } from "../../src/host/bridge";
+import { createPiLauncherWith } from "../../src/host/pi";
+import type {
+  ChatSession,
+  HostActions,
+  HostNotice,
+  KeyValueStore,
+  Logger,
+  PiConnection,
+  PiLauncher,
+  PiLaunchOptions,
+  PiSettings,
+  SessionConfig,
+} from "../../src/host/ports";
+import { createChatSessionFactory } from "../../src/host/session";
+import {
+  lastUserText,
+  type MockOpenAIServer,
+  messagesByRole,
+  messageText,
+  type RecordedRequest,
+  startMockOpenAIServer,
+  text,
+  thinking,
+  toolCall,
+  toolResults,
+} from "../mocks/openai-server";
+import { assertNotRealPiHome, builtExtension, createPiSandbox, type PiSandbox, REPO_ROOT } from "../mocks/pi-harness";
+
+const PI_BIN = path.join(REPO_ROOT, "node_modules/.bin/pi");
+const DEBUG = process.env.DEBUG_SESSION === "1";
+
+// ---------------------------------------------------------------------------------------------------------
+// Test rig
+// ---------------------------------------------------------------------------------------------------------
+
+/** Wraps the real launcher to keep the connections and a read-only log of what Pi sent. */
+class TapLauncher implements PiLauncher {
+  readonly launches: PiLaunchOptions[] = [];
+  readonly connections: PiConnection[] = [];
+  readonly events: PiEvent[] = [];
+  readonly uiRequests: RpcExtensionUIRequest[] = [];
+
+  constructor(private readonly inner: PiLauncher) {}
+
+  locate() {
+    return this.inner.locate();
+  }
+  invalidate(): void {
+    this.inner.invalidate();
+  }
+  async launch(options: PiLaunchOptions): Promise<PiConnection> {
+    this.launches.push(options);
+    const connection = await this.inner.launch(options);
+    // Subscribed synchronously after launch(), like the session: the early records reach every listener.
+    connection.onEvent((event) => this.events.push(event));
+    connection.onUiRequest((request) => this.uiRequests.push(request));
+    this.connections.push(connection);
+    return connection;
+  }
+  get connection(): PiConnection {
+    const last = this.connections.at(-1);
+    if (!last) throw new Error("Pi was never launched");
+    return last;
+  }
+  /** Gate dialogs the bridge sent (the only `input` requests with its marker). */
+  gateCount(): number {
+    return this.uiRequests.filter((r) => isBridgeDialog(r)).length;
+  }
+}
+
+class MemoryStore implements KeyValueStore {
+  readonly data = new Map<string, unknown>();
+  get<T>(key: string): T | undefined {
+    return this.data.get(key) as T | undefined;
+  }
+  async set(key: string, value: unknown): Promise<void> {
+    this.data.set(key, value);
+  }
+}
+
+class FakeActions implements HostActions {
+  readonly calls: { name: string; args: unknown[] }[] = [];
+  /** What `pickPiPath` does: the VS Code layer writes the setting, then the launcher is invalidated. */
+  onPick: () => boolean = () => false;
+  private record(name: string, ...args: unknown[]): void {
+    this.calls.push({ name, args });
+  }
+  async openFile(file: string) {
+    this.record("openFile", file);
+  }
+  async openLink(url: string) {
+    this.record("openLink", url);
+    return true;
+  }
+  async copyToClipboard(value: string) {
+    this.record("copyToClipboard", value);
+  }
+  async openDiff(request: unknown) {
+    this.record("openDiff", request);
+  }
+  async openSettings(tab?: string) {
+    this.record("openSettings", tab);
+  }
+  showLogs() {
+    this.record("showLogs");
+  }
+  async openInTerminal(cwd: string, file: string | undefined) {
+    this.record("openInTerminal", cwd, file);
+  }
+  notifyNotice(notice: HostNotice, chatKey: string) {
+    this.record("notifyNotice", notice, chatKey);
+  }
+  async pickPiPath() {
+    this.record("pickPiPath");
+    return this.onPick();
+  }
+  async openInstallGuide() {
+    this.record("openInstallGuide");
+  }
+  async manageTrust() {
+    this.record("manageTrust");
+  }
+}
+
+/** The webview's side: applies every batch with the shared `applyBatch`. */
+class Mirror {
+  snapshot: ChatSnapshot;
+  readonly issues: DeltaIssue[] = [];
+  gaps = 0;
+  batches = 0;
+  private readonly watchers: ((snapshot: ChatSnapshot) => void)[] = [];
+
+  constructor(private readonly session: ChatSession) {
+    this.snapshot = session.snapshot();
+    session.onBatch((batch) => {
+      this.batches += 1;
+      const result = applyBatch(this.snapshot, batch, (issue) => this.issues.push(issue));
+      if (result.status === "gap") {
+        this.gaps += 1;
+        this.snapshot = session.snapshot();
+      } else {
+        this.snapshot = result.snapshot;
+      }
+      for (const watch of this.watchers) watch(this.snapshot);
+    });
+    session.onSnapshotInvalidated(() => {
+      this.snapshot = session.snapshot();
+      for (const watch of this.watchers) watch(this.snapshot);
+    });
+  }
+
+  /** Runs on every state the webview would have rendered. */
+  watch(fn: (snapshot: ChatSnapshot) => void): void {
+    this.watchers.push(fn);
+  }
+
+  expectInSync(): void {
+    const host = this.session.snapshot(); // emits pending deltas first
+    expect(this.issues).toEqual([]);
+    expect(this.gaps).toBe(0);
+    expect(this.snapshot).toEqual(host);
+  }
+}
+
+interface RigOptions {
+  files?: Record<string, string>;
+  piPath?: string;
+  config?: Partial<SessionConfig>;
+  /** Do not wait for Pi to be ready. */
+  noWait?: boolean;
+}
+
+interface Rig {
+  session: ChatSession;
+  mirror: Mirror;
+  launcher: TapLauncher;
+  actions: FakeActions;
+  config: SessionConfig;
+  settings: PiSettings;
+  sandbox: PiSandbox;
+  logLines: string[];
+}
+
+let server: MockOpenAIServer;
+let bridgePath = "";
+const rigs: Rig[] = [];
+
+beforeAll(() => {
+  bridgePath = builtExtension("bridge");
+});
+
+beforeEach(async () => {
+  server = await startMockOpenAIServer();
+});
+
+afterEach(async () => {
+  for (const r of rigs.splice(0)) {
+    // (f): nothing in any test may have stopped a healthy process as "bridge missing".
+    const missing = r.session.snapshot().rows.some((row) => row.kind === "notice" && row.code === "bridgeMissing");
+    const flagged = r.logLines.filter((line) => /without passing the approval bridge|not loaded/.test(line));
+    if (DEBUG) console.log(r.logLines.join("\n"));
+    await r.session.dispose();
+    r.sandbox.cleanup();
+    expect(missing).toBe(false);
+    expect(flagged).toEqual([]);
+  }
+  await server.close();
+});
+
+async function rig(options: RigOptions = {}): Promise<Rig> {
+  const sandbox = createPiSandbox({
+    baseUrl: server.baseUrl,
+    model: { reasoning: true },
+    files: options.files ?? {},
+  });
+  assertNotRealPiHome(sandbox.agentDir, "agent dir");
+  assertNotRealPiHome(sandbox.home, "home");
+  const logLines: string[] = [];
+  const log =
+    (level: string) =>
+    (message: string, ...data: unknown[]) => {
+      logLines.push(`${level} ${message}${data.length ? ` ${data.map((d) => String(d)).join(" ")}` : ""}`);
+    };
+  const logger: Logger = { debug: log("debug"), info: log("info"), warn: log("warn"), error: log("error") };
+  const settings: PiSettings = { path: options.piPath ?? PI_BIN, extraArgs: [], env: {} };
+  const launcher = new TapLauncher(
+    createPiLauncherWith(
+      { getSettings: () => settings, logger, minimumVersion: "1.0.2" },
+      {
+        // The hermetic sandbox environment stands in for the extension host's; no login shell is consulted.
+        processEnv: sandbox.env,
+        homedir: sandbox.home,
+        loadShellEnv: async () => undefined,
+        knownDirs: async () => [],
+      },
+    ),
+  );
+  const actions = new FakeActions();
+  const config: SessionConfig = {
+    defaultMode: "ask",
+    notifyWhenHidden: true,
+    enterWhileStreaming: "steer",
+    checkpointsEnabled: true,
+    ...options.config,
+  };
+  const factory = createChatSessionFactory({
+    launcher,
+    createBridge: createHostBridge,
+    actions,
+    logger,
+    getExtensionPaths: () => [bridgePath],
+    getConfig: () => ({ ...config }),
+    isWorkspaceTrusted: () => true,
+    workspaceFolders: () => [sandbox.cwd],
+    homeDir: sandbox.home,
+    workspaceStorage: new MemoryStore(),
+    userStorage: new MemoryStore(),
+    randomHex: (bytes) => randomBytes(bytes).toString("hex"),
+  });
+  const session = factory.create({ cwd: sandbox.cwd });
+  const mirror = new Mirror(session);
+  const r: Rig = { session, mirror, launcher, actions, config, settings, sandbox, logLines };
+  rigs.push(r);
+  session.setVisible(true);
+  if (!options.noWait) await until("Pi ready", () => session.snapshot().link.state === "ready");
+  return r;
+}
+
+async function until<T>(what: string, check: () => T | undefined | null | false, timeoutMs = 20_000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = check();
+    if (value !== undefined && value !== null && value !== false) return value;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for: ${what}`);
+    await sleep(20);
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Idle, and every user / assistant row has its session entry. */
+async function settled(r: Rig, timeoutMs?: number): Promise<ChatSnapshot> {
+  return until(
+    "the run to settle and rows to get their entries",
+    () => {
+      const snap = r.session.snapshot();
+      const rows = snap.rows.filter((row) => row.kind === "user" || row.kind === "assistant");
+      return snap.run.phase === "idle" && !r.session.busy && rows.every((row) => row.entryId !== undefined)
+        ? snap
+        : undefined;
+    },
+    timeoutMs,
+  );
+}
+
+async function send(r: Rig, message: string, delivery: "auto" | "steer" | "followUp" = "auto") {
+  const result = await r.session.handleIntent({ kind: "send", text: message, delivery });
+  if (!result.ok) throw new Error(`send failed: ${result.error.code}: ${result.error.message}`);
+  return result.data;
+}
+
+function rowsOf<K extends RowVM["kind"]>(snap: ChatSnapshot, kind: K): Extract<RowVM, { kind: K }>[] {
+  return snap.rows.filter((row): row is Extract<RowVM, { kind: K }> => row.kind === kind);
+}
+
+function toolCalls(snap: ChatSnapshot): ToolCallVM[] {
+  return rowsOf(snap, "assistant").flatMap((row) =>
+    row.blocks.flatMap((block) => (block.kind === "tool" ? [block.call] : [])),
+  );
+}
+
+function toolOf(snap: ChatSnapshot, id: string): ToolCallVM {
+  const call = toolCalls(snap).find((c) => c.id === id);
+  if (!call) throw new Error(`no tool card ${id}`);
+  return call;
+}
+
+async function bodyText(r: Rig, body: BodyRef | undefined): Promise<string> {
+  if (!body) return "";
+  if ("inline" in body) return body.inline.map((b) => (b.t === "text" ? b.text : "")).join("");
+  const got = await r.session.handleIntent({ kind: "body.get", key: body.deferred.key });
+  if (!got.ok) throw new Error(`body.get failed: ${got.error.message}`);
+  return got.data.blocks.map((b) => (b.t === "text" ? b.text : "")).join("");
+}
+
+/** The new file content a DiffVM describes, given the old content. */
+function applyDiff(before: string, diff: DiffVM): string {
+  const old = before === "" ? [] : before.replace(/\n$/, "").split("\n");
+  const out: string[] = [];
+  let at = 0; // index into `old`
+  for (const hunk of diff.hunks) {
+    const start = Math.max(0, hunk.oldStart - 1);
+    while (at < start) out.push(old[at++] ?? "");
+    for (const line of hunk.lines) {
+      if (line.t === "ctx") {
+        out.push(old[at++] ?? line.text);
+      } else if (line.t === "del") {
+        at++;
+      } else {
+        out.push(line.text);
+      }
+    }
+  }
+  while (at < old.length) out.push(old[at++] ?? "");
+  return `${out.join("\n")}\n`;
+}
+
+/** The `index`-th (0-based) request the model server received. */
+function request(index: number): RecordedRequest {
+  const found = server.requests[index];
+  if (!found) throw new Error(`the model server got no request #${index + 1}`);
+  return found;
+}
+
+function userTexts(snap: ChatSnapshot): { text: string; via: UserRowVM["via"] }[] {
+  return rowsOf(snap, "user").map((row) => ({ text: row.text, via: row.via }));
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------------------------------------
+
+describe("chat session on the real Pi", () => {
+  it("streams thinking and text, settles with entry ids and local-LLM figures (a)", async () => {
+    server.enqueue([
+      thinking("Let me think about the greeting.", { chunkSize: 4, delayMs: 10 }),
+      text("Hello from the mock model, streamed in pieces.", { chunkSize: 3, delayMs: 10 }),
+    ]);
+    const r = await rig();
+    let textAppendsSeen = 0;
+    let lastText = "";
+    r.mirror.watch((snap) => {
+      const block = rowsOf(snap, "assistant")
+        .at(-1)
+        ?.blocks.find((b) => b.kind === "text");
+      if (block?.kind === "text" && block.text !== lastText && !block.done) {
+        textAppendsSeen += 1;
+        lastText = block.text;
+      }
+    });
+
+    expect(await send(r, "Say hello")).toEqual({ disposition: "started" });
+    const snap = await settled(r);
+
+    expect(textAppendsSeen).toBeGreaterThan(2);
+    expect(userTexts(snap)).toEqual([{ text: "Say hello", via: "prompt" }]);
+    const assistant = rowsOf(snap, "assistant");
+    expect(assistant).toHaveLength(1);
+    const row = assistant[0] as AssistantRowVM;
+    expect(row).toMatchObject({ status: "stop", entryId: expect.any(String) });
+    expect(row.blocks).toEqual([
+      expect.objectContaining({ kind: "thinking", text: "Let me think about the greeting.", done: true }),
+      { kind: "text", text: "Hello from the mock model, streamed in pieces.", done: true },
+    ]);
+    expect(row.perf?.ttftMs).toEqual(expect.any(Number));
+    expect(row.perf?.tokPerSec).toBeGreaterThan(0);
+    expect(rowsOf(snap, "user")[0]?.entryId).toEqual(expect.any(String));
+    expect(snap.session?.file).toEqual(expect.stringContaining(r.sandbox.agentDir));
+    expect(r.session.title).toBe("Say hello");
+
+    // (a) Live rows are matched to entries by `message.timestamp`.
+    const { entries } = await r.launcher.connection.request("get_entries", {});
+    const ends = r.launcher.events.filter((e) => e.type === "message_end") as unknown as {
+      message: { role: string; timestamp: number };
+    }[];
+    const starts = r.launcher.events.filter((e) => e.type === "message_start") as unknown as {
+      message: { role: string; timestamp: number };
+    }[];
+    for (const role of ["user", "assistant"]) {
+      const start = starts.find((e) => e.message.role === role);
+      const end = ends.find((e) => e.message.role === role);
+      const persisted = entries.find(
+        (e) => e.type === "message" && (e as { message?: { role?: string } }).message?.role === role,
+      ) as unknown as { timestamp: string; message: { timestamp: number } };
+      expect(start?.message.timestamp, role).toBe(end?.message.timestamp);
+      expect(persisted.message.timestamp, role).toBe(end?.message.timestamp);
+      // The entry's own timestamp is when it was appended, not the message's time.
+      expect(Date.parse(persisted.timestamp), role).toBeGreaterThanOrEqual(persisted.message.timestamp);
+    }
+    r.mirror.expectInSync();
+  });
+
+  it("runs read on its own, asks for bash, and sends the user's feedback with a denial", async () => {
+    server.enqueue(
+      [toolCall("read", { path: "notes.txt" }, { id: "call_read" })],
+      [toolCall("bash", { command: "echo pia-bash-ok" }, { id: "call_bash" })],
+      [toolCall("bash", { command: "rm -rf build" }, { id: "call_rm" })],
+      [text("Understood, I will keep it.")],
+    );
+    const r = await rig({ files: { "notes.txt": "hello notes\n" } });
+    await send(r, "Look around");
+
+    const first = await until("the bash approval", () => r.session.snapshot().approvals[0]);
+    expect(first).toMatchObject({ kind: "bash", toolCallId: "call_bash", command: "echo pia-bash-ok" });
+    expect(first.cwd).toBe(r.sandbox.cwd);
+    const read = toolOf(r.session.snapshot(), "call_read");
+    expect(read.phase).toBe("done");
+    expect(await bodyText(r, read.result?.body)).toContain("hello notes");
+    expect(toolOf(r.session.snapshot(), "call_bash").phase).toBe("approval");
+    expect(await r.session.handleIntent({ kind: "approval.resolve", id: first.id, decision: "allow" })).toEqual({
+      ok: true,
+      data: null,
+    });
+
+    const second = await until("the rm approval", () =>
+      r.session.snapshot().approvals.find((a) => a.toolCallId === "call_rm"),
+    );
+    await r.session.handleIntent({
+      kind: "approval.resolve",
+      id: second.id,
+      decision: "deny",
+      feedback: "Keep the build folder",
+    });
+    const snap = await settled(r);
+
+    expect(server.requests).toHaveLength(4);
+    const result = (index: number, id: string) => toolResults(request(index)).find((t) => t.toolCallId === id)?.text;
+    expect(result(2, "call_bash")).toContain("pia-bash-ok");
+    expect(result(3, "call_rm")).toBe("The user rejected this command. User feedback: Keep the build folder");
+    const bash = toolOf(snap, "call_bash");
+    expect(bash.phase).toBe("done");
+    expect(await bodyText(r, bash.result?.body)).toContain("pia-bash-ok");
+    expect(toolOf(snap, "call_rm")).toMatchObject({
+      phase: "denied",
+      denied: { by: "user", feedback: "Keep the build folder" },
+    });
+    expect(snap.approvals).toEqual([]);
+    expect(r.launcher.gateCount()).toBe(2); // read passed the bridge on its own (f)
+    r.mirror.expectInSync();
+  });
+
+  it("shows the exact edit as a diff that matches what Pi writes; acceptEdits runs it without asking", async () => {
+    const before = "alpha\nbeta\ngamma\n";
+    server.enqueue(
+      [toolCall("edit", { path: "src/app.txt", edits: [{ oldText: "beta", newText: "BETA" }] }, { id: "call_e1" })],
+      [text("Edited.")],
+    );
+    const r = await rig({ files: { "src/app.txt": before } });
+    await send(r, "Capitalize beta");
+    const approval = await until("the edit approval", () => r.session.snapshot().approvals[0]);
+    expect(approval).toMatchObject({ kind: "edit", toolCallId: "call_e1", title: "src/app.txt" });
+    const diff = approval.diff;
+    if (!diff) throw new Error("the approval has no diff");
+    expect(diff).toMatchObject({ added: 1, removed: 1, isNew: false });
+    const proposed = applyDiff(before, diff);
+    expect(fs.readFileSync(path.join(r.sandbox.cwd, "src/app.txt"), "utf8")).toBe(before); // not written yet
+    await r.session.handleIntent({ kind: "approval.resolve", id: approval.id, decision: "allow" });
+    let snap = await settled(r);
+    expect(fs.readFileSync(path.join(r.sandbox.cwd, "src/app.txt"), "utf8")).toBe(proposed);
+    expect(proposed).toBe("alpha\nBETA\ngamma\n");
+    expect(toolOf(snap, "call_e1")).toMatchObject({ phase: "done", preview: { t: "diff", final: true } });
+
+    // acceptEdits: the same kind of edit inside the workspace runs without an approval.
+    expect(await r.session.handleIntent({ kind: "mode.set", mode: "acceptEdits" })).toEqual({ ok: true, data: null });
+    let asked = false;
+    r.mirror.watch((s) => {
+      if (s.approvals.length > 0) asked = true;
+    });
+    server.enqueue(
+      [toolCall("edit", { path: "src/app.txt", edits: [{ oldText: "gamma", newText: "GAMMA" }] }, { id: "call_e2" })],
+      [text("Edited again.")],
+    );
+    await send(r, "Capitalize gamma");
+    snap = await settled(r);
+    expect(asked).toBe(false);
+    expect(fs.readFileSync(path.join(r.sandbox.cwd, "src/app.txt"), "utf8")).toBe("alpha\nBETA\nGAMMA\n");
+    expect(toolOf(snap, "call_e2").phase).toBe("done");
+    expect(rowsOf(snap, "notice").map((n) => n.code)).toEqual(["modeChanged"]);
+    r.mirror.expectInSync();
+  });
+
+  it("steers a running agent and edits a queued follow-up before it is delivered (c, e)", async () => {
+    server.enqueue(
+      [
+        text("Working on it, slowly and carefully. ".repeat(2), { chunkSize: 2, delayMs: 40 }),
+        toolCall("read", { path: "notes.txt" }, { id: "call_r" }),
+      ],
+      (req) => [text(`Steered by: ${lastUserText(req)}`)],
+      (req) => [text(`Following up on: ${lastUserText(req)}`)],
+    );
+    const r = await rig({ files: { "notes.txt": "hello\n" } });
+    await send(r, "Start working");
+    await until("the answer to start streaming", () => r.session.snapshot().run.phase === "generating");
+
+    expect(await send(r, "Steer: also check the tests")).toEqual({ disposition: "queued" });
+    expect(await send(r, "Follow up: write a draft", "followUp")).toEqual({ disposition: "queued" });
+    const queued = await until("the follow-up in the queue", () => r.session.snapshot().queue.followUp[0]);
+    expect(r.session.snapshot().run.phase).not.toBe("idle"); // still streaming turn 1
+    expect(
+      await r.session.handleIntent({ kind: "queue.edit", id: queued.id, text: "Follow up: write the final draft" }),
+    ).toEqual({ ok: true, data: null });
+    const snap = await settled(r);
+
+    expect(server.requests).toHaveLength(3);
+    expect(lastUserText(request(1))).toBe("Steer: also check the tests");
+    expect(lastUserText(request(2))).toBe("Follow up: write the final draft");
+    const everyUserText = server.requests.flatMap((req) => messagesByRole(req, "user").map((m) => messageText(m)));
+    expect(everyUserText).not.toContain("Follow up: write a draft");
+    expect(userTexts(snap)).toEqual([
+      { text: "Start working", via: "prompt" },
+      { text: "Steer: also check the tests", via: "steer" },
+      { text: "Follow up: write the final draft", via: "followUp" },
+    ]);
+    expect(snap.queue).toEqual({ steering: [], followUp: [] });
+
+    // (e) The queue_update that removes an item comes before the user message it becomes.
+    for (const [message, list] of [
+      ["Steer: also check the tests", "steering"],
+      ["Follow up: write the final draft", "followUp"],
+    ] as const) {
+      const events = r.launcher.events;
+      const start = events.findIndex(
+        (e) =>
+          e.type === "message_start" &&
+          (e as unknown as { message: { role: string; content: unknown } }).message.role === "user" &&
+          JSON.stringify((e as unknown as { message: { content: unknown } }).message.content).includes(message),
+      );
+      expect(start, message).toBeGreaterThan(-1);
+      const updates = events.slice(0, start).filter((e) => e.type === "queue_update") as unknown as Record<
+        string,
+        string[]
+      >[];
+      expect(
+        updates.some((u) => u[list]?.includes(message)),
+        message,
+      ).toBe(true);
+      expect(updates.at(-1)?.[list], message).not.toContain(message);
+    }
+
+    // (c) A prompt that says how to queue is accepted while idle: it starts a run.
+    server.enqueue([text("Idle prompt answered.")]);
+    const accepted = await r.launcher.connection.request("prompt", {
+      message: "Queued after the run ended",
+      streamingBehavior: "followUp",
+    });
+    expect(accepted).toEqual({ disposition: "started" });
+    // The session did not send it, so it is not busy before `agent_start`: wait for the row first.
+    await until("the out-of-band prompt", () =>
+      rowsOf(r.session.snapshot(), "user").some((row) => row.text === "Queued after the run ended"),
+    );
+    const after = await settled(r);
+    expect(userTexts(after).at(-1)).toEqual({ text: "Queued after the run ended", via: "prompt" });
+    expect(rowsOf(after, "assistant").at(-1)?.blocks).toEqual([
+      { kind: "text", text: "Idle prompt answered.", done: true },
+    ]);
+    r.mirror.expectInSync();
+  });
+
+  it("stops while an approval is pending: back to idle and no further model request", async () => {
+    server.enqueue([text("Let me run it."), toolCall("bash", { command: "echo never" }, { id: "call_x" })]);
+    const r = await rig();
+    await send(r, "Run something");
+    await until("the approval", () => r.session.snapshot().approvals[0]);
+    expect(await r.session.handleIntent({ kind: "abort" })).toEqual({ ok: true, data: null });
+    await until("idle", () => r.session.snapshot().run.phase === "idle" && !r.session.busy);
+    await sleep(500);
+    const snap = r.session.snapshot();
+    expect(server.requests).toHaveLength(1);
+    expect(snap.approvals).toEqual([]);
+    expect(["aborted", "denied"]).toContain(toolOf(snap, "call_x").phase);
+    expect(snap.link.state).toBe("ready");
+    expect(r.launcher.connection.alive).toBe(true);
+    expect(r.launcher.connections).toHaveLength(1);
+    r.mirror.expectInSync();
+  });
+
+  it("resumes the same session file after the process was killed with SIGKILL", async () => {
+    server.enqueue([text("Noted: pineapple.")]);
+    const r = await rig();
+    await send(r, "Remember the word pineapple");
+    const before = await settled(r);
+    const file = before.session?.file;
+    expect(file).toEqual(expect.any(String));
+    const pid = r.launcher.connection.pid;
+    expect(pid).toEqual(expect.any(Number));
+
+    process.kill(pid as number, "SIGKILL");
+    const crashed = await until("the crash", () => {
+      const snap = r.session.snapshot();
+      return snap.link.state === "crashed" ? snap : undefined;
+    });
+    expect(crashed.link.error).toBe("signal:SIGKILL");
+    expect(crashed.onboarding).toBeUndefined(); // one crash: a footer notice, not the blocking panel
+
+    expect(await r.session.handleIntent({ kind: "process.restart" })).toEqual({ ok: true, data: null });
+    expect(r.launcher.launches).toHaveLength(2);
+    expect(r.launcher.launches[1]?.sessionFile).toBe(file);
+    const restored = await settled(r);
+    expect(restored.link.state).toBe("ready");
+    expect(restored.session?.file).toBe(file);
+    expect(userTexts(restored)).toEqual([{ text: "Remember the word pineapple", via: "prompt" }]);
+    expect(rowsOf(restored, "assistant")[0]?.blocks).toEqual([{ kind: "text", text: "Noted: pineapple.", done: true }]);
+
+    server.enqueue((req) => [
+      text(
+        `You said: ${messagesByRole(req, "user")
+          .map((m) => messageText(m))
+          .join(" | ")}`,
+      ),
+    ]);
+    await send(r, "Which word?");
+    const next = await settled(r);
+    expect(server.lastRequest()?.messages.some((m) => messageText(m) === "Remember the word pineapple")).toBe(true);
+    expect(rowsOf(next, "assistant")).toHaveLength(2);
+    r.mirror.expectInSync();
+  });
+
+  it("shows the onboarding when Pi is missing, and starts once the user picks the executable", async () => {
+    const r = await rig({ piPath: "/nonexistent/bin/pi", noWait: true });
+    const onboarding = await until("the onboarding", () => r.session.snapshot().onboarding);
+    expect(onboarding).toMatchObject({ kind: "piMissing", configuredPath: "/nonexistent/bin/pi" });
+    expect(r.session.snapshot().link.state).toBe("cold");
+    expect(await r.session.handleIntent({ kind: "send", text: "hi", delivery: "auto" })).toMatchObject({
+      ok: false,
+      error: { code: "notReady" },
+    });
+    expect(r.launcher.launches).toHaveLength(0);
+
+    r.actions.onPick = () => {
+      r.settings.path = PI_BIN;
+      return true;
+    };
+    expect(await r.session.handleIntent({ kind: "onboarding.action", action: "pickPiPath" })).toEqual({
+      ok: true,
+      data: null,
+    });
+    await until("Pi ready", () => r.session.snapshot().link.state === "ready");
+    expect(r.session.snapshot().onboarding).toBeUndefined();
+    r.mirror.expectInSync();
+  });
+
+  it("streams a user shell command and bash tool output; auto mode follows the checkpoint setting (b, d, f)", async () => {
+    const r = await rig({ files: { "a.txt": "one\n" } });
+
+    // (b) `!cmd`: every output update repeats the id of the running `bash` command.
+    const tails: string[] = [];
+    r.mirror.watch((snap) => {
+      const row = rowsOf(snap, "userBash").at(-1) as UserBashRowVM | undefined;
+      if (row?.running && row.tail && row.tail !== tails.at(-1)) tails.push(row.tail);
+    });
+    const mark = r.launcher.events.length;
+    const bash = await r.session.handleIntent({
+      kind: "bash",
+      command: "for i in 1 2 3; do echo line$i; sleep 0.2; done",
+      excludeFromContext: false,
+    });
+    expect(bash).toEqual({ ok: true, data: null });
+    const updates = r.launcher.events.slice(mark).filter((e) => e.type === "bash_execution_update") as unknown as {
+      id?: string;
+      delta: string;
+    }[];
+    expect(updates.length).toBeGreaterThan(1);
+    expect(new Set(updates.map((u) => u.id)).size).toBe(1);
+    expect(updates[0]?.id).toEqual(expect.any(String));
+    expect(updates.map((u) => u.delta).join("")).toBe("line1\nline2\nline3\n");
+    expect(tails.length).toBeGreaterThan(1);
+    const userBash = rowsOf(r.session.snapshot(), "userBash")[0];
+    expect(userBash).toMatchObject({ running: false, exitCode: 0, command: expect.stringContaining("line$i") });
+    expect(await bodyText(r, userBash?.body)).toContain("line3");
+
+    // (d) The agent's bash tool in auto mode with checkpoints on: not gated; partial results grow.
+    expect(await r.session.handleIntent({ kind: "mode.set", mode: "auto" })).toEqual({ ok: true, data: null });
+    server.enqueue(
+      [toolCall("bash", { command: "for i in 1 2 3 4; do echo out$i; sleep 0.15; done" }, { id: "call_loop" })],
+      [toolCall("edit", { path: "a.txt", edits: [{ oldText: "one", newText: "two" }] }, { id: "call_edit1" })],
+      [text("Done.")],
+    );
+    const gatesBefore = r.launcher.gateCount();
+    const toolMark = r.launcher.events.length;
+    await send(r, "Loop and edit");
+    let snap = await settled(r);
+    const partials = r.launcher.events
+      .slice(toolMark)
+      .filter(
+        (e) =>
+          e.type === "tool_execution_update" && (e as unknown as { toolCallId: string }).toolCallId === "call_loop",
+      )
+      .map((e) => {
+        const content = (e as unknown as { partialResult?: { content?: { type: string; text?: string }[] } })
+          .partialResult?.content;
+        return (content ?? []).map((c) => c.text ?? "").join("");
+      });
+    expect(partials.length).toBeGreaterThan(1);
+    for (let i = 1; i < partials.length; i++) expect(partials[i]?.startsWith(partials[i - 1] ?? "")).toBe(true);
+    expect(partials.at(-1)).toContain("out4");
+    expect(await bodyText(r, toolOf(snap, "call_loop").result?.body)).toContain("out4");
+    // nonWrites: bash passed the bridge on its own, the edit was gated (and allowed by the host at once).
+    expect(r.launcher.gateCount() - gatesBefore).toBe(1);
+    expect(fs.readFileSync(path.join(r.sandbox.cwd, "a.txt"), "utf8")).toBe("two\n");
+
+    // Checkpoints off: `all`, so the edit does not even reach the host.
+    r.config.checkpointsEnabled = false;
+    server.enqueue(
+      [toolCall("edit", { path: "a.txt", edits: [{ oldText: "two", newText: "three" }] }, { id: "call_edit2" })],
+      [text("Done again.")],
+    );
+    const gatesBeforeAll = r.launcher.gateCount();
+    await send(r, "Edit once more");
+    snap = await settled(r);
+    expect(r.launcher.gateCount()).toBe(gatesBeforeAll);
+    expect(toolOf(snap, "call_edit2").phase).toBe("done");
+    expect(fs.readFileSync(path.join(r.sandbox.cwd, "a.txt"), "utf8")).toBe("three\n");
+    expect(snap.link.state).toBe("ready");
+    expect(r.launcher.connections).toHaveLength(1);
+    r.mirror.expectInSync();
+  });
+
+  it("shows the effective thinking level and announces only real changes (g)", async () => {
+    const r = await rig();
+    const levels = r.session.snapshot().model?.thinkingLevels ?? [];
+    expect(levels).toContain("high");
+    expect(levels).not.toContain("max");
+    const notices = () => rowsOf(r.session.snapshot(), "notice").filter((n) => n.code === "thinkingChanged");
+
+    const mark = r.launcher.events.length;
+    expect(await r.session.handleIntent({ kind: "thinking.set", level: "high" })).toEqual({ ok: true, data: null });
+    expect(r.launcher.events.slice(mark).filter((e) => e.type === "thinking_level_changed")).toEqual([
+      { type: "thinking_level_changed", level: "high" },
+    ]);
+    expect(r.session.snapshot().model?.thinking).toBe("high");
+    expect(notices().map((n) => n.params)).toEqual([{ level: "high" }]);
+
+    // Unchanged, and unsupported (clamped by Pi to "high"): no event, no notice, the effective level shown.
+    const mark2 = r.launcher.events.length;
+    await r.session.handleIntent({ kind: "thinking.set", level: "high" });
+    await r.session.handleIntent({ kind: "thinking.set", level: "max" });
+    expect(r.launcher.events.slice(mark2).filter((e) => e.type === "thinking_level_changed")).toEqual([]);
+    expect(r.session.snapshot().model?.thinking).toBe("high");
+    expect(notices()).toHaveLength(1);
+    const state = await r.launcher.connection.request("get_state", {});
+    expect(state.thinkingLevel).toBe("high");
+
+    // The notice row gets its `thinking_level_change` entry with the next run.
+    server.enqueue([text("ok")]);
+    await send(r, "hi");
+    await settled(r);
+    await until("the notice's entry", () => notices()[0]?.entryId);
+    r.mirror.expectInSync();
+  });
+});
