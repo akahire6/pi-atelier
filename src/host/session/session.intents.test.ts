@@ -509,6 +509,7 @@ describe("model, thinking and other intents", () => {
       "approval.openDiff": { kind: "approval.openDiff", id: "a" },
       "open.diff": { kind: "open.diff", toolCallId: "t" },
       "dialog.openInEditor": { kind: "dialog.openInEditor", id: "d" },
+      retry: { kind: "retry", rowId: "r", how: "again" },
     };
     for (const kind of LATER_INTENTS) {
       const result = await h.intent(samples[kind] as never);
