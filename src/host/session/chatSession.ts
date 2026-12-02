@@ -417,12 +417,15 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     this.launchTrust = trusted ? "ask" : "noApprove";
     let connection: PiConnection;
     try {
+      // Extra environment from the services (web tool keys and settings). The bridge token always wins.
+      const extraEnv = (await this.deps.getLaunchEnv?.()) ?? {};
+      if (this.isDisposed()) return false;
       connection = await this.deps.launcher.launch({
         cwd: this.cwd,
         ...(this.sessionFile !== undefined ? { sessionFile: this.sessionFile } : {}),
         extensions: this.deps.getExtensionPaths(),
         trust: this.launchTrust,
-        env: { [BRIDGE_ENV.token]: token },
+        env: { ...extraEnv, [BRIDGE_ENV.token]: token },
       });
     } catch (error) {
       if (this.isDisposed()) return false;

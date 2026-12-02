@@ -496,6 +496,12 @@ export interface SessionDeps {
   logger: Logger;
   /** Absolute paths of the bundled Pi extension files to inject, in load order (bridge first). */
   getExtensionPaths(): string[];
+  /**
+   * Extra environment for each Pi launch (for example web tool API keys from SecretStorage and the web tool
+   * settings). Read on every launch so changed keys apply to the next process. Values the bundled Pi extensions
+   * read must be removed from `process.env` by those extensions (see docs/design/services.md).
+   */
+  getLaunchEnv?(): Promise<Record<string, string>>;
   getConfig(): SessionConfig;
   /** VS Code Workspace Trust. Untrusted workspaces never auto-approve and never load project `.pi` resources. */
   isWorkspaceTrusted(): boolean;
