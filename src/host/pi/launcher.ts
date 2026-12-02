@@ -237,6 +237,20 @@ class Launcher implements PiLauncher {
     return result.ok ? { ok: true, binary: result.binary } : { ok: false, failure: result.failure };
   }
 
+  async cliEnvironment(): ReturnType<PiLauncher["cliEnvironment"]> {
+    const located = await this.resolve();
+    if (!located.ok) return undefined;
+    const settings = this.settings();
+    const env = mergeEnvironment({
+      platform: this.internals.platform,
+      processEnv: this.internals.processEnv,
+      shellEnv: await this.shellEnv.get(),
+      settingsEnv: settings.env,
+      appendPath: this.shebangPath(located.binary.path),
+    });
+    return { command: located.command.command, prefixArgs: [...located.command.prefixArgs], env };
+  }
+
   invalidate(): void {
     this.generation++;
     this.located = undefined;

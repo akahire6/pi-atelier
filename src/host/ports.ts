@@ -225,6 +225,13 @@ export interface PiLauncher {
   /** Forget the cached binary and login-shell environment (after a settings change). */
   invalidate(): void;
   /**
+   * How to run a one-off `pi` subcommand (`pi mcp list --json`, `pi --list-models`) the way sessions run Pi:
+   * the resolved executable (plus prefix arguments when Pi is started through Node), and the same environment
+   * a session gets (process ← login shell ← `piAtelier.pi.env`), without the per-launch session variables.
+   * Undefined while Pi cannot be located.
+   */
+  cliEnvironment(): Promise<{ command: string; prefixArgs: string[]; env: Record<string, string> } | undefined>;
+  /**
    * Starts Pi in RPC mode and resolves once the process is up and answering.
    * Rejects when the binary cannot be located or the process exits during startup
    * (the error message carries the stderr tail).
@@ -353,6 +360,13 @@ export interface ChatSession {
    * told that project resources load from the next start.
    */
   onWorkspaceTrustChanged(trusted: boolean): void;
+
+  /**
+   * A file Pi reads changed (models.json, settings.json, mcp.json). `refresh-models` re-reads models,
+   * `reload-session` reloads extensions / settings / MCP servers, `restart-session` starts a new process on the
+   * same session file. Applied at once when idle, otherwise after the current run settles. No-op while cold.
+   */
+  applyConfigChange(change: "refresh-models" | "reload-session" | "restart-session"): void;
 
   readonly mode: PermissionMode;
   /** True while the agent is working (not idle). */

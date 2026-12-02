@@ -11,7 +11,11 @@ import { createHostBridge } from "./bridge";
 import { createConfigReaders, onDidChangeConfig, setPiPath, setUiPref } from "./config";
 import { createLogger } from "./log";
 import { createPiLauncher } from "./pi";
-import type { KeyValueStore } from "./ports";
+import type { ChatSession, KeyValueStore } from "./ports";
+import { resolveAgentDir } from "./services/agentDir";
+import { activateMcpServices } from "./services/mcp/vscode";
+import { activateModelServices } from "./services/models/vscode";
+import { activateWebServices } from "./services/web";
 import { createChatSessionFactory } from "./session";
 import { ChatHub, CONTEXT_KEYS } from "./webview/chatHub";
 import { registerChatCommands } from "./webview/commands";
@@ -89,7 +93,52 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
+  // --- services: local models + guard, web tools, MCP ---------------------------------------------------
+  // Chats are created further down; the services only call `forEachSession` long after activation.
+  let forEachSession: (fn: (session: ChatSession) => void) => void = () => {};
+  const applyFollowUps = (followUp: readonly ("refresh-models" | "reload-session" | "restart-session")[]) => {
+    forEachSession((session) => {
+      for (const change of followUp) session.applyConfigChange(change);
+    });
+  };
+  const piCli = () => launcher.cliEnvironment();
+
+  const models = activateModelServices(context, {
+    logger: log,
+    getPiCommand: async () => {
+      const cli = await piCli();
+      return cli ? { command: cli.command, prefixArgs: cli.prefixArgs } : undefined;
+    },
+    getPiEnvironment: async () => (await piCli())?.env ?? process.env,
+    // Every consented write (models.json, settings.json and, through the same consent flow, mcp.json).
+    onConfigApplied: (proposal) => applyFollowUps(proposal.followUp),
+  });
+  const web = activateWebServices(context, { logger: log });
+  const mcp = activateMcpServices(context, {
+    logger: log,
+    consent: { review: (p) => models.api.review(p), applyConsented: (p) => models.api.applyConsented(p) },
+    backupDir: path.join(context.globalStorageUri.fsPath, "config-backups"),
+    resolvePiCli: async () => {
+      const cli = await piCli();
+      return cli ? { cli: { command: cli.command, prefixArgs: cli.prefixArgs }, env: cli.env } : undefined;
+    },
+    agentDir: () => resolveAgentDir({ env: { ...process.env, ...config.pi().env } }),
+  });
+  context.subscriptions.push(
+    ...models.disposables,
+    ...web.disposables,
+    ...mcp.disposables,
+    // New keys or web settings reach Pi only through a new process (the variables are read at startup).
+    web.onDidChangeLaunchEnv(() => applyFollowUps(["restart-session"])),
+  );
+  const getLaunchEnv = async (): Promise<Record<string, string>> => ({
+    ...models.api.guardLaunchEnv(),
+    ...(await web.getLaunchEnv()),
+    ...(await mcp.api.getLaunchEnv()),
+  });
+
   const factory = createChatSessionFactory({
+    getLaunchEnv,
     launcher,
     createBridge: createHostBridge,
     actions: host.actions,
@@ -108,6 +157,9 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const chats = new ChatRegistry({ factory, store: prefixedStore(context.workspaceState, `${NS}.`), logger: log });
   registry = chats;
+  forEachSession = (fn) => {
+    for (const session of chats.sessions()) fn(session);
+  };
   hub = new ChatHub({
     extensionUri: context.extensionUri,
     extensionVersion: version,

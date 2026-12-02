@@ -39,7 +39,10 @@
         "piAtelier.approval.defaultMode",
         "piAtelier.pi.path",
         "piAtelier.pi.extraArgs",
-        "piAtelier.pi.env"
+        "piAtelier.pi.env",
+        "piAtelier.web.allowedDomains",
+        "piAtelier.web.allowLocalFetch",
+        "piAtelier.web.searxngUrl"
       ]
     },
     "virtualWorkspaces": false
@@ -186,6 +189,52 @@
         "command": "piAtelier.restartPi",
         "title": "%chat.command.restartPi%",
         "category": "%chat.category%"
+      },
+      {
+        "command": "piAtelier.manageMcp",
+        "title": "%mcp.command.manage%",
+        "category": "%mcp.category%",
+        "icon": "$(server)"
+      },
+      {
+        "command": "piAtelier.importMcpServers",
+        "title": "%mcp.command.import%",
+        "category": "%mcp.category%"
+      },
+      {
+        "command": "piAtelier.addBraveSearchMcp",
+        "title": "%mcp.command.addBraveSearch%",
+        "category": "%mcp.category%"
+      },
+      {
+        "command": "piAtelier.refreshMcpStatus",
+        "title": "%mcp.command.refreshStatus%",
+        "category": "%mcp.category%",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "piAtelier.detectLocalServers",
+        "title": "%models.command.detectLocalServers%",
+        "category": "%models.category%",
+        "icon": "$(search)"
+      },
+      {
+        "command": "piAtelier.checkModelHealth",
+        "title": "%models.command.checkModelHealth%",
+        "category": "%models.category%",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "piAtelier.setWebSearchKey",
+        "title": "%web.command.setWebSearchKey%",
+        "category": "%web.category%",
+        "icon": "$(key)"
+      },
+      {
+        "command": "piAtelier.testWebSearch",
+        "title": "%web.command.testWebSearch%",
+        "category": "%web.category%",
+        "icon": "$(search)"
       }
     ],
     "keybindings": [
@@ -498,6 +547,135 @@
             "scope": "machine",
             "markdownDescription": "%chat.config.piEnv%",
             "order": 3
+          }
+        }
+      },
+      {
+        "id": "piAtelier.local",
+        "title": "%models.config.local.title%",
+        "order": 4,
+        "properties": {
+          "piAtelier.local.endpoints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "scope": "machine",
+            "markdownDescription": "%models.config.endpoints%",
+            "order": 1
+          },
+          "piAtelier.local.autoDetect": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%models.config.autoDetect%",
+            "order": 2
+          }
+        }
+      },
+      {
+        "id": "piAtelier.guard",
+        "title": "%models.config.guard.title%",
+        "order": 5,
+        "properties": {
+          "piAtelier.guard.enabled": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%models.config.guardEnabled%",
+            "order": 1
+          },
+          "piAtelier.guard.capTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "markdownDescription": "%models.config.guardCapTokens%",
+            "order": 2
+          }
+        }
+      },
+      {
+        "id": "piAtelier.web",
+        "title": "%web.config.title%",
+        "order": 5,
+        "properties": {
+          "piAtelier.web.enabled": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%web.config.enabled%",
+            "order": 1
+          },
+          "piAtelier.web.provider": {
+            "type": "string",
+            "enum": [
+              "brave",
+              "tavily",
+              "exa",
+              "searxng"
+            ],
+            "enumItemLabels": [
+              "Brave",
+              "Tavily",
+              "Exa",
+              "SearXNG"
+            ],
+            "enumDescriptions": [
+              "%web.config.provider.brave%",
+              "%web.config.provider.tavily%",
+              "%web.config.provider.exa%",
+              "%web.config.provider.searxng%"
+            ],
+            "default": "brave",
+            "markdownDescription": "%web.config.provider%",
+            "order": 2
+          },
+          "piAtelier.web.braveMode": {
+            "type": "string",
+            "enum": [
+              "web",
+              "llm-context"
+            ],
+            "enumDescriptions": [
+              "%web.config.braveMode.web%",
+              "%web.config.braveMode.llmContext%"
+            ],
+            "default": "web",
+            "markdownDescription": "%web.config.braveMode%",
+            "order": 3
+          },
+          "piAtelier.web.searxngUrl": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "format": "uri",
+            "markdownDescription": "%web.config.searxngUrl%",
+            "order": 4
+          },
+          "piAtelier.web.allowLocalFetch": {
+            "type": "string",
+            "enum": [
+              "never",
+              "ask",
+              "always"
+            ],
+            "enumDescriptions": [
+              "%web.config.allowLocalFetch.never%",
+              "%web.config.allowLocalFetch.ask%",
+              "%web.config.allowLocalFetch.always%"
+            ],
+            "default": "never",
+            "scope": "machine",
+            "markdownDescription": "%web.config.allowLocalFetch%",
+            "order": 5
+          },
+          "piAtelier.web.allowedDomains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true,
+            "default": [],
+            "markdownDescription": "%web.config.allowedDomains%",
+            "order": 6
           }
         }
       }

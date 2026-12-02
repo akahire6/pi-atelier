@@ -1,0 +1,7 @@
+{
+  "mcp.category": "Pi Atelier",
+  "mcp.command.manage": "Manage MCP Servers…",
+  "mcp.command.import": "Import MCP Servers from Other Apps…",
+  "mcp.command.addBraveSearch": "Add Brave Search MCP Server…",
+  "mcp.command.refreshStatus": "Check MCP Server Status"
+}

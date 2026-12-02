@@ -131,6 +131,8 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   private state: SessionState = "cold";
   private conn: PiConnection | undefined;
   private bridge: HostBridge | undefined;
+  /** Config follow-ups waiting for the agent to settle (see `applyConfigChange`). */
+  private pendingConfigChanges = new Set<"refresh-models" | "reload-session" | "restart-session">();
   private subscriptions: Unsubscribe[] = [];
   private starting: Promise<boolean> | undefined;
   private startAttempted = false;
@@ -603,6 +605,31 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     this.run.settle();
   }
 
+  applyConfigChange(change: "refresh-models" | "reload-session" | "restart-session"): void {
+    if (this.isDisposed() || !this.connection()) return;
+    this.pendingConfigChanges.add(change);
+    if (this.state === "idle") void this.flushConfigChanges();
+  }
+
+  /** Runs the queued config follow-ups, strongest first (a restart covers a reload, a reload covers models). */
+  private async flushConfigChanges(): Promise<void> {
+    const pending = this.pendingConfigChanges;
+    if (pending.size === 0 || this.state !== "idle") return;
+    this.pendingConfigChanges = new Set();
+    try {
+      if (pending.has("restart-session")) {
+        await this.restart();
+      } else if (pending.has("reload-session")) {
+        await this.bridge?.op({ name: "reload" });
+      } else if (pending.has("refresh-models")) {
+        await this.bridge?.op({ name: "refreshModels" });
+      }
+    } catch (error) {
+      this.logger.warn("applying a configuration change failed; restarting Pi", error);
+      await this.restart();
+    }
+  }
+
   async restart(): Promise<IntentResult<"process.restart">> {
     this.crashTimes = [];
     this.clearOnboarding(["crashed"]);
@@ -873,6 +900,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
         if (this.state === "running") this.state = "idle";
         this.enqueue(() => this.reconcile(connection, true));
         this.updateTitle();
+        if (this.pendingConfigChanges.size > 0) this.enqueue(() => this.flushConfigChanges());
         return;
       case "compaction_end":
         this.compacting = false;

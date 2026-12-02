@@ -448,6 +448,10 @@ export class FakeLauncher implements PiLauncher {
     this.invalidated += 1;
   }
 
+  async cliEnvironment(): ReturnType<PiLauncher["cliEnvironment"]> {
+    return { command: "pi", prefixArgs: [], env: {} };
+  }
+
   async launch(options: PiLaunchOptions): Promise<PiConnection> {
     this.launches.push(options);
     this.log.push("launcher.launch");

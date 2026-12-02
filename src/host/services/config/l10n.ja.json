@@ -1,0 +1,22 @@
+{
+  "Add provider {0}": "プロバイダー {0} を追加",
+  "Change provider {0}": "プロバイダー {0} を変更",
+  "Remove provider {0}": "プロバイダー {0} を削除",
+  "Add model {0}": "モデル {0} を追加",
+  "Change model {0}": "モデル {0} を変更",
+  "Remove model {0}": "モデル {0} を削除",
+  "Make {0} the default model": "{0} を既定のモデルにする",
+  "Set compaction for {0}": "{0} の圧縮設定を追加",
+  "Remove the compaction setting for {0}": "{0} の圧縮設定を削除",
+  "Add MCP server {0}": "MCP サーバー {0} を追加",
+  "Change MCP server {0}": "MCP サーバー {0} を変更",
+  "Remove MCP server {0}": "MCP サーバー {0} を削除",
+  "Change how MCP server {0} exposes its tools": "MCP サーバー {0} のツールの公開方法を変更",
+  "Enable or disable MCP server {0}": "MCP サーバー {0} の有効/無効を切り替え",
+  "Create {0}": "{0} を作成",
+  "{0}: current ↔ proposed": "{0}: 現在 ↔ 変更案",
+  "Save": "保存",
+  "The Pi CLI reads the same file, so this also changes how pi behaves in a terminal.": "Pi CLI も同じファイルを読むため、ターミナルでの pi の動作も変わります。",
+  "A backup of the current file is kept in the extension's storage.": "現在のファイルのバックアップは拡張機能のストレージに保存されます。",
+  "Save these changes to {0}?": "{0} にこの変更を保存しますか?"
+}

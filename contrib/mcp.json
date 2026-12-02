@@ -1,0 +1,28 @@
+{
+  "contributes": {
+    "commands": [
+      {
+        "command": "piAtelier.manageMcp",
+        "title": "%mcp.command.manage%",
+        "category": "%mcp.category%",
+        "icon": "$(server)"
+      },
+      {
+        "command": "piAtelier.importMcpServers",
+        "title": "%mcp.command.import%",
+        "category": "%mcp.category%"
+      },
+      {
+        "command": "piAtelier.addBraveSearchMcp",
+        "title": "%mcp.command.addBraveSearch%",
+        "category": "%mcp.category%"
+      },
+      {
+        "command": "piAtelier.refreshMcpStatus",
+        "title": "%mcp.command.refreshStatus%",
+        "category": "%mcp.category%",
+        "icon": "$(refresh)"
+      }
+    ]
+  }
+}

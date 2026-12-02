@@ -1,0 +1,64 @@
+{
+  "contributes": {
+    "commands": [
+      {
+        "command": "piAtelier.detectLocalServers",
+        "title": "%models.command.detectLocalServers%",
+        "category": "%models.category%",
+        "icon": "$(search)"
+      },
+      {
+        "command": "piAtelier.checkModelHealth",
+        "title": "%models.command.checkModelHealth%",
+        "category": "%models.category%",
+        "icon": "$(pulse)"
+      }
+    ],
+    "configuration": [
+      {
+        "id": "piAtelier.local",
+        "title": "%models.config.local.title%",
+        "order": 4,
+        "properties": {
+          "piAtelier.local.endpoints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "scope": "machine",
+            "markdownDescription": "%models.config.endpoints%",
+            "order": 1
+          },
+          "piAtelier.local.autoDetect": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%models.config.autoDetect%",
+            "order": 2
+          }
+        }
+      },
+      {
+        "id": "piAtelier.guard",
+        "title": "%models.config.guard.title%",
+        "order": 5,
+        "properties": {
+          "piAtelier.guard.enabled": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%models.config.guardEnabled%",
+            "order": 1
+          },
+          "piAtelier.guard.capTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "markdownDescription": "%models.config.guardCapTokens%",
+            "order": 2
+          }
+        }
+      }
+    ]
+  },
+  "activationEvents": []
+}

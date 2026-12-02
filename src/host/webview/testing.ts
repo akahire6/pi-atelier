@@ -119,6 +119,10 @@ export class FakeSession implements ChatSession {
   onWorkspaceTrustChanged(trusted: boolean): void {
     this.trustChanges.push(trusted);
   }
+  readonly configChanges: string[] = [];
+  applyConfigChange(change: "refresh-models" | "reload-session" | "restart-session"): void {
+    this.configChanges.push(change);
+  }
   async dispose(): Promise<void> {
     this.disposed = true;
   }
