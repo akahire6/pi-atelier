@@ -1,0 +1,379 @@
+// `PiLauncher`: locate Pi, build its command line and environment, start it, and hand back a connection once
+// it answers `get_state` (core.md 3.3, 10).
+
+import os from "node:os";
+import path from "node:path";
+import {
+  type CreatePiLauncher,
+  type Logger,
+  PiCommandError,
+  type PiConnection,
+  PiLaunchError,
+  type PiLauncher,
+  type PiLaunchOptions,
+  type PiLocateFailure,
+  type PiSettings,
+  PiTimeoutError,
+} from "../ports";
+import { describeLocateFailure, type LocateResult, locatePi } from "./locator";
+import { RpcConnection } from "./rpcClient";
+import { captureLoginShellEnv, createShellEnvCache, type EnvRecord, SHELL_ENV_TIMEOUT_MS } from "./shellEnv";
+import { createTransport, type ProcessHandle, type ShutdownTimings, spawnPiProcess } from "./transport";
+
+// Errors live in ../ports so that sessions can recognize them without importing this module.
+export { isNoModelMessage, PiLaunchError, type PiLaunchFailureReason } from "../ports";
+
+// ---------------------------------------------------------------------------------------------------------
+// Command line
+// ---------------------------------------------------------------------------------------------------------
+
+/** Flags the launcher owns. In user-supplied extra arguments they are dropped (with a warning). */
+const RESERVED_WITH_VALUE = new Set(["--mode", "--session", "--session-id", "--fork", "--export"]);
+const RESERVED_FLAGS = new Set([
+  "--no-session",
+  "-p",
+  "--print",
+  "-c",
+  "--continue",
+  "-r",
+  "--resume",
+  "-h",
+  "--help",
+  "-v",
+  "--version",
+  // Project trust follows VS Code's Workspace Trust; settings must not be able to override it.
+  "-a",
+  "--approve",
+  "-na",
+  "--no-approve",
+]);
+
+/**
+ * Removes arguments that would break RPC mode, choose a different session, or override project trust.
+ * Everything after a literal `--` is passed through untouched.
+ */
+export function filterExtraArgs(args: readonly string[], onDropped?: (arg: string, reason: string) => void): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] as string;
+    if (arg === "--") {
+      out.push(...args.slice(i));
+      break;
+    }
+    const name = arg.startsWith("--") && arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg;
+    if (RESERVED_WITH_VALUE.has(name)) {
+      onDropped?.(arg, "is set by Pi Atelier");
+      if (name === arg) i++; // also skip its value
+      continue;
+    }
+    if (RESERVED_FLAGS.has(name)) {
+      onDropped?.(arg, "is set by Pi Atelier");
+      continue;
+    }
+    out.push(arg);
+  }
+  return out;
+}
+
+/**
+ * `pi --mode rpc [--session <file> | --no-session] [--approve | --no-approve] (-e <ext>)… <extra args>`.
+ * Extra arguments are the settings' `extraArgs` followed by the launch's own `extraArgs`.
+ */
+export function buildPiArgs(
+  options: PiLaunchOptions,
+  settingsExtraArgs: readonly string[] = [],
+  onDropped?: (arg: string, reason: string) => void,
+): string[] {
+  const args = ["--mode", "rpc"];
+  if (options.sessionFile) args.push("--session", options.sessionFile);
+  else if (options.noSession) args.push("--no-session");
+  if (options.trust === "approve") args.push("--approve");
+  else if (options.trust === "noApprove") args.push("--no-approve");
+  for (const extension of options.extensions) args.push("-e", extension);
+  args.push(...filterExtraArgs([...settingsExtraArgs, ...(options.extraArgs ?? [])], onDropped));
+  return args;
+}
+
+/** The argument list for logs: values of options that may carry secrets are masked. */
+export function redactArgs(args: readonly string[]): string[] {
+  const secret = new Set(["--api-key"]);
+  return args.map((arg, i) => {
+    if (arg.startsWith("--api-key=")) return "--api-key=***";
+    const previous = args[i - 1];
+    return previous !== undefined && secret.has(previous) ? "***" : arg;
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Environment
+// ---------------------------------------------------------------------------------------------------------
+
+/**
+ * Variables that belong to the VS Code / Electron process and must not leak into Pi and the tools it runs
+ * (the same rules VS Code applies to its integrated terminal). `ELECTRON_RUN_AS_NODE` in particular would
+ * turn any Electron app that a tool starts into plain Node.
+ */
+const HOST_ONLY_VARIABLES = [
+  /^ELECTRON_.+$/,
+  /^VSCODE_(?!(?:PORTABLE|SHELL_LOGIN|ENV_REPLACE|ENV_APPEND|ENV_PREPEND)$).+$/,
+  /^SNAP(?:|_.*)$/,
+  /^GDK_PIXBUF_.+$/,
+];
+
+function isHostOnly(key: string): boolean {
+  return HOST_ONLY_VARIABLES.some((pattern) => pattern.test(key));
+}
+
+export interface EnvironmentLayers {
+  platform: NodeJS.Platform;
+  /** The extension host's environment. */
+  processEnv: NodeJS.ProcessEnv;
+  /** The login shell's environment (overrides the process environment). */
+  shellEnv?: EnvRecord;
+  /** `piAtelier.pi.env`. */
+  settingsEnv?: Record<string, string>;
+  /** `PiLaunchOptions.env` (bridge token, web tool keys). Wins over everything. */
+  launchEnv?: Record<string, string>;
+  /** Directories appended to PATH when absent (the directory of the pi binary, so `#!/usr/bin/env node` works). */
+  appendPath?: readonly string[];
+}
+
+function setVar(env: Record<string, string>, key: string, value: string, caseInsensitive: boolean): void {
+  if (caseInsensitive) {
+    const upper = key.toUpperCase();
+    for (const existing of Object.keys(env)) {
+      if (existing !== key && existing.toUpperCase() === upper) delete env[existing];
+    }
+  }
+  env[key] = value;
+}
+
+function getVarKey(env: Record<string, string>, key: string, caseInsensitive: boolean): string | undefined {
+  if (!caseInsensitive) return key in env ? key : undefined;
+  return Object.keys(env).find((k) => k.toUpperCase() === key.toUpperCase());
+}
+
+/** process env ← login-shell env ← settings env ← launch env (later layers win). Windows keys are case-insensitive. */
+export function mergeEnvironment(layers: EnvironmentLayers): Record<string, string> {
+  const ci = layers.platform === "win32";
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(layers.processEnv)) {
+    if (value !== undefined && !isHostOnly(key)) setVar(env, key, value, ci);
+  }
+  for (const [key, value] of Object.entries(layers.shellEnv ?? {})) {
+    if (!isHostOnly(key)) setVar(env, key, value, ci);
+  }
+  if (layers.appendPath && layers.appendPath.length > 0) {
+    const delimiter = ci ? ";" : ":";
+    const pathKey = getVarKey(env, "PATH", ci) ?? "PATH";
+    const entries = (env[pathKey] ?? "").split(delimiter).filter((entry) => entry.length > 0);
+    const normalize = (dir: string) => (ci ? dir.toLowerCase().replace(/[\\/]+$/, "") : dir.replace(/\/+$/, ""));
+    const present = new Set(entries.map(normalize));
+    for (const dir of layers.appendPath) {
+      if (dir && !present.has(normalize(dir))) {
+        entries.push(dir);
+        present.add(normalize(dir));
+      }
+    }
+    env[pathKey] = entries.join(delimiter);
+  }
+  for (const [key, value] of Object.entries(layers.settingsEnv ?? {})) setVar(env, key, value, ci);
+  for (const [key, value] of Object.entries(layers.launchEnv ?? {})) setVar(env, key, value, ci);
+  return env;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Launcher
+// ---------------------------------------------------------------------------------------------------------
+
+/** Test seams and tunables. Production uses the defaults. */
+export interface LauncherInternals {
+  platform: NodeJS.Platform;
+  homedir: string;
+  processEnv: NodeJS.ProcessEnv;
+  /** Captures the login-shell environment; resolve `undefined` when unavailable. */
+  loadShellEnv: (logger: Logger) => Promise<EnvRecord | undefined>;
+  /** Spawns the process (replace with a relay or an in-process fake). */
+  spawn: (command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) => ProcessHandle;
+  startupTimeoutMs: number;
+  versionTimeoutMs: number;
+  shutdown: ShutdownTimings;
+  maxRecordBytes?: number;
+  /** Replaces the built-in list of known install directories. */
+  knownDirs?: () => Promise<string[]>;
+}
+
+export type LauncherDeps = Parameters<CreatePiLauncher>[0];
+
+export function defaultLauncherInternals(): LauncherInternals {
+  const platform = process.platform;
+  return {
+    platform,
+    homedir: os.homedir(),
+    processEnv: process.env,
+    loadShellEnv: (logger) =>
+      captureLoginShellEnv({ platform, env: process.env, timeoutMs: SHELL_ENV_TIMEOUT_MS, logger }),
+    spawn: (command, args, options) => spawnPiProcess(command, args, { ...options, platform }),
+    startupTimeoutMs: 30_000,
+    versionTimeoutMs: 15_000,
+    shutdown: {},
+  };
+}
+
+class Launcher implements PiLauncher {
+  private readonly shellEnv;
+  private located: Promise<LocateResult> | undefined;
+  private generation = 0;
+
+  constructor(
+    private readonly deps: LauncherDeps,
+    private readonly internals: LauncherInternals,
+  ) {
+    this.shellEnv = createShellEnvCache(() => internals.loadShellEnv(deps.logger));
+  }
+
+  async locate(): ReturnType<PiLauncher["locate"]> {
+    const result = await this.resolve();
+    return result.ok ? { ok: true, binary: result.binary } : { ok: false, failure: result.failure };
+  }
+
+  invalidate(): void {
+    this.generation++;
+    this.located = undefined;
+    this.shellEnv.invalidate();
+  }
+
+  async launch(options: PiLaunchOptions): Promise<PiConnection> {
+    const { logger } = this.deps;
+    if (options.sessionFile && options.noSession) {
+      throw new PiLaunchError("invalidOptions", "sessionFile and noSession cannot be combined");
+    }
+
+    const located = await this.resolve();
+    if (!located.ok) {
+      throw new PiLaunchError("locate", describeLocateFailure(located.failure), { locateFailure: located.failure });
+    }
+
+    const settings = this.settings();
+    const args = buildPiArgs(options, settings.extraArgs, (arg, why) =>
+      logger.warn(`Ignoring the Pi argument "${arg}": it ${why}`),
+    );
+    const env = mergeEnvironment({
+      platform: this.internals.platform,
+      processEnv: this.internals.processEnv,
+      shellEnv: await this.shellEnv.get(),
+      settingsEnv: settings.env,
+      launchEnv: options.env,
+      appendPath: this.shebangPath(located.binary.path),
+    });
+    const fullArgs = [...located.command.prefixArgs, ...args];
+    logger.info(
+      `Starting Pi ${located.binary.version}: ${located.command.command} ${redactArgs(fullArgs).join(" ")} (cwd ${options.cwd})`,
+    );
+
+    let handle: ProcessHandle;
+    try {
+      handle = this.internals.spawn(located.command.command, fullArgs, { cwd: options.cwd, env });
+    } catch (error) {
+      this.invalidate();
+      throw new PiLaunchError("spawn", `Could not start Pi: ${String(error)}`, { cause: error });
+    }
+    const transport = createTransport(handle, { maxRecordBytes: this.internals.maxRecordBytes });
+    const connection = new RpcConnection(transport, { logger, shutdown: this.internals.shutdown });
+
+    try {
+      await connection.request("get_state", {}, { timeoutMs: this.internals.startupTimeoutMs });
+    } catch (error) {
+      throw await this.startupFailure(connection, error);
+    }
+    logger.info(`Pi is running (pid ${connection.pid ?? "?"})`);
+    return connection;
+  }
+
+  private async startupFailure(connection: RpcConnection, error: unknown): Promise<PiLaunchError> {
+    const exit = connection.exitInfo;
+    if (exit) {
+      if (exit.code === null && exit.signal === null) {
+        // The process never ran: the binary may have moved since it was located.
+        this.invalidate();
+        const osError = connection.exitError;
+        return new PiLaunchError("spawn", `Could not start Pi${osError ? `: ${osError.message}` : ""}`, {
+          stderrTail: exit.stderrTail,
+          cause: osError ?? error,
+        });
+      }
+      const how = exit.signal ? `signal ${exit.signal}` : `exit code ${exit.code}`;
+      return new PiLaunchError("exited", `Pi exited during startup (${how})`, {
+        exitCode: exit.code,
+        signal: exit.signal,
+        stderrTail: exit.stderrTail,
+      });
+    }
+    const stderrTail = connection.stderrTail();
+    await connection.dispose();
+    if (error instanceof PiTimeoutError) {
+      return new PiLaunchError("timeout", `Pi did not answer within ${error.timeoutMs} ms of starting`, {
+        stderrTail,
+      });
+    }
+    if (error instanceof PiCommandError) {
+      return new PiLaunchError("protocol", `Pi rejected "get_state": ${error.message}`, { stderrTail, cause: error });
+    }
+    return new PiLaunchError("protocol", `Pi failed to start: ${String(error)}`, { stderrTail, cause: error });
+  }
+
+  private settings(): PiSettings {
+    const settings = this.deps.getSettings();
+    return { path: settings.path ?? "", extraArgs: settings.extraArgs ?? [], env: settings.env ?? {} };
+  }
+
+  /**
+   * The binary's directory, to append to PATH: an npm-installed `pi` starts with `#!/usr/bin/env node`, and
+   * `node` usually sits next to it even when the editor's PATH lacks that directory. Not needed on Windows,
+   * where `node` is resolved explicitly (locator.ts).
+   */
+  private shebangPath(binaryPath: string): string[] {
+    return this.internals.platform === "win32" ? [] : [path.posix.dirname(binaryPath)];
+  }
+
+  /** Cached locate; a failure is not cached, so installing Pi later needs no settings change. */
+  private resolve(): Promise<LocateResult> {
+    if (this.located) return this.located;
+    const generation = this.generation;
+    const settings = this.settings();
+    const { platform, homedir, processEnv, versionTimeoutMs, knownDirs } = this.internals;
+    const promise = locatePi(settings.path, this.deps.minimumVersion, {
+      platform,
+      homedir,
+      env: processEnv,
+      versionTimeoutMs,
+      knownDirs,
+      loginShellEnv: () => this.shellEnv.get(),
+      versionEnv: async (binaryDir) =>
+        mergeEnvironment({
+          platform,
+          processEnv,
+          shellEnv: await this.shellEnv.get(),
+          settingsEnv: settings.env,
+          appendPath: platform === "win32" ? [] : [binaryDir],
+        }),
+    }).then((result) => {
+      if (result.ok) {
+        this.deps.logger.info(`Found Pi ${result.binary.version} at ${result.binary.path} (${result.binary.source})`);
+      } else {
+        this.deps.logger.warn(describeLocateFailure(result.failure));
+        if (this.generation === generation && this.located === promise) this.located = undefined;
+      }
+      return result;
+    });
+    this.located = promise;
+    return promise;
+  }
+}
+
+/** Builds a launcher with explicit internals (tests, relays). */
+export function createPiLauncherWith(deps: LauncherDeps, internals: Partial<LauncherInternals> = {}): PiLauncher {
+  return new Launcher(deps, { ...defaultLauncherInternals(), ...internals });
+}
+
+export const createPiLauncher: CreatePiLauncher = (deps) => createPiLauncherWith(deps);

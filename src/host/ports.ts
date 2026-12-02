@@ -92,6 +92,11 @@ export class PiTimeoutError extends Error {
  * Ordering guarantee: `onEvent` and `onUiRequest` listeners are called synchronously, one record at a
  * time, in the order the records appeared on Pi's stdout. Consumers rely on this (for example a
  * `tool_execution_start` event always reaches listeners before the gate dialog for the same call).
+ *
+ * Early records: Pi writes extension traffic from `session_start` (including the bridge hello) before it
+ * answers the first command, i.e. before `launch()` resolves. The connection holds those records and
+ * delivers them, in order, on the macrotask after the first `onEvent` / `onUiRequest` subscription.
+ * Subscribe every listener synchronously right after `launch()` resolves so none of them misses them.
  */
 export interface PiConnection {
   readonly alive: boolean;
@@ -125,6 +130,58 @@ export interface PiConnection {
   dispose(): Promise<void>;
 }
 
+export type PiLaunchFailureReason =
+  /** The options contradict each other (a caller bug). */
+  | "invalidOptions"
+  /** No usable Pi binary: see `locateFailure`. */
+  | "locate"
+  /** The OS could not start the process (ENOENT, EACCES…). */
+  | "spawn"
+  /** The process exited before it answered `get_state`. */
+  | "exited"
+  /** It did not answer `get_state` in time; it has been stopped. */
+  | "timeout"
+  /** It answered `get_state` with an error. */
+  | "protocol";
+
+/** Why `launch()` failed. The message always includes the stderr tail when there is one. */
+export class PiLaunchError extends Error {
+  readonly reason: PiLaunchFailureReason;
+  readonly locateFailure: PiLocateFailure | undefined;
+  readonly exitCode: number | null | undefined;
+  readonly signal: string | null | undefined;
+  readonly stderrTail: string;
+  /** Pi said no model is configured (it exits with code 1 in RPC mode). Show the model setup, not a crash. */
+  readonly noModel: boolean;
+
+  constructor(
+    reason: PiLaunchFailureReason,
+    message: string,
+    details: {
+      locateFailure?: PiLocateFailure;
+      exitCode?: number | null;
+      signal?: string | null;
+      stderrTail?: string;
+      cause?: unknown;
+    } = {},
+  ) {
+    const tail = details.stderrTail?.trim() ?? "";
+    super(tail ? `${message}\n${tail}` : message, details.cause === undefined ? undefined : { cause: details.cause });
+    this.name = "PiLaunchError";
+    this.reason = reason;
+    this.locateFailure = details.locateFailure;
+    this.exitCode = details.exitCode;
+    this.signal = details.signal;
+    this.stderrTail = tail;
+    this.noModel = reason === "exited" && isNoModelMessage(tail);
+  }
+}
+
+/** Pi 1.0.2 prints "No models available. …" (or "No model selected.") when it has no usable model. */
+export function isNoModelMessage(stderr: string): boolean {
+  return /\bNo models available\b|\bNo model selected\b/.test(stderr);
+}
+
 export interface PiLaunchOptions {
   /** Working directory of the session (a workspace folder). */
   cwd: string;
@@ -141,7 +198,10 @@ export interface PiLaunchOptions {
   trust: "approve" | "noApprove" | "ask";
   /** Extra environment for the child (bridge token, web tool keys). Merged over the login-shell environment. */
   env?: Record<string, string>;
-  /** Extra CLI arguments from the user's settings. */
+  /**
+   * Extra CLI arguments for this launch only. The user's `piAtelier.pi.extraArgs` setting is added by the
+   * launcher itself (settings first, then these); do not copy the setting here.
+   */
   extraArgs?: string[];
 }
 
@@ -175,6 +235,33 @@ export interface PiLauncher {
 // ---------------------------------------------------------------------------------------------
 // Bridge (src/host/bridge)
 // ---------------------------------------------------------------------------------------------
+
+/** The bridge cannot be used any more (missing, unloaded, or not answering). Stop the Pi process. */
+export class BridgeGoneError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BridgeGoneError";
+  }
+}
+
+/** The bridge answered the op with `ok: false`. The bridge itself is fine. */
+export class BridgeOpError extends Error {
+  constructor(
+    readonly op: BridgeOpName,
+    message: string,
+  ) {
+    super(message);
+    this.name = "BridgeOpError";
+  }
+}
+
+/** An op was requested before the first hello. */
+export class BridgeNotReadyError extends Error {
+  constructor(message = "The bridge has not said hello yet") {
+    super(message);
+    this.name = "BridgeNotReadyError";
+  }
+}
 
 /** A tool call that is waiting for the host's decision. */
 export interface PendingGate {

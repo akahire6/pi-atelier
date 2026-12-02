@@ -41,7 +41,10 @@ const ENV_PREFIX = BRIDGE_PREFIX.toUpperCase();
 export const BRIDGE_ENV = {
   /** Random per-process token echoed in every envelope. */
   token: `${ENV_PREFIX}_BRIDGE_TOKEN`,
-  /** The host's project-trust decision for the bridge's `project_trust` handler: `yes` | `no`. Absent = undecided. */
+  /**
+   * The host's project-trust decision for the bridge's `project_trust` handler: `yes` | `no`, or
+   * `yes:remember` | `no:remember` to have Pi save the decision for this folder. Absent = undecided.
+   */
   projectTrust: `${ENV_PREFIX}_PROJECT_TRUST`,
 } as const;
 
