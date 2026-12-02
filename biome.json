@@ -7,7 +7,15 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!**/*.md", "!package.json", "!package.nls.json", "!package.nls.ja.json", "!l10n", "!test/fixtures"]
+    "includes": [
+      "**",
+      "!**/*.md",
+      "!package.json",
+      "!package.nls.json",
+      "!package.nls.ja.json",
+      "!l10n",
+      "!test/fixtures"
+    ]
   },
   "formatter": {
     "enabled": true,
