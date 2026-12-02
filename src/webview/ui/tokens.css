@@ -32,7 +32,9 @@
   /* The panel background. Sidebar by default; `.pia-root[data-location="editor"]` switches to the editor. */
   --pia-bg: var(--vscode-sideBar-background, var(--vscode-editor-background, #1e1e1e));
   --pia-fg: var(--vscode-foreground, var(--vscode-editor-foreground, #cccccc));
-  --pia-fg-muted: var(--vscode-descriptionForeground, #9d9d9d);
+  /* descriptionForeground alone measures 4.39:1 on the Light+ sidebar (below WCAG AA for small text); blending in
+     a fifth of the foreground keeps it visibly muted while passing AA in the default themes. */
+  --pia-fg-muted: color-mix(in srgb, var(--vscode-descriptionForeground, #9d9d9d) 80%, var(--pia-fg));
   --pia-fg-disabled: var(--vscode-disabledForeground, #808080);
   --pia-icon-fg: var(--vscode-icon-foreground, var(--pia-fg));
 

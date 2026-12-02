@@ -1,0 +1,96 @@
+/* DiffView (also used by the approval dock). Tokens only; +/− markers carry the meaning without color. */
+
+.pia-diff {
+  --pia-tool-muted: color-mix(in srgb, var(--pia-fg-muted) 50%, var(--pia-fg));
+  --pia-tool-muted-strong: color-mix(in srgb, var(--pia-fg-muted) 25%, var(--pia-fg));
+  margin: 0;
+  border: 1px solid var(--pia-border-subtle);
+  border-radius: var(--pia-radius-sm);
+  background: var(--pia-code-bg);
+  overflow: hidden;
+  line-height: 1.4;
+}
+
+.pia-diff__note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-2) var(--pia-space-3);
+  align-items: center;
+  margin: 0;
+  padding: var(--pia-space-3) var(--pia-space-4);
+  color: var(--pia-tool-muted);
+  font-family: var(--pia-font);
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-diff__hunk + .pia-diff__hunk {
+  border-top: 1px solid var(--pia-border-subtle);
+}
+
+.pia-diff__hunk-header {
+  display: flex;
+  gap: var(--pia-space-3);
+  align-items: center;
+  width: 100%;
+  padding: var(--pia-space-1) var(--pia-space-3);
+  border: 0;
+  background: var(--pia-hover-bg);
+  color: var(--pia-tool-muted);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.pia-diff__hunk-stats {
+  margin-inline-start: auto;
+  font-family: var(--pia-font);
+  font-size: var(--pia-font-size-xs);
+}
+
+.pia-diff__line {
+  display: flex;
+  min-width: 0;
+}
+
+.pia-diff__line[data-t="add"] {
+  background: var(--pia-diff-insert-bg);
+}
+
+.pia-diff__line[data-t="del"] {
+  background: var(--pia-diff-remove-bg);
+}
+
+.pia-diff__marker {
+  flex: none;
+  width: 2ch;
+  text-align: center;
+  user-select: none;
+}
+
+/* High contrast themes have no diff backgrounds: an outline keeps the lines apart (the markers carry the meaning). */
+.pia-diff__line[data-t="add"] .pia-diff__marker {
+  color: var(--vscode-gitDecoration-addedResourceForeground, var(--pia-success));
+  box-shadow: inset 2px 0 0 var(--pia-diff-gutter-insert);
+}
+
+.pia-diff__line[data-t="del"] .pia-diff__marker {
+  color: var(--vscode-gitDecoration-deletedResourceForeground, var(--pia-error));
+  box-shadow: inset 2px 0 0 var(--pia-diff-gutter-remove);
+}
+
+.pia-diff__num {
+  flex: none;
+  width: calc(var(--pia-diff-num-width, 3ch) + var(--pia-space-4));
+  padding-inline-end: var(--pia-space-2);
+  color: var(--pia-tool-muted-strong);
+  text-align: right;
+  user-select: none;
+}
+
+.pia-diff__text {
+  flex: 1;
+  min-width: 0;
+  padding-inline-end: var(--pia-space-4);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

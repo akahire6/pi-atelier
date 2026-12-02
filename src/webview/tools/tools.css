@@ -1,0 +1,751 @@
+/* Tool cards (lane 6). Tokens only (`--pia-*`), VS Code fonts and codicons. */
+
+/* --- card ------------------------------------------------------------------------------------- */
+
+/*
+ * Secondary text. `--pia-fg-muted` (descriptionForeground) is 4.39:1 on the Light+ sidebar, under WCAG AA for the
+ * small sizes used here; mixing it toward the foreground keeps the hierarchy and passes in all four themes.
+ * The stronger variant is for text on code backgrounds (line numbers).
+ */
+.pia-tool,
+.pia-toolgroup,
+.pia-diff {
+  --pia-tool-muted: color-mix(in srgb, var(--pia-fg-muted) 50%, var(--pia-fg));
+  --pia-tool-muted-strong: color-mix(in srgb, var(--pia-fg-muted) 25%, var(--pia-fg));
+}
+
+.pia-tool .pia-muted,
+.pia-toolgroup .pia-muted {
+  color: var(--pia-tool-muted);
+}
+
+.pia-tool {
+  min-width: 0;
+  margin-block: var(--pia-space-2);
+  border: 1px solid var(--pia-border-subtle);
+  border-radius: var(--pia-radius);
+  background: transparent;
+}
+
+.pia-tool[data-depth]:not([data-depth="0"]) {
+  margin-block: 0;
+}
+
+.pia-tool[data-phase="error"] {
+  border-color: var(--pia-error-border);
+}
+
+.pia-tool[data-phase="approval"] {
+  border-color: var(--pia-warning-border);
+}
+
+.pia-tool[data-selected] {
+  outline: 1px solid var(--pia-focus);
+  outline-offset: 1px;
+}
+
+.pia-tool__header {
+  display: flex;
+  align-items: center;
+  gap: var(--pia-space-1);
+  min-width: 0;
+}
+
+.pia-tool__trigger.pia-collapsible__trigger {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  row-gap: 0;
+  column-gap: var(--pia-space-3);
+  min-height: var(--pia-control-height);
+  padding: var(--pia-space-1) var(--pia-space-3);
+  border-radius: var(--pia-radius);
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-tool__icon {
+  color: var(--pia-icon-fg);
+}
+
+.pia-tool__heading {
+  display: flex;
+  flex: 1 1 8em;
+  gap: var(--pia-space-3);
+  align-items: baseline;
+  min-width: 0;
+}
+
+.pia-tool__title {
+  font-family: var(--pia-mono);
+  font-size: var(--pia-mono-size);
+}
+
+.pia-tool__meta {
+  flex: none;
+  color: var(--pia-tool-muted);
+  font-family: var(--pia-mono);
+  font-size: var(--pia-font-size-xs);
+  white-space: nowrap;
+}
+
+.pia-tool__status {
+  display: inline-flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: var(--pia-space-3);
+  align-items: center;
+  margin-inline-start: auto;
+  color: var(--pia-tool-muted);
+  font-size: var(--pia-font-size-xs);
+  white-space: nowrap;
+}
+
+.pia-tool__phase {
+  display: inline-flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+}
+
+.pia-tool__phase[data-phase="done"] {
+  color: var(--pia-success);
+}
+
+.pia-tool__actions {
+  display: inline-flex;
+  flex: none;
+  gap: var(--pia-space-1);
+  padding-inline-end: var(--pia-space-2);
+}
+
+.pia-tool__denied {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-2) var(--pia-space-3);
+  align-items: baseline;
+  padding: 0 var(--pia-space-4) var(--pia-space-2) calc(var(--pia-space-4) + var(--pia-icon-size));
+  color: var(--pia-tool-muted);
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-tool__feedback {
+  color: var(--pia-fg);
+}
+
+.pia-tool__panel {
+  padding: 0 var(--pia-space-4) var(--pia-space-4);
+  min-width: 0;
+}
+
+.pia-tool__tabs.pia-tabs__list {
+  margin-bottom: var(--pia-space-3);
+}
+
+.pia-tool__tabs .pia-tabs__tab {
+  padding: var(--pia-space-1) var(--pia-space-3);
+  color: var(--pia-tool-muted);
+  font-size: var(--pia-font-size-xs);
+}
+
+.pia-tool__tabs .pia-tabs__tab:hover,
+.pia-tool__tabs .pia-tabs__tab[data-active] {
+  color: var(--pia-fg);
+}
+
+.pia-tool__view.pia-tabs__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-3);
+  min-width: 0;
+  padding-top: 0;
+}
+
+/* A panel being switched away from stays mounted (inert) until its exit transition ends: hide it at once. */
+.pia-tool__view[data-ending-style] {
+  display: none;
+}
+
+.pia-tool__view > *,
+.pia-tool__view [class^="pia-tool__body-"] {
+  min-width: 0;
+}
+
+.pia-tool__view [class^="pia-tool__body-"] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-3);
+}
+
+/* --- shared pieces ---------------------------------------------------------------------------- */
+
+.pia-tool__line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-2) var(--pia-space-3);
+  align-items: center;
+  min-width: 0;
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-tool__line > .pia-link {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.pia-tool__push {
+  margin-inline-start: auto;
+}
+
+.pia-tool__note {
+  display: flex;
+  gap: var(--pia-space-2);
+  align-items: baseline;
+  margin: 0;
+  color: var(--pia-tool-muted);
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-tool__note[data-tone="warning"] {
+  color: var(--pia-warning);
+}
+
+.pia-tool__note[data-tone="error"] {
+  color: var(--pia-error);
+}
+
+.pia-tool__loading {
+  display: flex;
+  gap: var(--pia-space-3);
+  align-items: center;
+  color: var(--pia-tool-muted);
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-tool__raw,
+.pia-code,
+.pia-tool__command pre {
+  margin: 0;
+  border: 1px solid var(--pia-border-subtle);
+  border-radius: var(--pia-radius-sm);
+  background: var(--pia-code-bg);
+}
+
+.pia-tool__raw {
+  max-height: 30em;
+  padding: var(--pia-space-3) var(--pia-space-4);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.pia-tool__error-text {
+  border-color: var(--pia-error-border);
+}
+
+.pia-tool__page-text {
+  font-family: var(--pia-font);
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-tool__raw-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-3);
+  min-width: 0;
+}
+
+.pia-tool__raw-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-3);
+  align-items: center;
+  font-size: var(--pia-font-size-xs);
+}
+
+.pia-tool__raw-actions {
+  display: inline-flex;
+  gap: var(--pia-space-1);
+  margin-inline-start: auto;
+}
+
+.pia-tool__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-2);
+  min-width: 0;
+}
+
+.pia-tool__section-title {
+  margin: 0;
+  color: var(--pia-tool-muted);
+  font-size: var(--pia-font-size-xs);
+  font-weight: var(--pia-font-weight-strong);
+  text-transform: none;
+}
+
+.pia-tool__blocks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-3);
+  min-width: 0;
+}
+
+.pia-tool__chip {
+  display: inline-flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+  max-width: 100%;
+  padding: var(--pia-space-1) var(--pia-space-3);
+  border: 1px solid var(--pia-border);
+  border-radius: var(--pia-radius);
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-tool__ext-link {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.pia-tool__pattern {
+  padding: 0 var(--pia-space-2);
+  border-radius: var(--pia-radius-sm);
+  background: var(--pia-inline-code-bg);
+  color: var(--pia-inline-code-fg);
+  overflow-wrap: anywhere;
+}
+
+.pia-tool__provisional {
+  display: inline-flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+  color: var(--pia-tool-muted);
+  font-style: italic;
+}
+
+.pia-tool__stats {
+  font-size: var(--pia-font-size-xs);
+}
+
+.pia-tool__stat-add {
+  color: var(--vscode-gitDecoration-addedResourceForeground, var(--pia-success));
+}
+
+.pia-tool__stat-del {
+  color: var(--vscode-gitDecoration-deletedResourceForeground, var(--pia-error));
+}
+
+/* --- bash ------------------------------------------------------------------------------------- */
+
+.pia-tool__command {
+  display: flex;
+  gap: var(--pia-space-2);
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.pia-tool__command pre {
+  flex: 1;
+  min-width: 0;
+  padding: var(--pia-space-2) var(--pia-space-4);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pia-tool__prompt {
+  color: var(--pia-tool-muted);
+  user-select: none;
+}
+
+/* --- code ------------------------------------------------------------------------------------- */
+
+.pia-code {
+  display: flex;
+  overflow: auto;
+  line-height: 1.4;
+}
+
+.pia-code pre {
+  margin: 0;
+  padding: var(--pia-space-3) 0;
+  font: inherit;
+  white-space: pre;
+}
+
+.pia-code__gutter {
+  position: sticky;
+  left: 0;
+  flex: none;
+  padding-inline: var(--pia-space-3) var(--pia-space-2);
+  border-right: 1px solid var(--pia-border-subtle);
+  background: var(--pia-code-bg);
+  color: var(--pia-tool-muted-strong);
+  text-align: right;
+  user-select: none;
+}
+
+.pia-code__text {
+  flex: 1;
+  padding-inline: var(--pia-space-4);
+}
+
+/* --- JSON tree -------------------------------------------------------------------------------- */
+
+.pia-json,
+.pia-json__children {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pia-json {
+  padding: var(--pia-space-2) var(--pia-space-3);
+  border: 1px solid var(--pia-border-subtle);
+  border-radius: var(--pia-radius-sm);
+  background: var(--pia-code-bg);
+  overflow-wrap: anywhere;
+}
+
+.pia-json__children {
+  padding-inline-start: var(--pia-space-6);
+}
+
+.pia-json__item {
+  line-height: 1.5;
+}
+
+.pia-json__toggle {
+  display: inline-flex;
+  gap: var(--pia-space-1);
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.pia-json__toggle:disabled {
+  cursor: default;
+}
+
+.pia-json__key {
+  color: var(--vscode-debugTokenExpression-name, var(--pia-info));
+}
+
+.pia-json__punct,
+.pia-json__summary {
+  color: var(--pia-tool-muted);
+}
+
+.pia-json__summary {
+  padding-inline: var(--pia-space-2);
+  font-family: var(--pia-font);
+  font-size: var(--pia-font-size-xs);
+}
+
+.pia-json__close {
+  display: block;
+  padding-inline-start: var(--pia-space-5);
+}
+
+.pia-json__string {
+  color: var(--vscode-debugTokenExpression-string, var(--pia-inline-code-fg));
+  white-space: pre-wrap;
+}
+
+.pia-json__number {
+  color: var(--vscode-debugTokenExpression-number, var(--pia-success));
+}
+
+.pia-json__boolean,
+.pia-json__null {
+  color: var(--vscode-debugTokenExpression-boolean, var(--pia-link));
+}
+
+/* --- arguments table -------------------------------------------------------------------------- */
+
+.pia-args {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--pia-font-size-sm);
+  table-layout: auto;
+}
+
+.pia-args th,
+.pia-args td {
+  padding: var(--pia-space-1) var(--pia-space-3);
+  border-bottom: 1px solid var(--pia-border-subtle);
+  text-align: start;
+  vertical-align: top;
+}
+
+.pia-args th {
+  width: 1%;
+  color: var(--pia-tool-muted);
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+.pia-args__string {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* --- images ----------------------------------------------------------------------------------- */
+
+.pia-image {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-2);
+  margin: 0;
+  max-width: 240px;
+}
+
+.pia-image[data-large] {
+  max-width: 100%;
+}
+
+.pia-image__button {
+  padding: 0;
+  border: 1px solid var(--pia-border-subtle);
+  border-radius: var(--pia-radius-sm);
+  background: var(--pia-code-bg);
+  cursor: zoom-in;
+}
+
+.pia-image[data-large] .pia-image__button {
+  cursor: zoom-out;
+}
+
+.pia-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.pia-image__placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64px;
+  border: 1px dashed var(--pia-border);
+  border-radius: var(--pia-radius-sm);
+  color: var(--pia-tool-muted);
+}
+
+.pia-image figcaption {
+  font-size: var(--pia-font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+/* --- search results ----------------------------------------------------------------------------- */
+
+.pia-search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-3);
+  min-width: 0;
+}
+
+.pia-search__file {
+  min-width: 0;
+}
+
+.pia-search__path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-2) var(--pia-space-3);
+  align-items: center;
+  margin: 0 0 var(--pia-space-1);
+  font-size: var(--pia-font-size-sm);
+  font-weight: normal;
+}
+
+.pia-search__path .pia-link {
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.pia-search__lines,
+.pia-search__paths {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pia-search__paths li {
+  display: flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+  min-width: 0;
+  line-height: 1.5;
+}
+
+.pia-search__lines li {
+  display: flex;
+  gap: var(--pia-space-3);
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.pia-search__lines li:not([data-match]) {
+  color: var(--pia-tool-muted);
+}
+
+.pia-search__lineno {
+  flex: none;
+  min-width: 4ch;
+  text-align: right;
+}
+
+.pia-search__text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pia-search__paths .pia-link {
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+/* --- web -------------------------------------------------------------------------------------- */
+
+.pia-web__hits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-3);
+  margin: 0;
+  padding-inline-start: var(--pia-space-6);
+}
+
+.pia-web__hit .pia-tool__ext-link {
+  font-weight: var(--pia-font-weight-strong);
+}
+
+.pia-web__host {
+  display: block;
+  font-size: var(--pia-font-size-xs);
+}
+
+.pia-web__snippet {
+  margin: var(--pia-space-1) 0 0;
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-web__page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-3);
+}
+
+.pia-web__toggle {
+  display: inline-flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+  align-self: flex-start;
+  padding: var(--pia-space-1) var(--pia-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--pia-radius);
+  background: none;
+  color: var(--pia-fg);
+  font: inherit;
+  font-size: var(--pia-font-size-sm);
+  cursor: pointer;
+}
+
+.pia-web__toggle:hover {
+  background: var(--pia-hover-bg);
+}
+
+/* --- codemode timeline ------------------------------------------------------------------------ */
+
+.pia-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-3);
+  margin: 0;
+  padding: 0 0 0 var(--pia-space-5);
+  border-left: 1px solid var(--pia-border);
+  list-style: none;
+}
+
+.pia-timeline__item {
+  position: relative;
+  min-width: 0;
+}
+
+.pia-timeline__item::before {
+  content: "";
+  position: absolute;
+  top: 11px;
+  left: calc(-1 * var(--pia-space-5) - 3px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--pia-fg-muted);
+}
+
+.pia-timeline__item[data-phase="approval"]::before {
+  background: var(--pia-warning);
+}
+
+.pia-timeline__item[data-phase="error"]::before {
+  background: var(--pia-error);
+}
+
+/* --- focus density group ---------------------------------------------------------------------- */
+
+.pia-toolgroup {
+  margin-block: var(--pia-space-2);
+}
+
+.pia-toolgroup__summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-2) var(--pia-space-3);
+  align-items: center;
+  width: 100%;
+  min-height: var(--pia-control-height-sm);
+  padding: var(--pia-space-1) var(--pia-space-3);
+  border: 1px solid var(--pia-border-subtle);
+  border-radius: var(--pia-radius);
+  background: transparent;
+  color: var(--pia-fg);
+  font: inherit;
+  font-size: var(--pia-font-size-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.pia-toolgroup__summary:hover {
+  background: var(--pia-hover-bg);
+}
+
+.pia-toolgroup__running {
+  display: inline-flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+  color: var(--pia-tool-muted);
+}
+
+.pia-toolgroup__failed {
+  color: var(--pia-error);
+}
+
+.pia-toolgroup__cards {
+  padding-inline-start: var(--pia-space-4);
+}
+
+@container pia-app (max-width: 360px) {
+  .pia-tool__panel {
+    padding-inline: var(--pia-space-2);
+  }
+
+  .pia-toolgroup__cards {
+    padding-inline-start: 0;
+  }
+}

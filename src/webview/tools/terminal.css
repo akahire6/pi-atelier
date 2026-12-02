@@ -1,0 +1,182 @@
+/* Terminal output and ANSI styles (Terminal, parseAnsi consumers such as extension widgets). Tokens only. */
+
+.pia-term {
+  margin: 0;
+  border: 1px solid var(--pia-border-subtle);
+  border-radius: var(--pia-radius-sm);
+  padding: var(--pia-space-3) var(--pia-space-4);
+  overflow: auto;
+  background: var(--pia-terminal-bg);
+  color: var(--pia-terminal-fg);
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pia-term__pre {
+  margin: 0;
+  font: inherit;
+  white-space: inherit;
+}
+
+.pia-term--error {
+  border-color: var(--pia-error-border);
+}
+
+.pia-term__line {
+  display: inline;
+}
+
+.pia-ansi-bold {
+  font-weight: bold;
+}
+
+.pia-ansi-dim {
+  opacity: 0.7;
+}
+
+.pia-ansi-italic {
+  font-style: italic;
+}
+
+.pia-ansi-underline {
+  text-decoration: underline;
+}
+
+.pia-ansi-strikethrough {
+  text-decoration: line-through;
+}
+
+.pia-ansi-hidden {
+  opacity: 0;
+}
+
+/* --- ANSI colors (anser classes → terminal theme colors) ------------------------------------- */
+
+.pia-ansi-fg-black {
+  color: var(--pia-ansi-black);
+}
+
+.pia-ansi-fg-red {
+  color: var(--pia-ansi-red);
+}
+
+.pia-ansi-fg-green {
+  color: var(--pia-ansi-green);
+}
+
+.pia-ansi-fg-yellow {
+  color: var(--pia-ansi-yellow);
+}
+
+.pia-ansi-fg-blue {
+  color: var(--pia-ansi-blue);
+}
+
+.pia-ansi-fg-magenta {
+  color: var(--pia-ansi-magenta);
+}
+
+.pia-ansi-fg-cyan {
+  color: var(--pia-ansi-cyan);
+}
+
+.pia-ansi-fg-white {
+  color: var(--pia-ansi-white);
+}
+
+.pia-ansi-fg-bright-black {
+  color: var(--pia-ansi-bright-black);
+}
+
+.pia-ansi-fg-bright-red {
+  color: var(--pia-ansi-bright-red);
+}
+
+.pia-ansi-fg-bright-green {
+  color: var(--pia-ansi-bright-green);
+}
+
+.pia-ansi-fg-bright-yellow {
+  color: var(--pia-ansi-bright-yellow);
+}
+
+.pia-ansi-fg-bright-blue {
+  color: var(--pia-ansi-bright-blue);
+}
+
+.pia-ansi-fg-bright-magenta {
+  color: var(--pia-ansi-bright-magenta);
+}
+
+.pia-ansi-fg-bright-cyan {
+  color: var(--pia-ansi-bright-cyan);
+}
+
+.pia-ansi-fg-bright-white {
+  color: var(--pia-ansi-bright-white);
+}
+
+.pia-ansi-bg-black {
+  background-color: var(--pia-ansi-black);
+}
+
+.pia-ansi-bg-red {
+  background-color: var(--pia-ansi-red);
+}
+
+.pia-ansi-bg-green {
+  background-color: var(--pia-ansi-green);
+}
+
+.pia-ansi-bg-yellow {
+  background-color: var(--pia-ansi-yellow);
+}
+
+.pia-ansi-bg-blue {
+  background-color: var(--pia-ansi-blue);
+}
+
+.pia-ansi-bg-magenta {
+  background-color: var(--pia-ansi-magenta);
+}
+
+.pia-ansi-bg-cyan {
+  background-color: var(--pia-ansi-cyan);
+}
+
+.pia-ansi-bg-white {
+  background-color: var(--pia-ansi-white);
+}
+
+.pia-ansi-bg-bright-black {
+  background-color: var(--pia-ansi-bright-black);
+}
+
+.pia-ansi-bg-bright-red {
+  background-color: var(--pia-ansi-bright-red);
+}
+
+.pia-ansi-bg-bright-green {
+  background-color: var(--pia-ansi-bright-green);
+}
+
+.pia-ansi-bg-bright-yellow {
+  background-color: var(--pia-ansi-bright-yellow);
+}
+
+.pia-ansi-bg-bright-blue {
+  background-color: var(--pia-ansi-bright-blue);
+}
+
+.pia-ansi-bg-bright-magenta {
+  background-color: var(--pia-ansi-bright-magenta);
+}
+
+.pia-ansi-bg-bright-cyan {
+  background-color: var(--pia-ansi-bright-cyan);
+}
+
+.pia-ansi-bg-bright-white {
+  background-color: var(--pia-ansi-bright-white);
+}

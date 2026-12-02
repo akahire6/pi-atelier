@@ -1,0 +1,598 @@
+/* Lane 8: approval dock, plan card, extension dialogs, mode picker, widgets, status chips. Tokens only. */
+
+/* --- dock ------------------------------------------------------------------------------------ */
+
+.pia-dock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-3);
+}
+
+.pia-dock__raw {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.pia-approval,
+.pia-plan,
+.pia-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-3);
+  min-width: 0;
+  padding: var(--pia-space-4) var(--pia-space-5);
+  border: 1px solid var(--pia-surface-border);
+  border-left: 3px solid var(--pia-attention);
+  border-radius: var(--pia-radius);
+  background: var(--pia-surface);
+  color: var(--pia-surface-fg);
+}
+
+.pia-plan {
+  border-left-color: var(--pia-info);
+}
+
+.pia-dialog {
+  border-left-color: var(--pia-focus);
+}
+
+/* The card is focused programmatically so its keys apply: always show where focus is. */
+.pia-approval:focus {
+  outline: 1px solid var(--pia-focus);
+  outline-offset: 1px;
+}
+
+.pia-approval[aria-busy="true"] {
+  opacity: 0.75;
+}
+
+/* A new request arrived while focus stayed elsewhere: pulse once (no motion under reduced motion). */
+.pia-dock[data-attention] > .pia-approval,
+.pia-dock[data-attention] > .pia-dialog {
+  animation: pia-dock-pulse var(--pia-duration-slow) var(--pia-easing) 3 alternate;
+}
+
+@keyframes pia-dock-pulse {
+  to {
+    box-shadow: 0 0 0 2px var(--pia-attention);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pia-dock[data-attention] > .pia-approval,
+  .pia-dock[data-attention] > .pia-dialog {
+    animation: none;
+  }
+}
+
+body.vscode-reduce-motion .pia-dock[data-attention] > *,
+.pia-root[data-reduced-motion] .pia-dock[data-attention] > * {
+  animation: none;
+}
+
+/* --- approval card --------------------------------------------------------------------------- */
+
+.pia-approval__head {
+  display: flex;
+  gap: var(--pia-space-3);
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.pia-approval__icon {
+  margin-top: 2px;
+}
+
+.pia-approval__heading {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: var(--pia-space-1) var(--pia-space-3);
+  align-items: baseline;
+  min-width: 0;
+}
+
+.pia-approval__kind {
+  font-weight: var(--pia-font-weight-strong);
+}
+
+.pia-approval__target {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-1) var(--pia-space-3);
+  align-items: baseline;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pia-approval__summary,
+.pia-approval__batch,
+.pia-approval__cwd {
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-approval__url {
+  word-break: break-all;
+}
+
+.pia-approval__attention {
+  flex: none;
+}
+
+.pia-approval__pager {
+  display: inline-flex;
+  flex: none;
+  gap: var(--pia-space-1);
+  align-items: center;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.pia-approval__position {
+  min-width: 3ch;
+  text-align: center;
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-approval__parent {
+  display: flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+  font-size: var(--pia-font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.pia-approval__reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-2);
+  align-items: center;
+}
+
+.pia-approval__command,
+.pia-approval__args {
+  max-height: 12em;
+  margin: 0;
+  padding: var(--pia-space-3) var(--pia-space-4);
+  overflow: auto;
+  border-radius: var(--pia-radius-sm);
+  background: var(--pia-code-bg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pia-approval__prompt {
+  color: var(--pia-fg-muted);
+  user-select: none;
+}
+
+.pia-approval__cwd {
+  margin-top: var(--pia-space-1);
+  overflow-wrap: anywhere;
+}
+
+/* The compact inline diff (lane 6's DiffView) scrolls inside the card; D opens the native diff for real review. */
+.pia-approval__diff {
+  max-height: 18em;
+  overflow: auto;
+  border: 1px solid var(--pia-border-subtle);
+  border-radius: var(--pia-radius-sm);
+}
+
+.pia-approval__stale {
+  display: flex;
+  gap: var(--pia-space-3);
+  align-items: center;
+  color: var(--pia-warning);
+}
+
+.pia-approval__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-2);
+  align-items: center;
+}
+
+.pia-approval__split {
+  display: inline-flex;
+  gap: 1px;
+  align-items: center;
+}
+
+.pia-approval__rule {
+  font-size: var(--pia-font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.pia-approval__rule-text {
+  padding: 0 3px;
+  border-radius: var(--pia-radius-sm);
+  background: var(--pia-inline-code-bg);
+  color: var(--pia-inline-code-fg);
+  font-family: var(--pia-mono);
+  font-size: var(--pia-mono-size);
+}
+
+.pia-approval__rule-note {
+  display: block;
+  margin-top: var(--pia-space-1);
+}
+
+.pia-approval__similar {
+  display: inline-flex;
+  gap: var(--pia-space-3);
+  align-items: center;
+  align-self: flex-start;
+  font-size: var(--pia-font-size-sm);
+  cursor: pointer;
+}
+
+.pia-approval__similar input {
+  margin: 0;
+  accent-color: var(--pia-focus);
+}
+
+.pia-approval__feedback {
+  display: flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+}
+
+.pia-approval__feedback .pia-input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Narrow sidebars: decision buttons become icon + key (the label stays for screen readers). */
+@container pia-app (max-width: 360px) {
+  .pia-approval__actions .pia-button__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .pia-approval__actions .pia-button {
+    padding: 0 var(--pia-space-3);
+  }
+
+  .pia-approval__feedback {
+    flex-wrap: wrap;
+  }
+
+  .pia-approval__feedback .pia-input {
+    flex-basis: 100%;
+  }
+}
+
+/* --- plan card ------------------------------------------------------------------------------- */
+
+.pia-plan__head {
+  display: flex;
+  gap: var(--pia-space-3);
+  align-items: center;
+  color: var(--pia-info);
+}
+
+.pia-plan__title {
+  margin: 0;
+  color: var(--pia-surface-fg);
+  font-size: var(--pia-font-size);
+  font-weight: var(--pia-font-weight-strong);
+}
+
+.pia-plan__body {
+  max-height: 16em;
+  overflow: auto;
+}
+
+.pia-plan__actions,
+.pia-dialog__actions,
+.pia-dialog__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-2);
+  align-items: center;
+}
+
+.pia-plan__revise {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-2);
+}
+
+.pia-plan__revise-actions {
+  display: flex;
+  gap: var(--pia-space-3);
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--pia-font-size-sm);
+}
+
+/* --- extension dialogs ----------------------------------------------------------------------- */
+
+.pia-dialog__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-2) var(--pia-space-3);
+  align-items: center;
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-dialog__countdown,
+.pia-dialog__expired {
+  display: inline-flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.pia-dialog__countdown {
+  color: var(--pia-fg-muted);
+}
+
+.pia-dialog__expired {
+  color: var(--pia-warning);
+}
+
+.pia-dialog[data-expired] {
+  border-left-color: var(--pia-border);
+}
+
+.pia-dialog__title {
+  margin: 0;
+  font-size: var(--pia-font-size);
+  font-weight: var(--pia-font-weight-strong);
+}
+
+.pia-dialog__message {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.pia-dialog__options .pia-button {
+  max-width: 100%;
+}
+
+.pia-dialog__field textarea {
+  min-height: 7em;
+}
+
+/* --- mode picker ----------------------------------------------------------------------------- */
+
+.pia-mode-pill {
+  gap: var(--pia-space-2);
+}
+
+.pia-mode-pill[data-mode="auto"] {
+  border-color: var(--pia-warning-border);
+  background: var(--pia-warning-bg);
+  color: var(--pia-attention);
+}
+
+.pia-mode-pill[data-mode="plan"] {
+  color: var(--pia-info);
+}
+
+.pia-mode-pill .pia-button__label {
+  display: inline-flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+}
+
+.pia-mode-pill__chevron {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.pia-mode-menu {
+  max-width: min(360px, calc(100vw - 16px));
+}
+
+.pia-mode-menu__item .pia-menu__label {
+  display: inline-flex;
+  gap: var(--pia-space-3);
+  align-items: center;
+}
+
+.pia-mode-menu__item[data-mode="auto"] .pia-menu__label,
+.pia-mode-menu__item[data-mode="auto"] .pia-menu__icon {
+  color: var(--pia-attention);
+}
+
+.pia-mode-menu__item[data-disabled] .pia-menu__label {
+  color: var(--pia-fg-disabled);
+}
+
+.pia-mode-menu__hint {
+  display: flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+  padding: var(--pia-space-3) var(--pia-space-3) var(--pia-space-1);
+  border-top: 1px solid var(--pia-popup-separator);
+  color: var(--pia-fg-muted);
+  font-size: var(--pia-font-size-xs);
+}
+
+/* --- widgets and status chips ---------------------------------------------------------------- */
+
+.pia-widgets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pia-space-2);
+}
+
+.pia-widget {
+  min-width: 0;
+  border: 1px solid var(--pia-border-subtle);
+  border-radius: var(--pia-radius);
+}
+
+.pia-widget__trigger {
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-widget__key {
+  flex: 1;
+}
+
+.pia-widget__count {
+  flex: none;
+  font-size: var(--pia-font-size-xs);
+}
+
+.pia-widget__body {
+  max-height: 14em;
+  margin: 0;
+  padding: var(--pia-space-3) var(--pia-space-4);
+  overflow: auto;
+  border-top: 1px solid var(--pia-border-subtle);
+  background: var(--pia-terminal-bg);
+  color: var(--pia-terminal-fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pia-status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pia-status-chip {
+  max-width: 100%;
+  padding: 0 var(--pia-space-3);
+  overflow: hidden;
+  border: 1px solid var(--pia-border);
+  border-radius: 9px;
+  font-size: var(--pia-font-size-xs);
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pia-status-chip .pia-ansi-line {
+  white-space: nowrap;
+}
+
+/* ANSI colors from lane 6's parser (tools/ansi.ts), scoped to the extension UI rendered here. */
+:is(.pia-widget, .pia-status-strip) .pia-ansi-fg-black {
+  color: var(--pia-ansi-black);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-fg-red {
+  color: var(--pia-ansi-red);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-fg-green {
+  color: var(--pia-ansi-green);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-fg-yellow {
+  color: var(--pia-ansi-yellow);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-fg-blue {
+  color: var(--pia-ansi-blue);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-fg-magenta {
+  color: var(--pia-ansi-magenta);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-fg-cyan {
+  color: var(--pia-ansi-cyan);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-fg-white {
+  color: var(--pia-ansi-white);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-fg-bright-black {
+  color: var(--pia-ansi-bright-black);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-fg-bright-red {
+  color: var(--pia-ansi-bright-red);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-fg-bright-green {
+  color: var(--pia-ansi-bright-green);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-fg-bright-yellow {
+  color: var(--pia-ansi-bright-yellow);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-fg-bright-blue {
+  color: var(--pia-ansi-bright-blue);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-fg-bright-magenta {
+  color: var(--pia-ansi-bright-magenta);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-fg-bright-cyan {
+  color: var(--pia-ansi-bright-cyan);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-fg-bright-white {
+  color: var(--pia-ansi-bright-white);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-bg-black {
+  background: var(--pia-ansi-black);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-bg-red {
+  background: var(--pia-ansi-red);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-bg-green {
+  background: var(--pia-ansi-green);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-bg-yellow {
+  background: var(--pia-ansi-yellow);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-bg-blue {
+  background: var(--pia-ansi-blue);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-bg-magenta {
+  background: var(--pia-ansi-magenta);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-bg-cyan {
+  background: var(--pia-ansi-cyan);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-bg-white {
+  background: var(--pia-ansi-white);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-bg-bright-black {
+  background: var(--pia-ansi-bright-black);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-bg-bright-red {
+  background: var(--pia-ansi-bright-red);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-bg-bright-green {
+  background: var(--pia-ansi-bright-green);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-bg-bright-yellow {
+  background: var(--pia-ansi-bright-yellow);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-bg-bright-blue {
+  background: var(--pia-ansi-bright-blue);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-bg-bright-magenta {
+  background: var(--pia-ansi-bright-magenta);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-bg-bright-cyan {
+  background: var(--pia-ansi-bright-cyan);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-bg-bright-white {
+  background: var(--pia-ansi-bright-white);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-bold {
+  font-weight: var(--pia-font-weight-strong);
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-dim {
+  opacity: 0.7;
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-italic {
+  font-style: italic;
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-underline {
+  text-decoration: underline;
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-strikethrough {
+  text-decoration: line-through;
+}
+:is(.pia-widget, .pia-status-strip) .pia-ansi-hidden {
+  visibility: hidden;
+}

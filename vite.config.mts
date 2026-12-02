@@ -21,6 +21,8 @@ export default defineConfig({
     emptyOutDir: true,
     manifest: true,
     modulePreload: false,
+    // Never inline assets as data: URLs: the webview CSP (font-src / img-src = cspSource) blocks data: fonts.
+    assetsInlineLimit: 0,
     sourcemap: false,
     target: "chrome130",
     rollupOptions: {

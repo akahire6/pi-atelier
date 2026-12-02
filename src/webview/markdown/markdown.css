@@ -1,0 +1,237 @@
+/* Rendered Markdown (assistant answers, summaries, custom messages, tool results). Tokens only. */
+
+.pia-md {
+  min-width: 0;
+  line-height: var(--pia-line-height);
+}
+
+.pia-md > :first-child {
+  margin-top: 0;
+}
+
+.pia-md > :last-child {
+  margin-bottom: 0;
+}
+
+.pia-md :where(p, ul, ol, blockquote, hr, .pia-md-table, .pia-md-code) {
+  margin: 0 0 var(--pia-space-4);
+}
+
+.pia-md-heading {
+  margin: var(--pia-space-5) 0 var(--pia-space-3);
+  font-weight: var(--pia-font-weight-strong);
+  line-height: var(--pia-line-height-tight);
+}
+
+.pia-md h1 {
+  font-size: 1.3em;
+}
+
+.pia-md h2 {
+  font-size: 1.15em;
+}
+
+.pia-md h3 {
+  font-size: 1.05em;
+}
+
+.pia-md h4,
+.pia-md h5,
+.pia-md h6 {
+  font-size: 1em;
+}
+
+.pia-md ul,
+.pia-md ol {
+  padding-inline-start: 1.6em;
+}
+
+.pia-md li > p {
+  margin-bottom: var(--pia-space-2);
+}
+
+.pia-md li > ul,
+.pia-md li > ol {
+  margin-bottom: 0;
+}
+
+.pia-md-task {
+  list-style: none;
+}
+
+.pia-md-task__box {
+  margin: 0 0.4em 0 -1.3em;
+  vertical-align: middle;
+}
+
+.pia-md blockquote {
+  padding: var(--pia-space-2) var(--pia-space-5);
+  border-inline-start: 3px solid var(--pia-quote-border);
+  background: var(--pia-quote-bg);
+}
+
+.pia-md blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.pia-md hr {
+  height: 1px;
+  border: 0;
+  background: var(--pia-separator);
+}
+
+.pia-md-codespan,
+.pia-md-math--source:not(pre) {
+  padding: 0 0.3em;
+  border-radius: var(--pia-radius-sm);
+  background: var(--pia-inline-code-bg);
+  color: var(--pia-inline-code-fg);
+  font-family: var(--pia-mono);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+/* Links and file references are buttons (they send intents). Keep them inline and wrapping like text. */
+.pia-md .pia-md-link {
+  display: inline;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.pia-md .pia-md-link .pia-md-codespan {
+  color: var(--pia-link);
+}
+
+.pia-md .pia-md-link:hover .pia-md-codespan {
+  text-decoration: underline;
+}
+
+.pia-md-html {
+  color: var(--pia-fg-muted);
+}
+
+.pia-md-html--block {
+  white-space: pre-wrap;
+  font-family: var(--pia-mono);
+  font-size: var(--pia-mono-size);
+}
+
+.pia-md-image {
+  display: inline-flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+  max-width: 100%;
+  padding: 0 var(--pia-space-3);
+  border: 1px solid var(--pia-border);
+  border-radius: var(--pia-radius);
+  background: transparent;
+  color: var(--pia-fg);
+  font: inherit;
+  font-size: var(--pia-font-size-sm);
+  vertical-align: middle;
+}
+
+button.pia-md-image {
+  cursor: pointer;
+}
+
+button.pia-md-image:hover {
+  background: var(--pia-hover-bg);
+}
+
+.pia-md-image__alt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- tables ----------------------------------------------------------------------------------- */
+
+.pia-md-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.pia-md-table table {
+  border-collapse: collapse;
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-md-table th,
+.pia-md-table td {
+  padding: var(--pia-space-2) var(--pia-space-4);
+  border: 1px solid var(--pia-border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.pia-md-table th {
+  font-weight: var(--pia-font-weight-strong);
+  background: var(--pia-quote-bg);
+}
+
+/* --- code blocks ------------------------------------------------------------------------------ */
+
+.pia-md-code {
+  overflow: hidden;
+  border: 1px solid var(--pia-surface-border);
+  border-radius: var(--pia-radius);
+  background: var(--pia-code-bg);
+}
+
+.pia-md-code__header {
+  display: flex;
+  gap: var(--pia-space-3);
+  align-items: center;
+  min-height: 24px;
+  padding: 0 var(--pia-space-1) 0 var(--pia-space-4);
+  border-bottom: 1px solid var(--pia-border-subtle);
+  color: var(--pia-fg-muted);
+  font-size: var(--pia-font-size-xs);
+}
+
+.pia-md-code__lang {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pia-md-code__streaming {
+  font-style: italic;
+}
+
+.pia-md-code__pre {
+  margin: 0;
+  padding: var(--pia-space-4) var(--pia-space-5);
+  overflow-x: auto;
+  line-height: 1.45;
+  tab-size: 4;
+  white-space: pre;
+}
+
+/* VS Code's default webview stylesheet gives every <code> a preformat background and color: not inside blocks. */
+.pia-md-code__pre > code {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+/* --- math -------------------------------------------------------------------------------------- */
+
+.pia-md-math[data-display] {
+  margin: 0 0 var(--pia-space-4);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+pre.pia-md-math--source {
+  padding: var(--pia-space-3) var(--pia-space-4);
+  border-radius: var(--pia-radius);
+  background: var(--pia-code-bg);
+  white-space: pre-wrap;
+}

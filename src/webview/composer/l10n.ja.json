@@ -102,7 +102,7 @@
   "Send": "送信",
   "Steer: deliver during this run": "割り込み: この実行中に届けます",
   "Follow-up: deliver after this run": "後続: この実行の後に届けます",
-  "Pi is not ready yet.": "Pi の準備がまだできていません。",
+  "Pi is not ready yet.": "Pi はまだ準備ができていません。",
   "Stop the agent (Esc in an empty message)": "エージェントを停止 (空のメッセージで Esc)",
   "Stop": "停止",
   "Message composer": "メッセージ入力",

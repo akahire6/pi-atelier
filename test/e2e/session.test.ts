@@ -96,6 +96,9 @@ class TapLauncher implements PiLauncher {
   locate() {
     return this.inner.locate();
   }
+  cliEnvironment() {
+    return this.inner.cliEnvironment();
+  }
   invalidate(): void {
     this.inner.invalidate();
   }
