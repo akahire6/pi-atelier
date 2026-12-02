@@ -1415,3 +1415,34 @@ describe("bridge policy (shared with the host's missed-gate check)", () => {
     expect(readStaysInScope("read", { path: "src/a.ts" }, linked)).toBe(true);
   });
 });
+
+describe("read roots (Pi's own skills, prompts and docs)", () => {
+  const roots = { readRoots: ["/home/u/.pi/agent/skills", "/opt/pi/node_modules/@earendil-works/pi-coding-agent"] };
+
+  it("lets reads inside a read root through in Ask, Auto-edit and Plan", () => {
+    for (const mode of ["ask", "acceptEdits", "plan"] as const) {
+      expect(decide(req("read", { path: "/home/u/.pi/agent/skills/web/SKILL.md" }, roots), policy(mode)).action).toBe(
+        "allow",
+      );
+      expect(
+        decide(
+          req("read", { path: "/opt/pi/node_modules/@earendil-works/pi-coding-agent/docs/mcp.md" }, roots),
+          policy(mode),
+        ).action,
+      ).toBe("allow");
+    }
+  });
+
+  it("still asks for reads elsewhere, for secret files and for writes inside a read root", () => {
+    expect(decide(req("read", { path: "/home/u/.pi/agent/sessions/x.jsonl" }, roots), policy("ask")).action).toBe(
+      "ask",
+    );
+    expect(decide(req("read", { path: "/home/u/.pi/agent/auth.json" }, roots), policy("ask")).action).toBe("ask");
+    expect(
+      decide(
+        req("write", { path: "/home/u/.pi/agent/skills/web/SKILL.md", content: "x" }, roots),
+        policy("acceptEdits"),
+      ).action,
+    ).toBe("ask");
+  });
+});

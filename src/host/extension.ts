@@ -14,6 +14,7 @@ import { createConfigReaders, onDidChangeConfig, setPiPath, setUiPref } from "./
 import { createVscodeIdeContext } from "./ide/vscodeIde";
 import { createLogger } from "./log";
 import { createPiLauncher } from "./pi";
+import { piReadRoots } from "./pi/readRoots";
 import { createSecretsHandoff } from "./pi/secretsFile";
 import type { ChatSession, KeyValueStore } from "./ports";
 import { resolveAgentDir } from "./services/agentDir";
@@ -76,7 +77,14 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     }
     return undefined;
   };
+  // Folders Pi reads during normal work (skills, prompts, its bundled docs): reads there do not ask.
+  let readRoots: string[] = [];
+  const refreshReadRoots = async () => {
+    const agentDir = resolveAgentDir({ env: { ...process.env, ...config.pi().env } });
+    readRoots = piReadRoots(agentDir, await launcher.cliEnvironment().catch(() => undefined));
+  };
   const detectPi = () => {
+    void refreshReadRoots();
     void launcher.locate().then(
       (located) => {
         hub?.setContext(CONTEXT_KEYS.piFound, located.ok);
@@ -241,6 +249,7 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     logger: log,
     getExtensionPaths,
     getConfig: config.session,
+    piReadRoots: () => readRoots,
     // Restricted Mode: sessions never auto-approve and never load project `.pi` resources (core.md 10.4).
     isWorkspaceTrusted: () => vscode.workspace.isTrusted,
     workspaceFolders: () => (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath),

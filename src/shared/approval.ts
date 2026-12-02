@@ -200,6 +200,12 @@ export interface PathContext {
   home: string;
   /** Absolute paths of the workspace folders. Usually contains `cwd`. */
   workspaceFolders: readonly string[];
+  /**
+   * Extra folders that count as inside the workspace for **reads only** (`read`, `grep`, `find`, `ls`): Pi's own
+   * skills, prompt templates, themes and bundled docs, which Pi reads as part of normal work. Writes there are judged
+   * as outside the workspace, and secret globs still apply (for example `~/.pi/agent/auth.json`).
+   */
+  readRoots?: readonly string[];
   /** Always-confirm globs for changes. Defaults to `DEFAULT_PROTECTED_GLOBS`. */
   protectedGlobs?: readonly string[];
   /** Always-confirm globs for reads. Defaults to `DEFAULT_SECRET_GLOBS`. */
@@ -288,7 +294,15 @@ function describeAbsolute(absolute: string, ctx: PathContext, access: PathAccess
       workspaceRelative = rel;
     }
   }
-  const info: PathInfo = { absolute, insideWorkspace: workspaceRelative !== undefined, isProtected: false };
+  let inReadRoot = false;
+  if (workspaceRelative === undefined && access === "read") {
+    inReadRoot = (ctx.readRoots ?? []).some((root) => relativePath(root, absolute, style) !== undefined);
+  }
+  const info: PathInfo = {
+    absolute,
+    insideWorkspace: workspaceRelative !== undefined || inReadRoot,
+    isProtected: false,
+  };
   if (workspaceRelative !== undefined) info.workspaceRelative = workspaceRelative;
   const globs =
     access === "read" ? (ctx.secretGlobs ?? DEFAULT_SECRET_GLOBS) : (ctx.protectedGlobs ?? DEFAULT_PROTECTED_GLOBS);

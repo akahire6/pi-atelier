@@ -66,6 +66,17 @@ describe("checkpoints and the bridge's allow-list (core.md §5.6)", () => {
     await h.intent({ kind: "mode.set", mode: "ask" });
     expect(h.bridge.configured.at(-1)).toMatchObject({ autoAllow: "readOnly" });
   });
+
+  it("gates every call in auto mode while a deny rule exists, so the host can enforce it", async () => {
+    const h = await createHarness();
+    await h.intent({ kind: "mode.set", mode: "auto" });
+    expect(h.bridge.configured.at(-1)).toMatchObject({ autoAllow: "nonWrites" });
+    await h.userStorage.set(APPROVAL_RULES_KEY, [
+      { id: "deny-push", scope: "user", effect: "deny", match: { kind: "bashPrefix", prefix: "git push" } },
+    ]);
+    await h.intent({ kind: "send", text: "go", delivery: "auto" });
+    expect(h.bridge.configured.at(-1)).toMatchObject({ autoAllow: "readOnly" });
+  });
 });
 
 describe("approval rules by scope", () => {

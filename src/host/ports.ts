@@ -616,6 +616,11 @@ export interface SessionDeps {
    */
   handOffSecrets?(env: Record<string, string>): Promise<{ env: Record<string, string>; dispose(): void }>;
   getConfig(): SessionConfig;
+  /**
+   * Folders Pi itself reads during normal work (its skills, prompt templates, themes and bundled docs). Reads there
+   * do not ask; writes and secret files still do. Undefined or empty: only the workspace folders.
+   */
+  piReadRoots?(): readonly string[];
   /** VS Code Workspace Trust. Untrusted workspaces never auto-approve and never load project `.pi` resources. */
   isWorkspaceTrusted(): boolean;
   /** Absolute paths of the open workspace folders (edits inside them count as "inside the workspace"). */

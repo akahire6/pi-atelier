@@ -75,6 +75,8 @@ export interface ApprovalDeps {
   paths: PathContext;
   /** Workspace folders, for "inside the workspace". The session's cwd counts only when it is inside one of them. */
   workspaceFolders(): readonly string[];
+  /** Folders that count as inside the workspace for reads only (Pi's skills, prompts, themes and docs). */
+  readRoots?(): readonly string[];
   /** Always-confirm globs (`hostProtectedGlobs`). */
   protectedGlobs: readonly string[];
   /**
@@ -192,6 +194,7 @@ export class Approvals {
         cwd: this.deps.paths.cwd,
         home: this.deps.paths.home,
         workspaceFolders: this.deps.workspaceFolders(),
+        readRoots: this.deps.readRoots?.() ?? [],
         protectedGlobs: this.deps.protectedGlobs,
         ...(this.deps.realPath ? { realPath: (p: string) => this.deps.realPath?.(p) } : {}),
         seenUrlKeys: this.deps.seenUrlKeys(),

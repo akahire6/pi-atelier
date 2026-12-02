@@ -250,6 +250,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       transcript: this.transcript,
       paths,
       workspaceFolders: () => this.workspaceFolders(),
+      readRoots: () => this.deps.piReadRoots?.() ?? [],
       protectedGlobs: hostProtectedGlobs(this.home),
       realPath: realPathOf,
       apply: (deltas) => this.store.apply(deltas),
@@ -1473,6 +1474,8 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   /** core.md §5.6: while checkpoints are on, edits round-trip through the gate even in auto mode. */
   private desiredAutoAllow(): BridgeAutoAllow {
     if (this.store.current.mode !== "auto") return "readOnly";
+    // Deny rules are enforced by the host, so while any exists every non-read call must reach the gate.
+    if (this.approvals.rules().some((rule) => rule.effect === "deny")) return "readOnly";
     return this.deps.getConfig().checkpointsEnabled ? "nonWrites" : "all";
   }
 
