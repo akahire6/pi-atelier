@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildPiTerminalCommand,
+  isAllowedExternalLink,
+  nextInCycle,
+  platformOf,
+  quoteShellArg,
+  shellKindOf,
+  terminalProgram,
+  themeKindOf,
+} from "./helpers";
+
+describe("themeKindOf and platformOf", () => {
+  it("maps ColorThemeKind", () => {
+    expect([1, 2, 3, 4, 99].map(themeKindOf)).toEqual(["light", "dark", "hcDark", "hcLight", "dark"]);
+  });
+
+  it("maps Node platforms", () => {
+    expect(["darwin", "win32", "linux", "freebsd"].map(platformOf)).toEqual(["mac", "windows", "linux", "linux"]);
+  });
+});
+
+describe("isAllowedExternalLink", () => {
+  it("allows http, https and mailto", () => {
+    expect(isAllowedExternalLink("https://example.com/a?b=c#d")).toBe(true);
+    expect(isAllowedExternalLink("http://localhost:8080")).toBe(true);
+    expect(isAllowedExternalLink("mailto:someone@example.com")).toBe(true);
+  });
+
+  it("refuses every other scheme and malformed input", () => {
+    for (const url of [
+      "javascript:alert(1)",
+      "JAVASCRIPT:alert(1)",
+      "command:workbench.action.terminal.new",
+      "vscode://settings",
+      "file:///etc/passwd",
+      "data:text/html,<script>",
+      "ftp://example.com",
+      "//example.com",
+      "example.com",
+      "",
+      "http://",
+      `https://example.com/${"a".repeat(9_000)}`,
+    ]) {
+      expect(isAllowedExternalLink(url), url).toBe(false);
+    }
+  });
+});
+
+describe("nextInCycle", () => {
+  it("cycles and wraps", () => {
+    expect(nextInCycle(["ask", "acceptEdits", "auto", "plan"], "ask")).toBe("acceptEdits");
+    expect(nextInCycle(["ask", "acceptEdits", "auto", "plan"], "plan")).toBe("ask");
+    expect(nextInCycle(["ask", "plan"], "auto")).toBe("ask");
+    expect(nextInCycle([], "ask")).toBeUndefined();
+  });
+});
+
+describe("terminal command line", () => {
+  it("detects the shell", () => {
+    expect(shellKindOf("/bin/zsh", "darwin")).toBe("posix");
+    expect(shellKindOf("/usr/local/bin/fish", "linux")).toBe("posix");
+    expect(shellKindOf("C:\\Program Files\\PowerShell\\7\\pwsh.exe", "win32")).toBe("powershell");
+    expect(shellKindOf("C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "win32")).toBe("powershell");
+    expect(shellKindOf("C:\\WINDOWS\\System32\\cmd.exe", "win32")).toBe("cmd");
+    expect(shellKindOf("", "win32")).toBe("powershell");
+    expect(shellKindOf("", "linux")).toBe("posix");
+  });
+
+  it("quotes arguments for each shell", () => {
+    expect(quoteShellArg("/plain/path-1.jsonl", "posix")).toBe("/plain/path-1.jsonl");
+    expect(quoteShellArg("/Users/me/自作 ハーネス/it's.jsonl", "posix")).toBe(
+      `'/Users/me/自作 ハーネス/it'\\''s.jsonl'`,
+    );
+    expect(quoteShellArg("C:\\a b\\it's", "powershell")).toBe("'C:\\a b\\it''s'");
+    expect(quoteShellArg("C:\\a b", "cmd")).toBe('"C:\\a b"');
+    expect(quoteShellArg("$(rm -rf ~)", "posix")).toBe("'$(rm -rf ~)'");
+    expect(quoteShellArg("a,b.jsonl", "powershell")).toBe("'a,b.jsonl'");
+    expect(quoteShellArg("@a", "powershell")).toBe("'@a'");
+  });
+
+  it("builds pi --session <file>", () => {
+    expect(buildPiTerminalCommand("pi", "/s/a.jsonl", "posix")).toBe("pi --session /s/a.jsonl");
+    expect(buildPiTerminalCommand("pi", undefined, "posix")).toBe("pi");
+    expect(buildPiTerminalCommand("/opt/my pi/pi", "/s/a b.jsonl", "posix")).toBe(
+      "'/opt/my pi/pi' --session '/s/a b.jsonl'",
+    );
+    expect(buildPiTerminalCommand("C:\\Program Files\\pi\\pi.cmd", "C:\\s\\a.jsonl", "powershell")).toBe(
+      "& 'C:\\Program Files\\pi\\pi.cmd' --session 'C:\\s\\a.jsonl'",
+    );
+  });
+
+  it("types pi itself when the located binary is a script", () => {
+    expect(terminalProgram(undefined)).toBe("pi");
+    expect(terminalProgram("/usr/lib/node_modules/pi/dist/cli.js")).toBe("pi");
+    expect(terminalProgram("/usr/local/bin/pi")).toBe("/usr/local/bin/pi");
+  });
+});

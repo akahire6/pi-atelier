@@ -1,0 +1,507 @@
+// Approval of gated tool calls (docs/design/core.md §5).
+//
+// For each gate from the bridge: build an `ApprovalRequest`, run the pure `decide()` with the current mode,
+// the rules and workspace trust, and answer at once on allow / deny. Otherwise publish an `ApprovalVM` in the
+// approval dock and wait for `approval.resolve`. Mode and rule changes re-evaluate what is still waiting.
+
+import {
+  type ApprovalRequest,
+  type ApprovalRule,
+  createApprovalRequest,
+  type Decision,
+  type DecisionCode,
+  decide,
+  type RuleMatcher,
+  type RuleSuggestion,
+  suggestRules,
+  type ToolAnnotations,
+  toRule,
+  userRejectedReason,
+} from "@shared/approval";
+import type { ToolHints } from "@shared/protocol/bridge";
+import type { PermissionMode, ToolCallId } from "@shared/protocol/common";
+import type { ApprovalDecision, ReplyError } from "@shared/protocol/intents";
+import type {
+  ApprovalId,
+  ApprovalKind,
+  ApprovalReason,
+  ApprovalVM,
+  DeniedVM,
+  DiffVM,
+  SuggestedRuleVM,
+} from "@shared/protocol/viewmodel";
+import type { Logger, PendingGate, Unsubscribe } from "../ports";
+import { safeJson } from "./bodies";
+import type { Clock } from "./clock";
+import { diffContents, diffMeta, diffSummary, opaqueDiff } from "./diffs";
+import { fileRef, oneLine, type PathContext } from "./tools";
+import type { Transcript } from "./transcript";
+
+/** Arguments shown in the dock for MCP and other tools are cut here; the tool card has the full text. */
+const DOCK_ARGS_MAX_CHARS = 4 * 1024;
+
+/** Where persisted (workspace / user) rules live in the per-workspace store. Written by the settings view. */
+export const RULES_STORAGE_KEY = "approval.rules";
+
+export interface ApprovalDeps {
+  clock: Clock;
+  logger: Logger;
+  transcript: Transcript;
+  paths: PathContext;
+  apply(deltas: { t: "set"; key: "approvals"; value: ApprovalVM[] }[]): void;
+  mode(): PermissionMode;
+  workspaceTrusted(): boolean;
+  /** Rules from storage (workspace and user scope). Session rules are kept here. */
+  storedRules(): readonly ApprovalRule[];
+  /** Tool annotations announced by the bridge's hello / tools event. */
+  toolHints(name: string): ToolHints | undefined;
+  /** Authoritative MCP server / tool split, when the bridge's tool list has it. */
+  mcpOf(name: string): { server: string; tool: string } | undefined;
+  seenUrlKeys(): ReadonlySet<string>;
+  /** Number of approvals waiting changed. */
+  onWaitingChanged(count: number): void;
+  /** A new approval is waiting for the user. */
+  onAsk(vm: ApprovalVM): void;
+  /** "Deny and stop": end the run after answering. */
+  stopRun(): void;
+  newId(): string;
+}
+
+interface Pending {
+  vm: ApprovalVM;
+  gate: PendingGate;
+  request: ApprovalRequest;
+  suggestions: Map<string, RuleSuggestion>;
+  unsubscribe: Unsubscribe;
+}
+
+export type ResolveResult = { ok: true } | { ok: false; error: ReplyError };
+
+export class Approvals {
+  private readonly pending = new Map<ApprovalId, Pending>();
+  private readonly idByTool = new Map<ToolCallId, ApprovalId>();
+  private readonly gatedCalls = new Set<ToolCallId>();
+  private sessionRules: ApprovalRule[] = [];
+  private counter = 0;
+
+  constructor(private readonly deps: ApprovalDeps) {}
+
+  get count(): number {
+    return this.pending.size;
+  }
+
+  /** True when a gate for this call reached the host (used to detect calls that bypassed the bridge). */
+  wasGated(toolCallId: ToolCallId): boolean {
+    return this.gatedCalls.has(toolCallId);
+  }
+
+  rules(): ApprovalRule[] {
+    return [...this.sessionRules, ...this.deps.storedRules()];
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Gates
+  // ---------------------------------------------------------------------------------------------
+
+  onGate(gate: PendingGate): void {
+    const g = gate.request;
+    this.gatedCalls.add(g.toolCallId);
+    const request = this.buildRequest(g.toolCallId, g.parentToolCallId, g.tool, g.input, g.hints);
+    const diff = this.previewDiff(gate);
+    if (diff) this.deps.transcript.setFinalPreview(g.toolCallId, { t: "diff", diff, final: true }, diffMeta(diff));
+
+    const decision = this.decideNow(request);
+    if (decision.action !== "ask") {
+      // A re-issued gate for a call that was waiting replaces the old card.
+      const previous = this.idByTool.get(g.toolCallId);
+      if (previous !== undefined) this.remove(previous);
+      this.answer(gate, request, decision);
+      return;
+    }
+
+    const previousId = this.idByTool.get(g.toolCallId);
+    const previous = previousId === undefined ? undefined : this.pending.get(previousId);
+    if (previous) {
+      previous.unsubscribe();
+      this.pending.delete(previous.vm.id);
+    }
+    const id = previous?.vm.id ?? `ap${++this.counter}`;
+    const suggestions = new Map<string, RuleSuggestion>();
+    const vm = this.buildVM(id, gate, request, decision, diff, suggestions);
+    const entry: Pending = { vm, gate, request, suggestions, unsubscribe: () => {} };
+    entry.unsubscribe = gate.onGone(() => this.gone(id, gate));
+    this.pending.set(id, entry);
+    this.idByTool.set(g.toolCallId, id);
+    this.deps.transcript.patchTool(g.toolCallId, { phase: "approval", approvalId: id });
+    this.publish();
+    if (!previous) this.deps.onAsk(vm);
+  }
+
+  private buildRequest(
+    toolCallId: ToolCallId,
+    parentToolCallId: ToolCallId | undefined,
+    tool: string,
+    input: unknown,
+    hints: ToolHints | undefined,
+  ): ApprovalRequest {
+    const annotations = toAnnotations(hints ?? this.deps.toolHints(tool));
+    const mcp = this.deps.mcpOf(tool);
+    return createApprovalRequest(
+      { toolCallId, ...(parentToolCallId !== undefined ? { parentToolCallId } : {}), toolName: tool, input },
+      {
+        cwd: this.deps.paths.cwd,
+        home: this.deps.paths.home,
+        workspaceFolders: [this.deps.paths.cwd],
+        seenUrlKeys: this.deps.seenUrlKeys(),
+        ...(annotations ? { annotations } : {}),
+        ...(mcp ? { mcp } : {}),
+      },
+    );
+  }
+
+  private decideNow(request: ApprovalRequest): Decision {
+    return decide(request, {
+      mode: this.deps.mode(),
+      rules: this.rules(),
+      workspaceTrusted: this.deps.workspaceTrusted(),
+    });
+  }
+
+  private previewDiff(gate: PendingGate): DiffVM | undefined {
+    const preview = gate.request.preview;
+    if (!preview) return undefined;
+    const target = fileRef(preview.path, this.deps.paths);
+    const isNew = preview.before === null || preview.beforeHash === "absent";
+    if (preview.omitted) return opaqueDiff(target, isNew, preview.omitted);
+    if (preview.after === undefined) return undefined;
+    return diffContents(target, preview.before ?? null, preview.after);
+  }
+
+  /** Answers a gate the user did not need to see (or whose decision changed while it waited). */
+  private answer(gate: PendingGate, request: ApprovalRequest, decision: Decision): void {
+    const toolCallId = gate.request.toolCallId;
+    if (decision.action === "allow") {
+      gate.reply(allowReply(gate));
+      const call = this.deps.transcript.getTool(toolCallId)?.call;
+      if (call?.phase === "approval") {
+        this.deps.transcript.patchTool(toolCallId, { phase: "running", t0: this.deps.clock.now() }, ["approvalId"]);
+      }
+      return;
+    }
+    const reason = decision.modelReason ?? userRejectedReason(request);
+    gate.reply({ t: "gateReply", d: "deny", reason });
+    const denied: DeniedVM = { by: deniedBy(decision.code), reason };
+    this.deps.transcript.patchTool(toolCallId, { phase: "denied", denied }, ["approvalId"]);
+  }
+
+  private gone(id: ApprovalId, gate: PendingGate): void {
+    const entry = this.pending.get(id);
+    if (!entry || entry.gate !== gate) return;
+    this.remove(id);
+    const call = this.deps.transcript.getTool(gate.request.toolCallId)?.call;
+    if (call?.phase === "approval") this.deps.transcript.patchTool(call.id, { phase: "aborted" }, ["approvalId"]);
+    this.publish();
+  }
+
+  private remove(id: ApprovalId): Pending | undefined {
+    const entry = this.pending.get(id);
+    if (!entry) return undefined;
+    entry.unsubscribe();
+    this.pending.delete(id);
+    if (this.idByTool.get(entry.vm.toolCallId) === id) this.idByTool.delete(entry.vm.toolCallId);
+    return entry;
+  }
+
+  private publish(): void {
+    this.deps.apply([{ t: "set", key: "approvals", value: [...this.pending.values()].map((p) => p.vm) }]);
+    this.deps.onWaitingChanged(this.pending.size);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // The user's answer
+  // ---------------------------------------------------------------------------------------------
+
+  resolve(
+    id: ApprovalId,
+    decision: ApprovalDecision,
+    options: { ruleId?: string; feedback?: string; similar?: boolean },
+  ): ResolveResult {
+    const entry = this.pending.get(id);
+    if (!entry) return { ok: false, error: { code: "notFound", message: `approval ${id} is not pending` } };
+    if (!entry.gate.pending) {
+      this.remove(id);
+      this.publish();
+      return { ok: false, error: { code: "expired", message: `approval ${id} was already resolved` } };
+    }
+    if (entry.vm.stale && (decision === "allow" || decision === "allowRule")) {
+      return { ok: false, error: { code: "refused", message: "the proposal is being recomputed" } };
+    }
+    let targets = [entry];
+    if (options.similar) {
+      targets = [...this.pending.values()].filter((p) => p.vm.kind === entry.vm.kind && p.gate.pending);
+    }
+
+    if (decision === "allowRule") {
+      const suggestion = options.ruleId === undefined ? undefined : entry.suggestions.get(options.ruleId);
+      if (!suggestion) return { ok: false, error: { code: "invalid", message: `unknown rule ${options.ruleId}` } };
+      this.sessionRules.push(
+        toRule(suggestion.match, { id: this.deps.newId(), scope: "session", createdAt: this.deps.clock.now() }),
+      );
+    }
+
+    for (const target of targets) {
+      this.remove(target.vm.id);
+      const toolCallId = target.vm.toolCallId;
+      if (decision === "allow" || decision === "allowRule") {
+        target.gate.reply(allowReply(target.gate));
+        this.deps.transcript.patchTool(toolCallId, { phase: "running", t0: this.deps.clock.now() }, ["approvalId"]);
+      } else {
+        const feedback = options.feedback?.trim();
+        const reason = userRejectedReason(target.request, feedback);
+        target.gate.reply({
+          t: "gateReply",
+          d: "deny",
+          reason,
+          ...(decision === "denyAndStop" ? { terminate: true } : {}),
+        });
+        const denied: DeniedVM = { by: "user", reason };
+        if (feedback) denied.feedback = feedback;
+        this.deps.transcript.patchTool(toolCallId, { phase: "denied", denied }, ["approvalId"]);
+      }
+    }
+    // A new rule may cover other waiting calls.
+    if (decision === "allowRule") this.reevaluate(false);
+    this.publish();
+    if (decision === "denyAndStop") this.deps.stopRun();
+    return { ok: true };
+  }
+
+  /** Mode, trust or rules changed: answer what the policy now decides on its own. */
+  reevaluate(publish = true): void {
+    let changed = false;
+    for (const entry of [...this.pending.values()]) {
+      if (!entry.gate.pending) continue;
+      const decision = this.decideNow(entry.request);
+      if (decision.action === "ask") continue;
+      this.remove(entry.vm.id);
+      this.answer(entry.gate, entry.request, decision);
+      changed = true;
+    }
+    if (changed && publish) this.publish();
+  }
+
+  /** Children of a finished call can no longer run: drop their requests. */
+  dropChildrenOf(parentId: ToolCallId): void {
+    let changed = false;
+    for (const entry of [...this.pending.values()]) {
+      if (entry.request.parentToolCallId !== parentId) continue;
+      this.remove(entry.vm.id);
+      entry.gate.reply({ t: "gateReply", d: "deny", reason: userRejectedReason(entry.request) });
+      this.deps.transcript.patchTool(entry.vm.toolCallId, { phase: "aborted" }, ["approvalId"]);
+      changed = true;
+    }
+    if (changed) this.publish();
+  }
+
+  /** The run stops or the process went away: forget every waiting request (the bridge denies them). */
+  clear(): void {
+    if (this.pending.size === 0) return;
+    for (const entry of [...this.pending.values()]) {
+      this.remove(entry.vm.id);
+      const call = this.deps.transcript.getTool(entry.vm.toolCallId)?.call;
+      if (call?.phase === "approval") this.deps.transcript.patchTool(call.id, { phase: "aborted" }, ["approvalId"]);
+    }
+    this.publish();
+  }
+
+  /** Forgets session rules (a new process for another session). */
+  resetSession(): void {
+    this.sessionRules = [];
+    this.gatedCalls.clear();
+  }
+
+  pendingVM(id: ApprovalId): ApprovalVM | undefined {
+    return this.pending.get(id)?.vm;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // View model
+  // ---------------------------------------------------------------------------------------------
+
+  private buildVM(
+    id: ApprovalId,
+    gate: PendingGate,
+    request: ApprovalRequest,
+    decision: Decision,
+    diff: DiffVM | undefined,
+    suggestions: Map<string, RuleSuggestion>,
+  ): ApprovalVM {
+    const g = gate.request;
+    const kind = approvalKind(request);
+    const tool = this.deps.transcript.getTool(g.toolCallId);
+    const vm: ApprovalVM = {
+      id,
+      toolCallId: g.toolCallId,
+      kind,
+      toolName: g.tool,
+      title: this.title(request, kind),
+      reasons: reasonsFor(decision.code, request, g.hints ?? this.deps.toolHints(g.tool)),
+      suggestedRules: [],
+      canEdit: false,
+      rev: g.rev,
+      ts: this.deps.clock.now(),
+    };
+    if (tool) vm.rowId = tool.rowId;
+    if (diff) {
+      vm.diff = diff;
+      vm.summary = diffSummary(diff);
+    }
+    if (kind === "bash" && request.command !== undefined) {
+      vm.command = request.command;
+      vm.cwd = this.deps.paths.cwd;
+    }
+    if (kind === "webFetch" && request.url) vm.url = request.url.href;
+    if (kind === "mcp" && request.mcp) vm.server = request.mcp.server;
+    if (kind === "mcp" || kind === "tool") {
+      const text = safeJson(g.input, 2);
+      vm.argsText = text.length > DOCK_ARGS_MAX_CHARS ? `${text.slice(0, DOCK_ARGS_MAX_CHARS)}…` : text;
+    }
+    if (g.parentToolCallId !== undefined) {
+      const parent = this.deps.transcript.getTool(g.parentToolCallId)?.call;
+      vm.parent = { toolCallId: g.parentToolCallId, toolName: parent?.name ?? "", title: parent?.title ?? "" };
+    } else {
+      const batch = this.deps.transcript.batchPosition(g.toolCallId);
+      if (batch) vm.batch = batch;
+    }
+    const offered = suggestRules(request, { mode: this.deps.mode(), workspaceTrusted: this.deps.workspaceTrusted() });
+    offered.forEach((suggestion, index) => {
+      const ruleId = `${id}.r${index + 1}`;
+      suggestions.set(ruleId, suggestion);
+      vm.suggestedRules.push(suggestedRuleVM(ruleId, suggestion.match, request));
+    });
+    return vm;
+  }
+
+  private title(request: ApprovalRequest, kind: ApprovalKind): string {
+    switch (kind) {
+      case "edit":
+      case "write": {
+        const raw = (request.input as { path?: unknown } | null)?.path;
+        return typeof raw === "string" ? fileRef(raw, this.deps.paths).path : request.toolName;
+      }
+      case "bash":
+        return oneLine(request.command ?? request.toolName);
+      case "webFetch":
+        return request.url?.href ?? request.toolName;
+      case "mcp":
+        return request.mcp ? `${request.mcp.server} › ${request.mcp.tool}` : request.toolName;
+      default:
+        return request.toolName;
+    }
+  }
+}
+
+function allowReply(gate: PendingGate): { t: "gateReply"; d: "allow"; expect?: string } {
+  const expect = gate.request.preview?.beforeHash;
+  return expect === undefined ? { t: "gateReply", d: "allow" } : { t: "gateReply", d: "allow", expect };
+}
+
+function deniedBy(code: DecisionCode): DeniedVM["by"] {
+  return code === "planMode" ? "plan" : "policy";
+}
+
+export function approvalKind(request: ApprovalRequest): ApprovalKind {
+  switch (request.toolClass) {
+    case "edit":
+      return request.toolName === "write" ? "write" : "edit";
+    case "shell":
+      return "bash";
+    case "webFetch":
+      return "webFetch";
+    case "mcpOther":
+    case "mcpReadOnly":
+      return "mcp";
+    default:
+      return "tool";
+  }
+}
+
+function reasonsFor(code: DecisionCode, request: ApprovalRequest, hints: ToolHints | undefined): ApprovalReason[] {
+  const reasons: ApprovalReason[] = [];
+  switch (code) {
+    case "outsideWorkspace":
+      reasons.push("outsideWorkspace");
+      break;
+    case "protectedPath":
+      reasons.push("protectedPath");
+      break;
+    case "complexCommand":
+      reasons.push("mode", "shellSyntax");
+      break;
+    case "urlUnseen":
+      reasons.push("modelBuiltUrl");
+      break;
+    case "privateAddress":
+      reasons.push("privateAddress");
+      break;
+    case "untrustedWorkspace":
+      reasons.push("untrustedWorkspace");
+      break;
+    default:
+      reasons.push("mode");
+  }
+  if (request.toolClass === "unknown") reasons.push("unknownTool");
+  if (hints?.destructive === true) reasons.push("destructiveHint");
+  return reasons;
+}
+
+function suggestedRuleVM(id: string, match: RuleMatcher, request: ApprovalRequest): SuggestedRuleVM {
+  switch (match.kind) {
+    case "path":
+      return { id, scope: "session", tool: request.toolName, pattern: match.glob, match: "glob" };
+    case "bashExact":
+      return { id, scope: "session", tool: request.toolName, pattern: match.command, match: "exact" };
+    case "bashPrefix":
+      return { id, scope: "session", tool: request.toolName, pattern: match.prefix, match: "prefix" };
+    case "mcpTool":
+      return { id, scope: "session", tool: request.toolName, match: "any" };
+    case "mcpServer":
+      return { id, scope: "session", tool: `mcp__${match.server}__*`, match: "any" };
+    case "webDomain":
+      return { id, scope: "session", tool: request.toolName, pattern: match.domain, match: "host" };
+    case "tool":
+      return { id, scope: "session", tool: match.toolName, match: "any" };
+  }
+}
+
+function toAnnotations(hints: ToolHints | undefined): ToolAnnotations | undefined {
+  if (!hints) return undefined;
+  const out: ToolAnnotations = {};
+  if (hints.readOnly !== undefined) out.readOnlyHint = hints.readOnly;
+  if (hints.destructive !== undefined) out.destructiveHint = hints.destructive;
+  if (hints.idempotent !== undefined) out.idempotentHint = hints.idempotent;
+  if (hints.openWorld !== undefined) out.openWorldHint = hints.openWorld;
+  return out;
+}
+
+/** Validates rules read from storage (written by other code; never trusted blindly). */
+export function parseStoredRules(value: unknown): ApprovalRule[] {
+  if (!Array.isArray(value)) return [];
+  const out: ApprovalRule[] = [];
+  for (const item of value) {
+    if (item === null || typeof item !== "object") continue;
+    const rule = item as Record<string, unknown>;
+    const match = rule.match as Record<string, unknown> | undefined;
+    if (
+      typeof rule.id !== "string" ||
+      (rule.scope !== "workspace" && rule.scope !== "user") ||
+      (rule.effect !== "allow" && rule.effect !== "deny") ||
+      !match ||
+      typeof match.kind !== "string"
+    ) {
+      continue;
+    }
+    out.push(item as ApprovalRule);
+  }
+  return out;
+}

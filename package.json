@@ -34,12 +34,469 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "%capabilities.untrustedWorkspaces%"
+      "description": "%capabilities.untrustedWorkspaces%",
+      "restrictedConfigurations": [
+        "piAtelier.approval.defaultMode",
+        "piAtelier.pi.path",
+        "piAtelier.pi.extraArgs",
+        "piAtelier.pi.env"
+      ]
     },
     "virtualWorkspaces": false
   },
-  "activationEvents": [],
-  "contributes": {},
+  "activationEvents": [
+    "onStartupFinished",
+    "onWebviewPanel:piAtelier.chatPanel"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "secondarySidebar": [
+        {
+          "id": "piAtelier-chat",
+          "title": "%chat.container.title%",
+          "icon": "$(comment-discussion)"
+        }
+      ],
+      "activitybar": [
+        {
+          "id": "piAtelier",
+          "title": "%chat.container.title%",
+          "icon": "$(comment-discussion)"
+        }
+      ]
+    },
+    "views": {
+      "piAtelier-chat": [
+        {
+          "type": "webview",
+          "id": "piAtelier.chat",
+          "name": "%chat.view.name%",
+          "when": "!piAtelier.chatInPrimary"
+        }
+      ],
+      "piAtelier": [
+        {
+          "type": "webview",
+          "id": "piAtelier.chatPrimary",
+          "name": "%chat.view.name%",
+          "when": "piAtelier.chatInPrimary"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "piAtelier.openInSidebar",
+        "title": "%chat.command.openInSidebar%",
+        "category": "%chat.category%",
+        "icon": "$(layout-sidebar-right)"
+      },
+      {
+        "command": "piAtelier.openInEditor",
+        "title": "%chat.command.openInEditor%",
+        "category": "%chat.category%",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "piAtelier.newSession",
+        "title": "%chat.command.newSession%",
+        "category": "%chat.category%",
+        "icon": "$(add)"
+      },
+      {
+        "command": "piAtelier.chatView.newSession",
+        "title": "%chat.command.newSession%",
+        "category": "%chat.category%",
+        "icon": "$(add)"
+      },
+      {
+        "command": "piAtelier.focusInput",
+        "title": "%chat.command.focusInput%",
+        "category": "%chat.category%"
+      },
+      {
+        "command": "piAtelier.openInTerminal",
+        "title": "%chat.command.openInTerminal%",
+        "category": "%chat.category%",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "piAtelier.abort",
+        "title": "%chat.command.abort%",
+        "category": "%chat.category%",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "piAtelier.cycleMode",
+        "title": "%chat.command.cycleMode%",
+        "category": "%chat.category%"
+      },
+      {
+        "command": "piAtelier.setMode",
+        "title": "%chat.command.setMode%",
+        "category": "%chat.category%"
+      },
+      {
+        "command": "piAtelier.selectModel",
+        "title": "%chat.command.selectModel%",
+        "category": "%chat.category%"
+      },
+      {
+        "command": "piAtelier.cycleThinkingLevel",
+        "title": "%chat.command.cycleThinkingLevel%",
+        "category": "%chat.category%"
+      },
+      {
+        "command": "piAtelier.compact",
+        "title": "%chat.command.compact%",
+        "category": "%chat.category%"
+      },
+      {
+        "command": "piAtelier.cycleDensity",
+        "title": "%chat.command.cycleDensity%",
+        "category": "%chat.category%"
+      },
+      {
+        "command": "piAtelier.approval.focus",
+        "title": "%chat.command.approvalFocus%",
+        "category": "%chat.category%"
+      },
+      {
+        "command": "piAtelier.addSelectionToChat",
+        "title": "%chat.command.addSelectionToChat%",
+        "category": "%chat.category%"
+      },
+      {
+        "command": "piAtelier.addFileToChat",
+        "title": "%chat.command.addFileToChat%",
+        "category": "%chat.category%"
+      },
+      {
+        "command": "piAtelier.openSettings",
+        "title": "%chat.command.openSettings%",
+        "category": "%chat.category%",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "piAtelier.showLogs",
+        "title": "%chat.command.showLogs%",
+        "category": "%chat.category%",
+        "icon": "$(output)"
+      },
+      {
+        "command": "piAtelier.restartPi",
+        "title": "%chat.command.restartPi%",
+        "category": "%chat.category%"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "piAtelier.focusInput",
+        "key": "alt+p",
+        "when": "!piAtelier.chatFocused || editorFocus || inputFocus || listFocus || panelFocus || terminalFocus"
+      },
+      {
+        "command": "piAtelier.focusInput",
+        "key": "alt+p",
+        "args": {
+          "toggle": true
+        },
+        "when": "piAtelier.chatFocused && !editorFocus && !inputFocus && !listFocus && !panelFocus && !terminalFocus"
+      },
+      {
+        "command": "piAtelier.openInEditor",
+        "key": "alt+shift+p"
+      },
+      {
+        "command": "piAtelier.addSelectionToChat",
+        "key": "alt+l",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "piAtelier.cycleDensity",
+        "key": "ctrl+alt+o",
+        "mac": "ctrl+o",
+        "when": "piAtelier.chatFocused && !editorFocus && !inputFocus && !listFocus && !panelFocus && !terminalFocus"
+      },
+      {
+        "command": "piAtelier.cycleThinkingLevel",
+        "key": "alt+t",
+        "when": "piAtelier.chatFocused && !editorFocus && !inputFocus && !listFocus && !panelFocus && !terminalFocus"
+      },
+      {
+        "command": "piAtelier.approval.focus",
+        "key": "alt+a",
+        "when": "piAtelier.approvalPending"
+      },
+      {
+        "command": "piAtelier.newSession",
+        "key": "ctrl+n",
+        "mac": "cmd+n",
+        "when": "config.piAtelier.chat.newSessionShortcut && piAtelier.chatFocused && !editorFocus && !inputFocus && !listFocus && !panelFocus && !terminalFocus"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "piAtelier.chatView.newSession",
+          "when": "view == piAtelier.chat || view == piAtelier.chatPrimary",
+          "group": "navigation@1"
+        },
+        {
+          "command": "piAtelier.openInEditor",
+          "when": "view == piAtelier.chat || view == piAtelier.chatPrimary",
+          "group": "navigation@2"
+        },
+        {
+          "command": "piAtelier.openSettings",
+          "when": "view == piAtelier.chat || view == piAtelier.chatPrimary",
+          "group": "9_piAtelier@1"
+        },
+        {
+          "command": "piAtelier.showLogs",
+          "when": "view == piAtelier.chat || view == piAtelier.chatPrimary",
+          "group": "9_piAtelier@2"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "piAtelier.newSession",
+          "when": "activeWebviewPanelId == 'piAtelier.chatPanel'",
+          "group": "navigation@1"
+        },
+        {
+          "command": "piAtelier.openInEditor",
+          "when": "activeWebviewPanelId != 'piAtelier.chatPanel'",
+          "group": "navigation@100"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "piAtelier.addSelectionToChat",
+          "when": "editorHasSelection",
+          "group": "9_piAtelier@1"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "piAtelier.addFileToChat",
+          "when": "resourceScheme == file || resourceScheme == vscode-remote",
+          "group": "5_chat@10"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "piAtelier.addFileToChat",
+          "when": "resourceScheme == file || resourceScheme == vscode-remote",
+          "group": "z_chat@10"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "piAtelier.chatView.newSession",
+          "when": "false"
+        },
+        {
+          "command": "piAtelier.approval.focus",
+          "when": "piAtelier.approvalPending"
+        }
+      ]
+    },
+    "configuration": [
+      {
+        "id": "piAtelier.chat",
+        "title": "%chat.config.chat.title%",
+        "order": 1,
+        "properties": {
+          "piAtelier.chat.preferredLocation": {
+            "type": "string",
+            "enum": [
+              "secondary",
+              "primary",
+              "editor"
+            ],
+            "enumDescriptions": [
+              "%chat.config.preferredLocation.secondary%",
+              "%chat.config.preferredLocation.primary%",
+              "%chat.config.preferredLocation.editor%"
+            ],
+            "default": "secondary",
+            "markdownDescription": "%chat.config.preferredLocation%",
+            "order": 1
+          },
+          "piAtelier.chat.density": {
+            "type": "string",
+            "enum": [
+              "focus",
+              "standard",
+              "verbose"
+            ],
+            "enumDescriptions": [
+              "%chat.config.density.focus%",
+              "%chat.config.density.standard%",
+              "%chat.config.density.verbose%"
+            ],
+            "default": "standard",
+            "markdownDescription": "%chat.config.density%",
+            "order": 2
+          },
+          "piAtelier.chat.thinking": {
+            "type": "string",
+            "enum": [
+              "collapsed",
+              "preview",
+              "expanded"
+            ],
+            "enumDescriptions": [
+              "%chat.config.thinking.collapsed%",
+              "%chat.config.thinking.preview%",
+              "%chat.config.thinking.expanded%"
+            ],
+            "default": "collapsed",
+            "markdownDescription": "%chat.config.thinking%",
+            "order": 3
+          },
+          "piAtelier.chat.sendKey": {
+            "type": "string",
+            "enum": [
+              "enter",
+              "modEnter"
+            ],
+            "enumDescriptions": [
+              "%chat.config.sendKey.enter%",
+              "%chat.config.sendKey.modEnter%"
+            ],
+            "default": "enter",
+            "markdownDescription": "%chat.config.sendKey%",
+            "order": 4
+          },
+          "piAtelier.chat.enterWhileStreaming": {
+            "type": "string",
+            "enum": [
+              "steer",
+              "followUp"
+            ],
+            "enumDescriptions": [
+              "%chat.config.enterWhileStreaming.steer%",
+              "%chat.config.enterWhileStreaming.followUp%"
+            ],
+            "default": "steer",
+            "markdownDescription": "%chat.config.enterWhileStreaming%",
+            "order": 5
+          },
+          "piAtelier.chat.pinPrompt": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%chat.config.pinPrompt%",
+            "order": 6
+          },
+          "piAtelier.chat.renderMath": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%chat.config.renderMath%",
+            "order": 7
+          },
+          "piAtelier.chat.maxContentWidth": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0,
+            "markdownDescription": "%chat.config.maxContentWidth%",
+            "order": 8
+          },
+          "piAtelier.chat.showTimestamps": {
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "%chat.config.showTimestamps%",
+            "order": 9
+          },
+          "piAtelier.chat.newSessionShortcut": {
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "%chat.config.newSessionShortcut%",
+            "order": 10
+          },
+          "piAtelier.context.meterThreshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "default": 0,
+            "markdownDescription": "%chat.config.meterThreshold%",
+            "order": 11
+          },
+          "piAtelier.local.showPerf": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%chat.config.showPerf%",
+            "order": 12
+          }
+        }
+      },
+      {
+        "id": "piAtelier.approval",
+        "title": "%chat.config.approval.title%",
+        "order": 2,
+        "properties": {
+          "piAtelier.approval.defaultMode": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "acceptEdits",
+              "auto",
+              "plan"
+            ],
+            "enumDescriptions": [
+              "%chat.config.defaultMode.ask%",
+              "%chat.config.defaultMode.acceptEdits%",
+              "%chat.config.defaultMode.auto%",
+              "%chat.config.defaultMode.plan%"
+            ],
+            "default": "ask",
+            "markdownDescription": "%chat.config.defaultMode%",
+            "order": 1
+          },
+          "piAtelier.approval.notifyWhenHidden": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%chat.config.notifyWhenHidden%",
+            "order": 2
+          }
+        }
+      },
+      {
+        "id": "piAtelier.pi",
+        "title": "%chat.config.pi.title%",
+        "order": 3,
+        "properties": {
+          "piAtelier.pi.path": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "markdownDescription": "%chat.config.piPath%",
+            "order": 1
+          },
+          "piAtelier.pi.extraArgs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "scope": "machine",
+            "markdownDescription": "%chat.config.piExtraArgs%",
+            "order": 2
+          },
+          "piAtelier.pi.env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "scope": "machine",
+            "markdownDescription": "%chat.config.piEnv%",
+            "order": 3
+          }
+        }
+      }
+    ]
+  },
   "scripts": {
     "gen:manifest": "node scripts/gen-manifest.mjs",
     "typecheck": "node scripts/typecheck.mjs",
@@ -61,7 +518,9 @@
     "dev:webview": "vite --open /src/webview/harness/index.html",
     "verify": "npm run typecheck && npm run lint && npm run test && npm run build",
     "package": "npm run build && vsce package --no-dependencies",
-    "check:vsix": "node scripts/check-vsix.mjs"
+    "check:vsix": "node scripts/check-vsix.mjs",
+    "l10n:export": "node scripts/l10n.mjs export",
+    "l10n:check": "node scripts/l10n.mjs check"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

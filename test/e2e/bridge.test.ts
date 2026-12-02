@@ -97,7 +97,9 @@ function startPi(server: MockOpenAIServer, options: PiHarnessOptions = {}): Prom
 }
 
 function isPiaStatus(record: PiRecord): boolean {
-  return record.type === "extension_ui_request" && isBridgeStatus(record);
+  return (
+    record.type === "extension_ui_request" && isBridgeStatus({ method: record.method, statusKey: record.statusKey })
+  );
 }
 
 /** Every bridge status message since `since` that parses with `token`. */

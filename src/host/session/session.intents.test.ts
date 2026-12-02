@@ -1,0 +1,517 @@
+import type { SessionEntry } from "@shared/protocol/pi-rpc";
+import { type AssistantRowVM, type ToolBlockVM, UI_LIMITS, type UserRowVM } from "@shared/protocol/viewmodel";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LATER_INTENTS } from "./intents";
+import {
+  assistantEntry,
+  assistantMessage,
+  entry,
+  ev,
+  messageEnd,
+  messageStart,
+  streamText,
+  toolResultEntry,
+  toolStart,
+  userEntry,
+  userMessage,
+} from "./testing/events";
+import { LOCAL_PI_MODEL } from "./testing/fakes";
+import { createHarness, type Harness, NOW } from "./testing/harness";
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+async function running(h: Harness): Promise<void> {
+  await h.intent({ kind: "send", text: "Deploy", delivery: "auto" });
+  h.emit(ev.agentStart(), ev.turnStart());
+  const user = userMessage("Deploy", Date.now());
+  h.emit(messageStart(user), messageEnd(user));
+}
+
+describe("stop", () => {
+  it("denies gates, cancels dialogs and takes the queue back before sending abort", async () => {
+    const h = await createHarness();
+    await running(h);
+    h.assistant([{ type: "toolCall", id: "b1", name: "bash", arguments: { command: "deploy.sh" } }], {
+      stopReason: "toolUse",
+    });
+    h.emit(toolStart("b1", "bash", { command: "deploy.sh" }));
+    const gate = h.bridge.gate({ toolCallId: "b1", tool: "bash", input: { command: "deploy.sh" } });
+    h.conn.ui({ type: "extension_ui_request", id: "d1", method: "confirm", title: "Really?", message: "Prod" });
+    h.emit(ev.queue(["also tests"], ["then docs"]));
+    h.conn.on("clear_queue", () => ({ steering: ["also tests"], followUp: ["then docs"] }));
+    await h.settle();
+    expect(h.snap.approvals).toHaveLength(1);
+    expect(h.snap.dialogs).toHaveLength(1);
+    h.log.length = 0;
+
+    expect(await h.intent({ kind: "abort" })).toEqual({ ok: true, data: null });
+    const order = ["bridge.denyAllPending", "respondUi:cancelled:d1", "rpc:clear_queue", "rpc:abort"].map((step) =>
+      h.log.indexOf(step),
+    );
+    expect(order.every((index) => index !== -1)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(gate.reply0).toMatchObject({
+      d: "deny",
+      reason: "The approval request was cancelled, so this tool call did not run.",
+    });
+    expect(h.snap.approvals).toEqual([]);
+    expect(h.snap.dialogs).toEqual([]);
+    expect(h.uiActions).toContainEqual({ t: "setDraft", text: "also tests\n\nthen docs" });
+
+    h.emit(ev.queue([], []), ev.agentEnd(), ev.settled(true));
+    await h.settle();
+    expect(h.snap.run.phase).toBe("idle");
+    const tool = ((h.lastRow("assistant") as AssistantRowVM).blocks[0] as ToolBlockVM).call;
+    expect(["denied", "aborted"]).toContain(tool.phase);
+    expect(h.session.busy).toBe(false);
+    h.expectMirrored();
+  });
+
+  it("marks a half-streamed answer as aborted when the run settles", async () => {
+    const h = await createHarness();
+    await running(h);
+    h.emit(messageStart(assistantMessage([], { timestamp: Date.now() })), ...streamText(0, "Partial"));
+    await h.intent({ kind: "abort" });
+    h.emit(ev.agentEnd(), ev.settled(true));
+    await h.settle();
+    expect(h.lastRow("assistant")).toMatchObject({ status: "aborted", blocks: [{ text: "Partial", done: true }] });
+    h.expectMirrored();
+  });
+
+  it("does nothing when idle", async () => {
+    const h = await createHarness();
+    h.log.length = 0;
+    expect(await h.intent({ kind: "abort" })).toEqual({ ok: true, data: null });
+    expect(h.log).not.toContain("rpc:abort");
+  });
+});
+
+describe("compaction", () => {
+  function history(conn: { entries: SessionEntry[]; leafId: string | null }) {
+    conn.entries.push(
+      userEntry("u1", null, "q1", 1),
+      assistantEntry("a1", "u1", [{ type: "text", text: "r1" }], { timestamp: 2 }),
+      userEntry("u2", "a1", "q2", 3),
+      assistantEntry("a2", "u2", [{ type: "text", text: "r2" }], { timestamp: 4 }),
+    );
+    conn.leafId = "a2";
+  }
+
+  it("shows a running divider, moves it before the first kept row and dims what was summarized", async () => {
+    const h = await createHarness({ setup: history });
+    h.emit({ type: "compaction_start", reason: "threshold" });
+    expect(h.snap.run.phase).toBe("compacting");
+    expect(h.lastRow()).toMatchObject({ kind: "compaction", running: true, reason: "threshold", summary: "" });
+    expect(h.session.busy).toBe(true);
+    await h.settle();
+
+    h.persistEntry(
+      entry("c9", "a2", { type: "compaction", summary: "## Goal", firstKeptEntryId: "u2", tokensBefore: 31_400 }),
+    );
+    h.emit({
+      type: "compaction_end",
+      reason: "threshold",
+      result: { summary: "## Goal", firstKeptEntryId: "u2", tokensBefore: 31_400, estimatedTokensAfter: 9_100 },
+      aborted: false,
+      willRetry: false,
+    });
+    await h.settle();
+    expect(h.rows().map((r) => [r.kind, r.entryId, r.inContext])).toEqual([
+      ["user", "u1", false],
+      ["assistant", "a1", false],
+      ["compaction", "c9", undefined],
+      ["user", "u2", undefined],
+      ["assistant", "a2", undefined],
+    ]);
+    expect(h.rows()[2]).toMatchObject({ running: false, summary: "## Goal", tokensBefore: 31_400, tokensAfter: 9_100 });
+    expect(h.snap.run.phase).toBe("idle");
+    expect(h.session.busy).toBe(false);
+    h.expectMirrored();
+  });
+
+  it("matches the compaction entry even when a reconciliation sees it before compaction_end", async () => {
+    const h = await createHarness({ setup: history });
+    h.emit({ type: "compaction_start", reason: "overflow" });
+    h.persistEntry(
+      entry("c9", "a2", { type: "compaction", summary: "S", firstKeptEntryId: "u2", tokensBefore: 40_000 }),
+    );
+    h.emit(ev.turnEnd(assistantMessage([], { timestamp: 9 })));
+    await h.settle();
+    h.emit({
+      type: "compaction_end",
+      reason: "overflow",
+      result: { summary: "S", firstKeptEntryId: "u2", tokensBefore: 40_000 },
+      aborted: false,
+      willRetry: true,
+    });
+    await h.settle();
+    const dividers = h.rows().filter((r) => r.kind === "compaction");
+    expect(dividers).toHaveLength(1);
+    expect(dividers[0]).toMatchObject({ entryId: "c9", reason: "overflow", running: false });
+    h.expectMirrored();
+  });
+
+  it("sends manual compaction with instructions and removes an aborted divider", async () => {
+    const h = await createHarness({ setup: history });
+    expect(await h.intent({ kind: "compact", instructions: "Keep the API notes" })).toEqual({ ok: true, data: null });
+    expect(h.conn.requests.find((r) => r.type === "compact")?.params).toEqual({
+      customInstructions: "Keep the API notes",
+    });
+    h.emit({ type: "compaction_start", reason: "manual" });
+    h.emit({ type: "compaction_end", reason: "manual", aborted: true, willRetry: false });
+    await h.settle();
+    expect(h.rows().some((r) => r.kind === "compaction")).toBe(false);
+    h.emit({ type: "compaction_start", reason: "manual" });
+    h.emit({
+      type: "compaction_end",
+      reason: "manual",
+      aborted: false,
+      willRetry: false,
+      errorMessage: "Compaction failed: Nothing to compact",
+    });
+    await h.settle();
+    expect(h.lastRow("compaction")).toMatchObject({ running: false, error: "Compaction failed: Nothing to compact" });
+    expect(await h.intent({ kind: "slash.run", name: "compact" })).toEqual({ ok: true, data: null });
+    expect(await h.intent({ kind: "autoCompact.set", enabled: false })).toEqual({ ok: true, data: null });
+    expect(h.snap.context?.autoCompact).toBe(false);
+    h.expectMirrored();
+  });
+});
+
+describe("extension UI", () => {
+  it("shows dialogs as cards, retires them at their deadline and answers through the connection", async () => {
+    const h = await createHarness();
+    h.conn.ui({
+      type: "extension_ui_request",
+      id: "d1",
+      method: "select",
+      title: "Which environment?",
+      options: ["staging", "production"],
+      timeout: 6000,
+    });
+    await h.settle();
+    expect(h.snap.dialogs).toEqual([
+      {
+        id: "d1",
+        method: "select",
+        title: "Which environment?",
+        options: ["staging", "production"],
+        deadline: expect.any(Number),
+        ts: expect.any(Number),
+      },
+    ]);
+    const deadline = h.snap.dialogs[0]?.deadline ?? 0;
+    expect(deadline - (h.snap.dialogs[0]?.ts ?? 0)).toBe(6000);
+    expect(h.snap.run.phase).toBe("awaitingApproval");
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(h.snap.dialogs[0]).toMatchObject({ id: "d1", expired: true });
+    expect(h.snap.run.phase).toBe("idle");
+    expect(await h.intent({ kind: "dialog.value", id: "d1", value: "staging" })).toMatchObject({
+      ok: false,
+      error: { code: "expired" },
+    });
+    expect(h.snap.dialogs).toEqual([]);
+    expect(h.conn.uiResponses).toEqual([]);
+
+    h.conn.ui({ type: "extension_ui_request", id: "d2", method: "confirm", title: "Migrate?", message: "3 pending" });
+    expect(await h.intent({ kind: "dialog.value", id: "d2", value: "yes" })).toMatchObject({
+      ok: false,
+      error: { code: "invalid" },
+    });
+    expect(await h.intent({ kind: "dialog.confirm", id: "d2", confirmed: true })).toEqual({ ok: true, data: null });
+    h.conn.ui({ type: "extension_ui_request", id: "d3", method: "input", title: "Release tag", placeholder: "v1.4.0" });
+    expect(h.snap.dialogs[0]).toMatchObject({ method: "input", placeholder: "v1.4.0" });
+    expect(await h.intent({ kind: "dialog.value", id: "d3", value: "v1.4.1" })).toEqual({ ok: true, data: null });
+    h.conn.ui({ type: "extension_ui_request", id: "d4", method: "editor", title: "Notes", prefill: "## v1.4.1" });
+    expect(await h.intent({ kind: "dialog.openInEditor", id: "d4" })).toMatchObject({
+      ok: false,
+      error: { code: "failed" },
+    });
+    expect(await h.intent({ kind: "dialog.cancel", id: "d4" })).toEqual({ ok: true, data: null });
+    expect(await h.intent({ kind: "dialog.cancel", id: "d4" })).toMatchObject({
+      ok: false,
+      error: { code: "notFound" },
+    });
+    expect(h.conn.uiResponses).toEqual([
+      { type: "extension_ui_response", id: "d2", confirmed: true },
+      { type: "extension_ui_response", id: "d3", value: "v1.4.1" },
+      { type: "extension_ui_response", id: "d4", cancelled: true },
+    ]);
+    h.expectMirrored();
+  });
+
+  it("applies status, widgets, title, notifications and editor text", async () => {
+    const h = await createHarness();
+    h.conn.ui({ type: "extension_ui_request", id: "1", method: "setStatus", statusKey: "lint", statusText: "lint ok" });
+    h.conn.ui({
+      type: "extension_ui_request",
+      id: "2",
+      method: "setStatus",
+      statusKey: "deploy",
+      statusText: "waiting",
+    });
+    h.conn.ui({
+      type: "extension_ui_request",
+      id: "3",
+      method: "setWidget",
+      widgetKey: "plan",
+      widgetLines: ["1. build", "2. ship"],
+      widgetPlacement: "belowEditor",
+    });
+    h.conn.ui({ type: "extension_ui_request", id: "4", method: "setTitle", title: "deploy › staging" });
+    h.conn.ui({ type: "extension_ui_request", id: "5", method: "setStatus", statusKey: "deploy" });
+    h.conn.ui({ type: "extension_ui_request", id: "6", method: "notify", message: "Deployed", notifyType: "warning" });
+    h.conn.ui({ type: "extension_ui_request", id: "7", method: "set_editor_text", text: "/deploy prod" });
+    await h.settle();
+    expect(h.snap.ext).toEqual({
+      statuses: { lint: "lint ok" },
+      widgets: [{ key: "plan", lines: ["1. build", "2. ship"], placement: "belowEditor" }],
+      title: "deploy › staging",
+    });
+    h.conn.ui({ type: "extension_ui_request", id: "8", method: "setWidget", widgetKey: "plan" });
+    expect(h.snap.ext.widgets).toEqual([]);
+    expect(h.uiActions).toEqual([
+      { t: "toast", toast: { level: "warning", code: "extNotify", text: "Deployed", sticky: true } },
+      { t: "setDraft", text: "/deploy prod" },
+    ]);
+    h.expectMirrored();
+  });
+});
+
+describe("paging and deferred content", () => {
+  it("loads the newest turns first and prepends older pages on request", async () => {
+    const h = await createHarness({
+      setup: (conn) => {
+        let parent: string | null = null;
+        for (let i = 0; i < 70; i++) {
+          conn.entries.push(userEntry(`u${i}`, parent, `question ${i}`, i * 2));
+          conn.entries.push(
+            assistantEntry(`a${i}`, `u${i}`, [{ type: "text", text: `answer ${i}` }], { timestamp: i * 2 + 1 }),
+          );
+          parent = `a${i}`;
+        }
+        conn.leafId = parent;
+      },
+    });
+    expect(h.snap.rows).toHaveLength(UI_LIMITS.pageTurns * 2);
+    expect(h.snap.rows[0]?.id).toBe("e:u40");
+    expect(h.snap.page).toEqual({ hasMoreBefore: true, hiddenBefore: 80 });
+    expect(await h.intent({ kind: "rows.loadBefore" })).toEqual({ ok: true, data: { loaded: 60 } });
+    expect(h.snap.rows[0]?.id).toBe("e:u10");
+    expect(await h.intent({ kind: "rows.loadBefore" })).toEqual({ ok: true, data: { loaded: 20 } });
+    expect(h.snap.page).toEqual({ hasMoreBefore: false, hiddenBefore: 0 });
+    expect(await h.intent({ kind: "rows.loadBefore" })).toEqual({ ok: true, data: { loaded: 0 } });
+    expect(h.snap.rows).toHaveLength(140);
+    h.expectMirrored();
+  });
+
+  it("serves deferred bodies and images by key", async () => {
+    const big = "line\n".repeat(4000);
+    const h = await createHarness({
+      setup: (conn) => {
+        conn.entries.push(
+          {
+            type: "message",
+            id: "u1",
+            parentId: null,
+            timestamp: "2026-12-02T05:00:01.000Z",
+            message: {
+              role: "user",
+              content: [
+                { type: "text", text: "see" },
+                { type: "image", data: "iVBORw0KGgoAAAANSUhEUg==", mimeType: "image/png" },
+              ],
+              timestamp: 1,
+            },
+          } as SessionEntry,
+          assistantEntry(
+            "a1",
+            "u1",
+            [{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "cat log" } }],
+            { stopReason: "toolUse", timestamp: 2 },
+          ),
+          toolResultEntry("r1", "a1", "c1", "bash", big, false, 3),
+        );
+        conn.leafId = "r1";
+      },
+    });
+    const call = ((h.row("e:a1") as AssistantRowVM).blocks[0] as ToolBlockVM).call;
+    const body = call.result?.body;
+    if (!body || !("deferred" in body)) throw new Error("expected a deferred body");
+    expect(await h.intent({ kind: "body.get", key: body.deferred.key })).toEqual({
+      ok: true,
+      data: { blocks: [{ t: "text", text: big }] },
+    });
+    expect(await h.intent({ kind: "body.get", key: "missing" })).toMatchObject({
+      ok: false,
+      error: { code: "notFound" },
+    });
+    const image = (h.row("e:u1") as UserRowVM).attachments[0]?.image;
+    expect(await h.intent({ kind: "image.get", id: image?.id ?? "" })).toEqual({
+      ok: true,
+      data: { mime: "image/png", dataBase64: "iVBORw0KGgoAAAANSUhEUg==" },
+    });
+    h.expectMirrored();
+  });
+});
+
+describe("model, thinking and other intents", () => {
+  it("lists and switches models and thinking levels with visible notices", async () => {
+    const other = {
+      ...LOCAL_PI_MODEL,
+      id: "gemma-3-27b",
+      name: "Gemma",
+      input: ["text", "image"],
+      contextWindow: 131_072,
+      reasoning: false,
+    };
+    const h = await createHarness({
+      setup: (conn) => {
+        conn.on("get_available_models", () => ({ models: [LOCAL_PI_MODEL, other] }));
+        conn.on("set_model", () => other);
+      },
+    });
+    const list = await h.intent({ kind: "model.list" });
+    expect(list).toMatchObject({
+      ok: true,
+      data: {
+        models: [
+          { provider: "local", id: "qwen3-coder-30b", current: true, local: true, vision: false },
+          { provider: "local", id: "gemma-3-27b", current: false, vision: true, contextWindow: 131_072 },
+        ],
+      },
+    });
+    expect(await h.intent({ kind: "model.set", provider: "local", id: "gemma-3-27b" })).toEqual({
+      ok: true,
+      data: null,
+    });
+    expect(h.conn.requests.find((r) => r.type === "set_model")?.params).toEqual({
+      provider: "local",
+      modelId: "gemma-3-27b",
+    });
+    expect(h.snap.model).toMatchObject({ id: "gemma-3-27b", vision: true, reasoning: false, contextWindow: 131_072 });
+    expect(h.snap.context).toMatchObject({ window: 131_072 });
+    expect(h.lastRow("notice")).toMatchObject({
+      code: "modelChanged",
+      params: { provider: "local", model: "gemma-3-27b" },
+    });
+
+    expect(await h.intent({ kind: "thinking.set", level: "high" })).toEqual({ ok: true, data: null });
+    expect(h.snap.model?.thinking).toBe("high");
+    expect(h.lastRow("notice")).toMatchObject({ code: "thinkingChanged", params: { level: "high" } });
+    h.emit({ type: "thinking_level_changed", level: "low" });
+    expect(h.snap.model?.thinking).toBe("low");
+    h.expectMirrored();
+  });
+
+  it("reports extension commands that consumed the prompt as handled and returns to idle", async () => {
+    const h = await createHarness({ setup: (conn) => conn.on("prompt", () => ({ disposition: "handled" })) });
+    expect(await h.intent({ kind: "send", text: "/deploy staging", delivery: "auto" })).toEqual({
+      ok: true,
+      data: { disposition: "handled" },
+    });
+    expect(h.snap.run.phase).toBe("idle");
+    expect(h.session.busy).toBe(false);
+    expect(await h.intent({ kind: "send", text: "   ", delivery: "auto" })).toMatchObject({
+      ok: false,
+      error: { code: "invalid" },
+    });
+    h.expectMirrored();
+  });
+
+  it("runs built-in slash commands", async () => {
+    const h = await createHarness({
+      setup: (conn) => conn.on("get_last_assistant_text", () => ({ text: "the answer" })),
+    });
+    expect(await h.intent({ kind: "slash.run", name: "model" })).toEqual({ ok: true, data: null });
+    expect(await h.intent({ kind: "slash.run", name: "mode", args: "plan" })).toEqual({ ok: true, data: null });
+    expect(h.snap.mode).toBe("plan");
+    expect(await h.intent({ kind: "slash.run", name: "mode", args: "bogus" })).toMatchObject({
+      ok: false,
+      error: { code: "invalid" },
+    });
+    expect(await h.intent({ kind: "slash.run", name: "name", args: "Auth refactor" })).toEqual({
+      ok: true,
+      data: null,
+    });
+    expect(h.snap.session?.name).toBe("Auth refactor");
+    expect(h.titles.at(-1)).toBe("Auth refactor");
+    expect(await h.intent({ kind: "slash.run", name: "copy" })).toEqual({ ok: true, data: null });
+    expect(h.actions.calls).toContainEqual({ name: "copyToClipboard", args: ["the answer"] });
+    expect(await h.intent({ kind: "slash.run", name: "export" })).toEqual({ ok: true, data: null });
+    expect(h.actions.calls).toContainEqual({ name: "openFile", args: ["/tmp/session.html", undefined] });
+    expect(await h.intent({ kind: "slash.run", name: "tree" })).toMatchObject({ ok: false, error: { code: "failed" } });
+    expect(h.uiActions).toContainEqual({ t: "openPicker", picker: "model" });
+    h.expectMirrored();
+  });
+
+  it("opens files, links, settings, logs and the terminal through HostActions", async () => {
+    const h = await createHarness();
+    await h.intent({ kind: "open.file", path: "src/auth.ts", line: 10, endLine: 12 });
+    expect(h.actions.calls.at(-1)).toEqual({
+      name: "openFile",
+      args: ["/work/app/src/auth.ts", { line: 10, endLine: 12 }],
+    });
+    expect(await h.intent({ kind: "open.link", url: "https://example.com" })).toEqual({ ok: true, data: null });
+    h.actions.linkAllowed = false;
+    expect(await h.intent({ kind: "open.link", url: "javascript:alert(1)" })).toMatchObject({
+      ok: false,
+      error: { code: "refused" },
+    });
+    await h.intent({ kind: "open.settings", tab: "models" });
+    await h.intent({ kind: "open.logs" });
+    await h.intent({ kind: "open.terminal" });
+    expect(await h.intent({ kind: "open.sessionFile" })).toMatchObject({ ok: false, error: { code: "notFound" } });
+    await h.intent({ kind: "copy", text: "hello" });
+    expect(h.actions.calls.map((c) => c.name)).toEqual([
+      "openFile",
+      "openLink",
+      "openLink",
+      "openSettings",
+      "showLogs",
+      "openInTerminal",
+      "copyToClipboard",
+    ]);
+    expect(h.uiActions).toContainEqual({ t: "toast", toast: { level: "info", code: "copied" } });
+    expect(await h.intent({ kind: "onboarding.action", action: "openModelSettings" })).toEqual({
+      ok: true,
+      data: null,
+    });
+    expect(await h.intent({ kind: "onboarding.action", action: "pickPiPath" })).toMatchObject({
+      ok: false,
+      error: { code: "failed" },
+    });
+    expect(await h.intent({ kind: "bash.abort" })).toEqual({ ok: true, data: null });
+    expect(await h.intent({ kind: "retry.abort" })).toEqual({ ok: true, data: null });
+  });
+
+  it("answers later-wave intents with a clear 'not available yet'", async () => {
+    const h = await createHarness();
+    const samples: Record<(typeof LATER_INTENTS)[number], unknown> = {
+      rewind: { kind: "rewind", rowId: "r", what: "code" },
+      fork: { kind: "fork", rowId: "r" },
+      "branch.switch": { kind: "branch.switch", rowId: "r", index: 1 },
+      "tree.navigate": { kind: "tree.navigate", entryId: "e", summarize: "none" },
+      "label.set": { kind: "label.set", rowId: "r", label: null },
+      "mention.search": { kind: "mention.search", query: "a" },
+      "attach.add": { kind: "attach.add", source: "selection" },
+      "attach.addImage": { kind: "attach.addImage", mime: "image/png", dataBase64: "AA==" },
+      "attach.set": { kind: "attach.set", id: "a", state: "on" },
+      "attach.remove": { kind: "attach.remove", id: "a" },
+      "plan.resolve": { kind: "plan.resolve", action: "execute" },
+      "approval.openDiff": { kind: "approval.openDiff", id: "a" },
+      "open.diff": { kind: "open.diff", toolCallId: "t" },
+      "dialog.openInEditor": { kind: "dialog.openInEditor", id: "d" },
+      "pref.set": { kind: "pref.set", key: "density", value: "focus" },
+    };
+    for (const kind of LATER_INTENTS) {
+      const result = await h.intent(samples[kind] as never);
+      expect(result).toEqual({ ok: false, error: { code: "failed", message: `${kind} is not available yet` } });
+    }
+  });
+});

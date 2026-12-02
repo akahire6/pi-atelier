@@ -1,0 +1,78 @@
+// Conversation intents: send, stop, user shell commands, compaction, built-in slash commands.
+
+import { PERMISSION_MODES, type PermissionMode } from "@shared/protocol/common";
+import { done, fail, type HandlerTable, withConnection } from "./context";
+
+export const conversationHandlers = {
+  send: (ctx, intent) => {
+    if (intent.text.trim() === "") return fail("invalid", "send: empty message");
+    return ctx.send(intent.text, intent.delivery);
+  },
+
+  abort: async (ctx) => {
+    await ctx.stop();
+    return done();
+  },
+
+  bash: (ctx, intent) => ctx.runUserBash(intent.command, intent.excludeFromContext),
+
+  "bash.abort": (ctx) =>
+    withConnection(ctx, async (connection) => {
+      await connection.request("abort_bash", {});
+      return done();
+    }),
+
+  "retry.abort": (ctx) =>
+    withConnection(ctx, async (connection) => {
+      await connection.request("abort_retry", {});
+      return done();
+    }),
+
+  compact: (ctx, intent) => ctx.compact(intent.instructions),
+
+  "autoCompact.set": (ctx, intent) => ctx.setAutoCompact(intent.enabled),
+
+  "slash.run": async (ctx, intent) => {
+    const args = intent.args?.trim() ?? "";
+    switch (intent.name) {
+      case "compact": {
+        const result = await ctx.compact(args === "" ? undefined : args);
+        return result.ok ? done() : result;
+      }
+      case "model":
+        ctx.uiAction({ t: "openPicker", picker: "model" });
+        return done();
+      case "thinking":
+        ctx.uiAction({ t: "openPicker", picker: "thinking" });
+        return done();
+      case "mode": {
+        if (args === "") {
+          ctx.uiAction({ t: "openPicker", picker: "mode" });
+          return done();
+        }
+        if (!(PERMISSION_MODES as readonly string[]).includes(args)) return fail("invalid", `unknown mode ${args}`);
+        const result = await ctx.setMode(args as PermissionMode);
+        return result.ok ? done() : result;
+      }
+      case "name":
+        if (args === "") return fail("invalid", "/name needs a name");
+        return ctx.setSessionName(args);
+      case "copy":
+        return withConnection(ctx, async (connection) => {
+          const { text } = await connection.request("get_last_assistant_text", {});
+          if (text === null) return fail("notFound", "no assistant message to copy");
+          await ctx.deps.actions.copyToClipboard(text);
+          ctx.uiAction({ t: "toast", toast: { level: "info", code: "copied" } });
+          return done();
+        });
+      case "export":
+        return withConnection(ctx, async (connection) => {
+          const { path } = await connection.request("export_html", {});
+          await ctx.deps.actions.openFile(path);
+          return done();
+        });
+      default:
+        return fail("failed", `/${intent.name} is not available yet`);
+    }
+  },
+} satisfies Partial<HandlerTable>;
