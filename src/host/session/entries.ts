@@ -38,6 +38,7 @@ import {
   type UserBashRowVM,
   type UserRowVM,
 } from "@shared/protocol/viewmodel";
+import { parseSentPrompt, sentAttachments } from "../ide/sentPrompt";
 import { type BodyStore, safeJson } from "./bodies";
 import { diffFromPatch, diffMeta } from "./diffs";
 import {
@@ -319,8 +320,13 @@ export function messageRow(id: RowId, message: AgentMessage, ctx: BuildContext):
 }
 
 export function userRow(id: RowId, message: UserMessage, ctx: BuildContext): UserRowVM {
-  const text = contentText(message.content as string | unknown[]);
-  const attachments: AttachmentVM[] = [];
+  const sentText = contentText(message.content as string | unknown[]);
+  // A message sent with attachments stores only the expanded text: take the typed text and the chips back out of it
+  // (src/host/ide/sentPrompt.ts), so that a reloaded row looks like the live one. A live row gets the exact chips
+  // from the tray right after (Tray.userRowPatch).
+  const sent = parseSentPrompt(sentText);
+  const text = sent?.typed ?? sentText;
+  const attachments: AttachmentVM[] = sent ? sentAttachments(`${id}:att`, sent.chips, ctx.cwd) : [];
   if (Array.isArray(message.content)) {
     let n = 0;
     for (const block of message.content) {
@@ -338,7 +344,7 @@ export function userRow(id: RowId, message: UserMessage, ctx: BuildContext): Use
       });
     }
   }
-  const row: UserRowVM = { kind: "user", id, text, sentText: text, attachments, via: "prompt" };
+  const row: UserRowVM = { kind: "user", id, text, sentText, attachments, via: "prompt" };
   if (typeof message.timestamp === "number") row.ts = message.timestamp;
   return row;
 }

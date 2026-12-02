@@ -2,7 +2,8 @@
 // ./detect, ./probe, ./generate, ./health, ./tuning, ./guardEnv and ../config.
 //
 //   activateModelServices(context, deps) → { disposables, api }
-//     commands   piAtelier.detectLocalServers   QuickPick of detected servers → models → proposal → diff + consent
+//     commands   piAtelier.detectLocalServers   scan, with the results in the settings view's Models tab (`showDetection`;
+//                                               without it: QuickPick of detected servers → models → proposal → consent)
 //                piAtelier.checkModelHealth     light check, then (on request) the deep check and its suggestions
 //     api        detect / probe / keys / proposals / consent / health / tuning / guardLaunchEnv — for the settings
 //                view and the chat sessions
@@ -74,6 +75,11 @@ export interface ModelServicesDeps {
   getActiveModel?(): ModelKey | undefined;
   /** A proposal was written. Sessions act on `proposal.followUp` (refresh-models / reload / restart). */
   onConfigApplied?(proposal: ConfigProposal): void;
+  /**
+   * Runs a scan where its results are shown (the Models tab of the settings view). `piAtelier.detectLocalServers`
+   * uses it when given; the QuickPick flow then only follows the first-run notification's "Add…".
+   */
+  showDetection?(): Promise<unknown>;
 }
 
 export interface ProposeAddRequest {
@@ -400,7 +406,9 @@ export function activateModelServices(
 
   const disposables: vscode.Disposable[] = [
     consent,
-    vscode.commands.registerCommand(MODEL_COMMANDS.detectLocalServers, () => runDetectCommand(api, log)),
+    vscode.commands.registerCommand(MODEL_COMMANDS.detectLocalServers, () =>
+      deps.showDetection ? deps.showDetection() : runDetectCommand(api, log),
+    ),
     vscode.commands.registerCommand(MODEL_COMMANDS.checkModelHealth, (key?: unknown) =>
       runHealthCommand(api, typeof key === "string" ? key : deps.getActiveModel?.(), log),
     ),
@@ -466,7 +474,7 @@ async function autoDetect(api: ModelServicesApi, log: Logger): Promise<void> {
       add,
       never,
     );
-    if (choice === add) await vscode.commands.executeCommand(MODEL_COMMANDS.detectLocalServers);
+    if (choice === add) await runDetectCommand(api, log);
     else if (choice === never) await section().update("local.autoDetect", false, vscode.ConfigurationTarget.Global);
   } catch (error) {
     log.warn(`[models] automatic detection failed: ${error instanceof Error ? error.message : String(error)}`);

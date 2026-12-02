@@ -12,9 +12,9 @@ import { SessionIndex } from "../../src/host/views/sessionIndex";
 import { resolveSessionLocation, sessionFolderName } from "../../src/host/views/sessionLocation";
 import { noWatch } from "../../src/host/views/watch";
 import { type MockOpenAIServer, startMockOpenAIServer, text } from "../mocks/openai-server";
-import { assertNotRealPiHome, createPiSandbox, PiHarness, type PiSandbox, REPO_ROOT } from "../mocks/pi-harness";
+import { assertNotRealPiHome, createPiSandbox, PiHarness, type PiSandbox, piBinPath } from "../mocks/pi-harness";
 
-const PI_BIN = path.join(REPO_ROOT, "node_modules/.bin/pi");
+const PI_BIN = piBinPath();
 const silentLogger = { debug() {}, info() {}, warn() {}, error() {} };
 const noChats: ChatSource = { sessions: () => [], record: () => undefined };
 

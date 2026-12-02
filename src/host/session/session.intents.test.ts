@@ -1,7 +1,7 @@
 import type { SessionEntry } from "@shared/protocol/pi-rpc";
 import { type AssistantRowVM, type ToolBlockVM, UI_LIMITS, type UserRowVM } from "@shared/protocol/viewmodel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LATER_INTENTS } from "./intents";
+import { type DiffRequest, PiLaunchError } from "../ports";
 import {
   assistantEntry,
   assistantMessage,
@@ -451,7 +451,10 @@ describe("model, thinking and other intents", () => {
     expect(h.actions.calls).toContainEqual({ name: "copyToClipboard", args: ["the answer"] });
     expect(await h.intent({ kind: "slash.run", name: "export" })).toEqual({ ok: true, data: null });
     expect(h.actions.calls).toContainEqual({ name: "openFile", args: ["/tmp/session.html", undefined] });
-    expect(await h.intent({ kind: "slash.run", name: "tree" })).toMatchObject({ ok: false, error: { code: "failed" } });
+    expect(await h.intent({ kind: "slash.run", name: "tree" })).toEqual({ ok: true, data: null });
+    expect(h.actions.calls.at(-1)).toEqual({ name: "focusSessionTree", args: [] });
+    expect(h.snap.commands.find((c) => c.name === "tree")).toMatchObject({ source: "builtin", supported: true });
+    expect(await h.intent({ kind: "slash.run", name: "nope" })).toMatchObject({ ok: false, error: { code: "failed" } });
     expect(h.uiActions).toContainEqual({ t: "openPicker", picker: "model" });
     h.expectMirrored();
   });
@@ -492,31 +495,6 @@ describe("model, thinking and other intents", () => {
     expect(await h.intent({ kind: "retry.abort" })).toEqual({ ok: true, data: null });
   });
 
-  it("answers later-wave intents with a clear 'not available yet'", async () => {
-    const h = await createHarness();
-    const samples: Record<(typeof LATER_INTENTS)[number], unknown> = {
-      rewind: { kind: "rewind", rowId: "r", what: "code" },
-      fork: { kind: "fork", rowId: "r" },
-      "branch.switch": { kind: "branch.switch", rowId: "r", index: 1 },
-      "tree.navigate": { kind: "tree.navigate", entryId: "e", summarize: "none" },
-      "label.set": { kind: "label.set", rowId: "r", label: null },
-      "mention.search": { kind: "mention.search", query: "a" },
-      "attach.add": { kind: "attach.add", source: "selection" },
-      "attach.addImage": { kind: "attach.addImage", mime: "image/png", dataBase64: "AA==" },
-      "attach.set": { kind: "attach.set", id: "a", state: "on" },
-      "attach.remove": { kind: "attach.remove", id: "a" },
-      "plan.resolve": { kind: "plan.resolve", action: "execute" },
-      "approval.openDiff": { kind: "approval.openDiff", id: "a" },
-      "open.diff": { kind: "open.diff", toolCallId: "t" },
-      "dialog.openInEditor": { kind: "dialog.openInEditor", id: "d" },
-      retry: { kind: "retry", rowId: "r", how: "again" },
-    };
-    for (const kind of LATER_INTENTS) {
-      const result = await h.intent(samples[kind] as never);
-      expect(result).toEqual({ ok: false, error: { code: "failed", message: `${kind} is not available yet` } });
-    }
-  });
-
   it("leaves pref.set to the VS Code layer", async () => {
     const h = await createHarness();
     expect(await h.intent({ kind: "pref.set", key: "density", value: "focus" })).toMatchObject({
@@ -528,15 +506,34 @@ describe("model, thinking and other intents", () => {
 });
 
 describe("onboarding actions", () => {
-  it("opens the install guide and the trust editor, and refuses server detection for now", async () => {
+  it("opens the install guide and the trust editor, and detects model servers through the model services", async () => {
     const h = await createHarness();
     expect(await h.intent({ kind: "onboarding.action", action: "openInstallGuide" })).toEqual({ ok: true, data: null });
     expect(await h.intent({ kind: "onboarding.action", action: "manageTrust" })).toEqual({ ok: true, data: null });
-    expect(await h.intent({ kind: "onboarding.action", action: "detectServers" })).toMatchObject({
-      ok: false,
-      error: { code: "failed" },
+    expect(await h.intent({ kind: "onboarding.action", action: "detectServers" })).toEqual({ ok: true, data: null });
+    expect(h.actions.calls.map((c) => c.name)).toEqual(["openInstallGuide", "manageTrust", "detectModelServers"]);
+    // No setup panel is showing: nothing to update.
+    expect(h.snap.onboarding).toBeUndefined();
+  });
+
+  it("shows how many model servers a scan found on the model setup panel", async () => {
+    const h = await createHarness({
+      launcher: {
+        launchError: new PiLaunchError("exited", "Pi exited", { exitCode: 1, stderrTail: "No models available." }),
+      },
     });
-    expect(h.actions.calls.map((c) => c.name)).toEqual(["openInstallGuide", "manageTrust"]);
+    expect(h.snap.onboarding).toEqual({ kind: "noModel" });
+    h.actions.detectedServers = 2;
+    expect(await h.intent({ kind: "onboarding.action", action: "detectServers" })).toEqual({ ok: true, data: null });
+    expect(h.snap.onboarding).toEqual({ kind: "noModel", detectedServers: 2 });
+    h.expectMirrored();
+  });
+
+  it("falls back to the Models tab when the VS Code layer cannot detect servers", async () => {
+    const h = await createHarness();
+    (h.actions as { detectModelServers?: unknown }).detectModelServers = undefined;
+    expect(await h.intent({ kind: "onboarding.action", action: "detectServers" })).toEqual({ ok: true, data: null });
+    expect(h.actions.calls).toEqual([{ name: "openSettings", args: ["models"] }]);
   });
 
   it("looks for Pi again after the user picked an executable, and not when they cancelled", async () => {
@@ -556,5 +553,64 @@ describe("onboarding actions", () => {
     expect(h.snap.onboarding).toBeUndefined();
     expect(h.snap.link.state).toBe("ready");
     h.expectMirrored();
+  });
+});
+
+describe("native diff of a pending approval", () => {
+  const input = { path: "src/a.ts", edits: [{ oldText: "one", newText: "two" }] };
+  const preview = (before: string, after: string) => ({
+    kind: "file" as const,
+    path: "/work/app/src/a.ts",
+    beforeHash: "h",
+    before,
+    after,
+  });
+
+  async function waitingEdit(refresh: boolean) {
+    const h = await createHarness();
+    const refreshed: DiffRequest[] = [];
+    const closed: string[] = [];
+    Object.assign(h.actions, {
+      refreshDiff: (request: DiffRequest) => {
+        refreshed.push(request);
+        return refresh;
+      },
+      closeDiff: (key: string) => closed.push(key),
+    });
+    await running(h);
+    h.assistant([{ type: "toolCall", id: "e1", name: "edit", arguments: input }], { stopReason: "toolUse" });
+    h.emit(toolStart("e1", "edit", input));
+    h.bridge.gate({ toolCallId: "e1", tool: "edit", input, preview: preview("one\n", "two\n") });
+    await h.settle();
+    const id = h.snap.approvals[0]?.id ?? "";
+    expect(await h.intent({ kind: "approval.openDiff", id })).toEqual({ ok: true, data: null });
+    const opened = h.actions.calls.find((c) => c.name === "openDiff")?.args[0] as DiffRequest;
+    // The file changed while waiting: the bridge asks again with a fresh preview.
+    h.bridge.gate({ toolCallId: "e1", tool: "edit", input, rev: 1, preview: preview("one!\n", "two!\n") });
+    await h.settle();
+    expect(h.snap.approvals).toEqual([expect.objectContaining({ id, rev: 1 })]);
+    return { h, id, opened, refreshed, closed };
+  }
+
+  it("puts a recomputed proposal into the open editor instead of closing it", async () => {
+    const { h, id, opened, refreshed, closed } = await waitingEdit(true);
+    expect(closed).toEqual([]);
+    expect(refreshed).toEqual([
+      expect.objectContaining({ key: opened.key, approvalId: id, before: "one!\n", after: "two!\n" }),
+    ]);
+    // A decision made on the old proposal is ignored; one on the refreshed proposal counts.
+    opened.onDecision?.({ accept: true });
+    expect(h.snap.approvals).toHaveLength(1);
+    refreshed[0]?.onDecision?.({ accept: false });
+    await h.settle();
+    expect(h.snap.approvals).toEqual([]);
+    expect(closed).toEqual([opened.key]);
+    h.expectMirrored();
+  });
+
+  it("closes the editor when it cannot be refreshed", async () => {
+    const { opened, refreshed, closed } = await waitingEdit(false);
+    expect(refreshed).toHaveLength(1);
+    expect(closed).toEqual([opened.key]);
   });
 });

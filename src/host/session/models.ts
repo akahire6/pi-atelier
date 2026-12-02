@@ -70,6 +70,7 @@ export const BUILTIN_COMMANDS: readonly SlashCommandVM[] = [
   { name: "name", source: "builtin", supported: true, argHint: "<name>" },
   { name: "copy", source: "builtin", supported: true },
   { name: "export", source: "builtin", supported: true },
+  { name: "tree", source: "builtin", supported: true },
 ];
 
 /** The `/` popup: our built-ins, then Pi's extension commands, prompt templates and skills (never the bridge). */

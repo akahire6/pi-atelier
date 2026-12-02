@@ -78,6 +78,38 @@ describe("DiffDocuments", () => {
     expect(docs.read(first.right)).toBeUndefined();
   });
 
+  it("refreshes only an open, undecided proposal in place, and reports it to the provider", () => {
+    const docs = new DiffDocuments();
+    const decisions: DiffDecision[] = [];
+    const request = (after: string, onDecision?: (d: DiffDecision) => void) => ({
+      path: "a.txt",
+      before: `before ${after}`,
+      after,
+      title: "a",
+      key: "k",
+      ...(onDecision ? { onDecision } : {}),
+    });
+    expect(docs.refresh(request("1", () => {}))).toBeUndefined();
+    expect(docs.size).toBe(0);
+    const first = docs.open(request("1", () => decisions.push({ accept: false })));
+    const changed: string[] = [];
+    docs.onDidChange((paths) => changed.push(...paths));
+    const again = docs.refresh(request("2", (d) => decisions.push(d)));
+    expect(again?.right).toBe(first.right);
+    expect(changed).toEqual([first.left, first.right]);
+    expect(text(docs.read(first.left))).toBe("before 2");
+    expect(text(docs.read(first.right))).toBe("2");
+    // The new proposal is what an accept without edits refers to, through the new callback.
+    docs.decide("k", true, "2");
+    expect(decisions).toEqual([{ accept: true }]);
+    expect(docs.refresh(request("3", () => {}))).toBeUndefined();
+    // A finished change is never "refreshed" into a proposal.
+    docs.open({ path: "b", before: "", after: "x", title: "b", key: "done" });
+    expect(
+      docs.refresh({ path: "b", before: "", after: "y", title: "b", key: "done", onDecision: () => {} }),
+    ).toBeUndefined();
+  });
+
   it("shows finished changes read-only, closes by key and keeps a bounded number", () => {
     const docs = new DiffDocuments();
     const done = docs.open({ path: "/w/b.md", before: null, after: "# hi\n", title: "b.md", key: "t1" });

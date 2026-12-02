@@ -16,8 +16,6 @@
   "chat.command.compact": "コンテキストを圧縮",
   "chat.command.cycleDensity": "トランスクリプトの表示密度を切り替え",
   "chat.command.approvalFocus": "保留中の承認にフォーカス",
-  "chat.command.addSelectionToChat": "選択範囲をチャットに追加",
-  "chat.command.addFileToChat": "ファイルをチャットに追加",
   "chat.command.openSettings": "設定を開く",
   "chat.command.showLogs": "ログを表示",
   "chat.command.restartPi": "Pi を再起動",

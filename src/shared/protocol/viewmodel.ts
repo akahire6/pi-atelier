@@ -774,7 +774,11 @@ export interface SlashCommandVM {
 
 /** A candidate offered by the `@` popup. */
 export interface MentionItemVM {
-  kind: "file" | "folder" | "selection" | "diagnostics" | "terminal";
+  /**
+   * `symbol`: a workspace symbol (`label` is `Container.name`); its `path` is a file reference with the symbol's
+   * line range (`src/auth.ts#L10-L24`), inserted and attached like a file.
+   */
+  kind: "file" | "folder" | "selection" | "diagnostics" | "terminal" | "symbol";
   label: string;
   /** Workspace-relative path or other detail. */
   detail?: string;

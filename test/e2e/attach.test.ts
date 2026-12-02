@@ -24,9 +24,9 @@ import {
   startMockOpenAIServer,
   text,
 } from "../mocks/openai-server";
-import { assertNotRealPiHome, builtExtension, createPiSandbox, type PiSandbox, REPO_ROOT } from "../mocks/pi-harness";
+import { assertNotRealPiHome, builtExtension, createPiSandbox, type PiSandbox, piBinPath } from "../mocks/pi-harness";
 
-const PI_BIN = path.join(REPO_ROOT, "node_modules/.bin/pi");
+const PI_BIN = piBinPath();
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
 const AUTH_TS = [
   "export function refresh(token: string) {",

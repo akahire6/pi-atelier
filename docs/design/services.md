@@ -571,7 +571,7 @@ the MCP tab read-only and explain why (`McpTab.replacedBy`).
 - Lazy helpers: `src/pi-extensions/<name>/<x>.entry.ts` → `dist/pi-extensions/<name>-<x>.mjs`. The web
   extension keeps extraction (`readability`, `linkedom`, `turndown`) in `extract.entry.ts` and imports
   `web-extract.mjs` dynamically on the first `web_fetch`, so chat startup does not pay for it. Dynamic
-  import under Pi's loader must be covered by the compatibility test **(unverified)**.
+  import under Pi's loader works on 1.0.2 through 1.7.0 (`test/e2e/web.test.ts` in the compatibility test).
 - **External** (provided by Pi, never bundled): `@earendil-works/*`, `@mariozechner/*`, `typebox*`,
   `@sinclair/typebox*`. Pi resolves these bare specifiers for extensions
   (`node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/loader.js`,
@@ -582,13 +582,16 @@ the MCP tab read-only and explain why (`McpTab.replacedBy`).
   `@earendil-works/pi-ai`. Everything from `@earendil-works/pi-coding-agent` is `import type`. No
   `pi-tui` (rendering is the webview's job). The bridge has one extra value import,
   `createEditToolDefinition`; see `docs/design/core.md`.
-- Types are pinned to Pi 1.0.2, the lowest supported version. CI also type-checks against the latest Pi.
-- **Compatibility test** (`npm run test:pi-compat`): install Pi 1.0.2, 1.2.0, 1.5.0, 1.7.0 and latest into
-  `.cache/pi-<version>`, and for each run
-  `PI_CODING_AGENT_DIR=<tmp> PI_OFFLINE=1 PI_SKIP_VERSION_CHECK=1 pi --mode rpc --no-session -ne -e …`
-  against the mock LLM. Check: zero `extension_error` events, a `web_search` round trip, the truncation
-  marker, a snapshot of `pi mcp list --json`, and that a generated `models.json` is accepted. A nightly job
-  runs it against latest.
+- Types are pinned to Pi 1.0.2, the lowest supported version. The compatibility test also type-checks
+  `src/pi-extensions` against each other version's own declarations.
+- **Compatibility test** (`npm run test:pi-compat`, `scripts/pi-compat.mjs`): installs each requested version
+  (default: the pinned one and `latest`; any exact version, range or dist-tag) into `.cache/pi-<version>` and
+  runs the whole end-to-end suite once per version with `PIA_TEST_PI_BIN` pointing at it, which the e2e
+  harness and the integration setup honor. That covers the bridge (gate, dry-run preview, ops, reload,
+  trust), the `web_search` / `web_fetch` round trip, the truncation marker, `pi mcp list --json`, and a
+  generated `models.json` accepted by `pi --list-models`. `.github/workflows/pi-compat-nightly.yml` runs it
+  nightly, plus the integration tests against latest. Checked on 2026-12-02: 1.0.2, 1.2.0, 1.5.0, 1.6.1
+  and 1.7.0 pass (86 e2e tests each); 1.7.0 also passes the integration tests.
 - Production never passes `-ne`: the user's own extensions and skills stay active.
 
 ## 8. Host service modules
@@ -733,11 +736,8 @@ build. There are no native dependencies, so one VSIX serves every platform.
 ## 12. Open points to verify
 
 - What `ctx.reload()` re-reads, and whether `ctx.modelRegistry.refresh()` picks up `models.json` edits.
-- Exit code of `pi --list-models` for a broken `models.json`.
 - LM Studio and vLLM response shapes; compat needs of Ollama, LM Studio and vLLM.
 - Whether a fork of llama.cpp accepts per-request `reasoning_effort`.
-- Dynamic `import()` of a lazy helper file under Pi's extension loader, on 1.0.2 and latest.
 - The separator in `BRAVE_MCP_ENABLED_TOOLS`.
-- The `resources` field of `pi mcp list --json` on Pi 1.2.0 and later.
 - Trusted Publishing details for `vsce` (`--oidc` with `--packagePath`).
 - The lock protocol needed to write `settings.json` safely next to a running Pi.

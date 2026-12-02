@@ -1,8 +1,9 @@
 // VS Code adapter for MCP management: SecretStorage, the consent dialog, commands and a QuickPick-based
-// manager (until the settings webview's MCP tab exists). Logic lives in service.ts and the modules it uses;
-// this file only asks questions and shows results.
+// manager (the keyboard alternative to the settings webview's MCP tab). Logic lives in service.ts and the modules
+// it uses; this file only asks questions and shows results.
 //
-// Commands: piAtelier.manageMcp, piAtelier.importMcpServers, piAtelier.addBraveSearchMcp,
+// Commands: piAtelier.manageMcp (the settings view's MCP tab, when `openSettings` is given), piAtelier.manageMcpQuick
+//           (the QuickPick manager), piAtelier.importMcpServers, piAtelier.addBraveSearchMcp,
 //           piAtelier.refreshMcpStatus.
 
 import os from "node:os";
@@ -40,6 +41,7 @@ import {
 
 export const MCP_COMMANDS = {
   manage: `${NS}.manageMcp`,
+  manageQuick: `${NS}.manageMcpQuick`,
   importServers: `${NS}.importMcpServers`,
   addBraveSearch: `${NS}.addBraveSearchMcp`,
   refreshStatus: `${NS}.refreshMcpStatus`,
@@ -68,6 +70,8 @@ export interface McpServicesDeps {
   contextWindow?(): number | undefined;
   /** Sends a slash command through a running chat session, or undefined when none runs. */
   slashCommandSender?(): ((command: string) => Promise<void>) | undefined;
+  /** Opens the MCP tab of the settings view (`piAtelier.manageMcp`). Without it the command opens the QuickPick. */
+  openSettings?(): void;
 }
 
 export interface McpServicesApi {
@@ -138,7 +142,8 @@ export function activateMcpServices(
   });
   const ui = new McpUi(service, deps);
   const disposables: vscode.Disposable[] = [
-    vscode.commands.registerCommand(MCP_COMMANDS.manage, () => ui.manage()),
+    vscode.commands.registerCommand(MCP_COMMANDS.manage, () => (deps.openSettings ? deps.openSettings() : ui.manage())),
+    vscode.commands.registerCommand(MCP_COMMANDS.manageQuick, () => ui.manage()),
     vscode.commands.registerCommand(MCP_COMMANDS.importServers, () => ui.importServers()),
     vscode.commands.registerCommand(MCP_COMMANDS.addBraveSearch, () => ui.addBraveSearch()),
     vscode.commands.registerCommand(MCP_COMMANDS.refreshStatus, () => ui.refresh()),

@@ -1,7 +1,7 @@
-// Runs the REAL Pi binary (the pinned devDependency) in a sandbox for end-to-end tests:
-// a temp agent dir, a temp workspace and a temp HOME, with the model provider pointed at the mock
-// OpenAI server. Nothing here can read or write the developer's real ~/.pi/agent. See README.md.
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+// Runs the REAL Pi binary (the pinned devDependency, or the one named by PIA_TEST_PI_BIN) in a sandbox for
+// end-to-end tests: a temp agent dir, a temp workspace and a temp HOME, with the model provider pointed at the
+// mock OpenAI server. Nothing here can read or write the developer's real ~/.pi/agent. See README.md.
+import { type ChildProcessWithoutNullStreams, execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -9,22 +9,111 @@ import { fileURLToPath } from "node:url";
 import { readLines, toJsonLine } from "./lines";
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const PI_PACKAGE_DIR = path.join(REPO_ROOT, "node_modules/@earendil-works/pi-coding-agent");
+const PI_PACKAGE_NAME = "@earendil-works/pi-coding-agent";
+const PINNED_PI_PACKAGE_DIR = path.join(REPO_ROOT, "node_modules", PI_PACKAGE_NAME);
 
-/** Absolute path of the pinned Pi CLI entry (run it with `process.execPath`). */
-export function piCliPath(): string {
-  const pkg = JSON.parse(fs.readFileSync(path.join(PI_PACKAGE_DIR, "package.json"), "utf8")) as {
-    bin?: Record<string, string> | string;
-  };
-  const bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.pi;
-  if (!bin) throw new Error("pi-harness: cannot find the `pi` bin entry of @earendil-works/pi-coding-agent");
-  return path.join(PI_PACKAGE_DIR, bin);
+/**
+ * Runs the tests against another Pi: the path of that version's `pi` executable, for example
+ * `.cache/pi-1.7.0/node_modules/.bin/pi` (what `npm run test:pi-compat` installs). A relative path is resolved
+ * against the current directory. Unset: the pinned devDependency (`node_modules/.bin/pi`).
+ */
+export const TEST_PI_BIN_ENV = "PIA_TEST_PI_BIN";
+
+function testPiBinOverride(): string | undefined {
+  const value = process.env[TEST_PI_BIN_ENV]?.trim();
+  return value ? path.resolve(value) : undefined;
 }
 
-/** Version of the pinned Pi package. */
+/**
+ * The `pi` executable under test, for code that spawns Pi by itself (the host launcher's `piAtelier.pi.path`):
+ * `PIA_TEST_PI_BIN`, or the pinned `node_modules/.bin/pi`.
+ */
+export function piBinPath(): string {
+  return (
+    testPiBinOverride() ?? path.join(REPO_ROOT, "node_modules", ".bin", process.platform === "win32" ? "pi.cmd" : "pi")
+  );
+}
+
+/** The npm package directory of the Pi under test; undefined when PIA_TEST_PI_BIN is not part of one. */
+function piPackageDir(): string | undefined {
+  const bin = testPiBinOverride();
+  if (!bin) return PINNED_PI_PACKAGE_DIR;
+  const candidates: string[] = [];
+  // `<prefix>/node_modules/.bin/pi` (a symlink on POSIX, a shim on Windows) next to the package...
+  candidates.push(path.join(path.dirname(bin), "..", PI_PACKAGE_NAME));
+  // ...or the CLI file itself, somewhere inside the package.
+  for (let dir = path.dirname(realpathOrSelf(bin)); ; dir = path.dirname(dir)) {
+    candidates.push(dir);
+    if (path.dirname(dir) === dir) break;
+  }
+  for (const dir of candidates) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")) as { name?: string };
+      if (pkg.name === PI_PACKAGE_NAME) return realpathOrSelf(dir);
+    } catch {
+      // not a package root
+    }
+  }
+  return undefined;
+}
+
+function readPiPackageJson(dir: string): { version: string; bin?: Record<string, string> | string } {
+  return JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")) as {
+    version: string;
+    bin?: Record<string, string> | string;
+  };
+}
+
+/**
+ * Absolute path of the Pi CLI under test. For an npm install this is the JavaScript entry (run it with
+ * `process.execPath`, or use `piCommand()`); for a standalone binary it is the binary itself.
+ */
+export function piCliPath(): string {
+  const dir = piPackageDir();
+  if (!dir) return realpathOrSelf(piBinPath());
+  const pkg = readPiPackageJson(dir);
+  const bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.pi;
+  if (!bin) throw new Error(`pi-harness: cannot find the \`pi\` bin entry of ${PI_PACKAGE_NAME} in ${dir}`);
+  return path.join(dir, bin);
+}
+
+/** How to run the Pi CLI under test: `command` followed by `prefixArgs`, then Pi's own arguments. */
+export function piCommand(): { command: string; prefixArgs: string[] } {
+  const cli = piCliPath();
+  return /\.[cm]?js$/i.test(cli) ? { command: process.execPath, prefixArgs: [cli] } : { command: cli, prefixArgs: [] };
+}
+
+let cachedVersion: { key: string; version: string } | undefined;
+
+/** Version of the Pi under test (the pinned devDependency unless PIA_TEST_PI_BIN names another). */
 export function piVersion(): string {
-  return (JSON.parse(fs.readFileSync(path.join(PI_PACKAGE_DIR, "package.json"), "utf8")) as { version: string })
-    .version;
+  const key = piBinPath();
+  if (cachedVersion?.key === key) return cachedVersion.version;
+  const dir = piPackageDir();
+  let version: string;
+  if (dir) {
+    version = readPiPackageJson(dir).version;
+  } else {
+    // A standalone binary: ask it, inside a throwaway sandbox (even `--version` must not see the real ~/.pi).
+    const { command, prefixArgs } = piCommand();
+    const sandbox = createPiSandbox();
+    let out: string;
+    try {
+      out = execFileSync(command, [...prefixArgs, "--version"], {
+        encoding: "utf8",
+        timeout: 30_000,
+        cwd: sandbox.cwd,
+        env: sandbox.env,
+      });
+    } finally {
+      sandbox.cleanup();
+    }
+    const match = /\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/.exec(out);
+    if (!match) throw new Error(`pi-harness: cannot read the version of ${key} from: ${out.trim()}`);
+    version = match[0];
+  }
+  cachedVersion = { key, version };
+  return version;
 }
 
 /** Built Pi extension bundle, e.g. `builtExtension("bridge")` -> dist/pi-extensions/bridge.mjs. */
@@ -269,7 +358,8 @@ export function runPiCli(
 ): Promise<PiCliResult> {
   assertNotRealPiHome(String(sandbox.env.PI_CODING_AGENT_DIR ?? ""), "agent dir");
   return new Promise<PiCliResult>((resolve, reject) => {
-    const child = spawn(process.execPath, [piCliPath(), ...args], { cwd: sandbox.cwd, env: sandbox.env });
+    const pi = piCommand();
+    const child = spawn(pi.command, [...pi.prefixArgs, ...args], { cwd: sandbox.cwd, env: sandbox.env });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => {
@@ -400,15 +490,16 @@ export class PiHarness {
     assertNotRealPiHome(String(this.sandbox.env.PI_CODING_AGENT_DIR ?? ""), "agent dir");
     assertNotRealPiHome(this.sandbox.cwd, "workspace");
 
+    const pi = piCommand();
     const args = [
-      piCliPath(),
+      ...pi.prefixArgs,
       "--mode",
       "rpc",
       ...((options.session ?? "none") === "none" ? ["--no-session"] : []),
       ...(options.extensions ?? []).flatMap((file) => ["-e", file]),
       ...(options.args ?? []),
     ];
-    this.child = spawn(process.execPath, args, { cwd: this.sandbox.cwd, env: this.sandbox.env });
+    this.child = spawn(pi.command, args, { cwd: this.sandbox.cwd, env: this.sandbox.env });
     this.exited = new Promise((resolve) => {
       this.child.on("close", (code, signal) => {
         this.hasExited = true;

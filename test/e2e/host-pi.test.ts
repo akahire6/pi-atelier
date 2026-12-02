@@ -9,9 +9,9 @@ import { createPiLauncherWith, PiLaunchError } from "../../src/host/pi/launcher"
 import type { PiConnection, PiExitInfo, PiLauncher } from "../../src/host/ports";
 import type { PiEvent, RpcExtensionUIRequest } from "../../src/shared/protocol/pi-rpc";
 import { type MockOpenAIServer, startMockOpenAIServer, text, toolCall, toolResults } from "../mocks/openai-server";
-import { assertNotRealPiHome, createPiSandbox, type PiSandbox, piVersion, REPO_ROOT } from "../mocks/pi-harness";
+import { assertNotRealPiHome, createPiSandbox, type PiSandbox, piBinPath, piVersion } from "../mocks/pi-harness";
 
-const PI_BIN = path.join(REPO_ROOT, "node_modules/.bin/pi");
+const PI_BIN = piBinPath();
 
 /** A small extension: says hello on session_start (like the bridge does) and asks before every bash call. */
 const PROBE_EXTENSION = `

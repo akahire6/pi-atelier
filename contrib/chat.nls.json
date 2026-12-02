@@ -16,8 +16,6 @@
   "chat.command.compact": "Compact Context",
   "chat.command.cycleDensity": "Cycle Transcript Density",
   "chat.command.approvalFocus": "Focus Pending Approval",
-  "chat.command.addSelectionToChat": "Add Selection to Chat",
-  "chat.command.addFileToChat": "Add File to Chat",
   "chat.command.openSettings": "Open Settings",
   "chat.command.showLogs": "Show Logs",
   "chat.command.restartPi": "Restart Pi",

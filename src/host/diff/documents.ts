@@ -128,6 +128,16 @@ export class DiffDocuments {
     return entry;
   }
 
+  /**
+   * Puts a recomputed proposal into the undecided proposal with the same key, in place (the same sides, so an open
+   * editor shows the new content). Undefined when there is no such proposal: nothing is opened.
+   */
+  refresh(request: DiffRequest): OpenDiff | undefined {
+    const existing = request.key === undefined ? undefined : this.diffs.get(request.key);
+    if (!existing?.proposal || existing.decided || request.onDecision === undefined) return undefined;
+    return this.open(request);
+  }
+
   private replace(path: string, text: string): void {
     const file = this.files.get(path);
     if (!file) return;

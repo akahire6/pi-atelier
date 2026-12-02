@@ -211,7 +211,9 @@ export function EditorBox({ canSend, actions }: EditorBoxProps) {
 
   const pickMention = (item: MentionItemVM | undefined) => {
     if (!item || !trigger) return;
-    if ((item.kind === "file" || item.kind === "folder") && item.path) {
+    if ((item.kind === "file" || item.kind === "folder" || item.kind === "symbol") && item.path) {
+      // A symbol is a file reference with the symbol's line range.
+      const source = item.kind === "folder" ? "folder" : "file";
       const token = mentionText(item.path);
       atomic.current.add(token);
       const after = draft.text.slice(trigger.end);
@@ -222,11 +224,10 @@ export function EditorBox({ canSend, actions }: EditorBoxProps) {
           : edit,
       );
       // Also offer it as a chip; until the host supports attachments the text reference is what Pi gets.
-      void platform
-        .request({ kind: "attach.add", source: item.kind, path: item.path }, { toast: false })
-        .catch(() => {});
+      void platform.request({ kind: "attach.add", source, path: item.path }, { toast: false }).catch(() => {});
       return;
     }
+    if (item.kind === "symbol") return; // a symbol without a path: nothing to insert
     // Selection, problems, terminal: chips only. Keep the typed text until the host has added the chip.
     const typed = draft.text.slice(trigger.start, trigger.end);
     const start = trigger.start;

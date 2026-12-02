@@ -1,5 +1,5 @@
 // What intent handlers may use. The chat session implements it; handlers stay small and live in one module per
-// intent family, so later waves add a module (or replace an entry of `later.ts`) without touching the rest.
+// intent family, so a new intent family is a new module without touching the rest.
 
 import type { PermissionMode } from "@shared/protocol/common";
 import type {
@@ -48,6 +48,8 @@ export interface SessionContext {
   restart(): Promise<IntentResult<"process.restart">>;
   retryDetect(): Promise<IntentResult<"onboarding.action">>;
   dismissOnboarding(): IntentResult<"onboarding.action">;
+  /** A scan for local model servers found `count` servers (shown by the `noModel` setup). */
+  noteDetectedServers(count: number): void;
   uiAction(action: UiAction): void;
 }
 

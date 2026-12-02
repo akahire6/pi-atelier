@@ -57,7 +57,16 @@ function msUntilMidnight(): number {
   return Math.max(60_000, next.getTime() - now.getTime());
 }
 
-export function activateSessionViews(deps: SessionViewsDeps): vscode.Disposable[] {
+export interface SessionViews {
+  disposables: vscode.Disposable[];
+  /**
+   * The session index behind the Sessions view, also used for session titles in questions and for collecting the
+   * checkpoints of deleted sessions. It starts on first use.
+   */
+  index: SessionIndex;
+}
+
+export function activateSessionViews(deps: SessionViewsDeps): SessionViews {
   const { hub, registry, logger } = deps;
   const homeDir = deps.homeDir ?? os.homedir();
   const disposables: vscode.Disposable[] = [];
@@ -192,5 +201,5 @@ export function activateSessionViews(deps: SessionViewsDeps): vscode.Disposable[
       preferredLocation: deps.preferredLocation,
     }),
   );
-  return disposables;
+  return { disposables, index };
 }

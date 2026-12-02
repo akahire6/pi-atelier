@@ -38,10 +38,10 @@ import {
   createPiSandbox,
   type PiSandbox,
   type PiSandboxOptions,
-  REPO_ROOT,
+  piBinPath,
 } from "../mocks/pi-harness";
 
-const PI_BIN = path.join(REPO_ROOT, "node_modules/.bin/pi");
+const PI_BIN = piBinPath();
 /** The refusal `decide()` gives an edit in plan mode (src/shared/approval.ts). */
 const PLAN_REASON = "Plan mode is active: files cannot be changed. Describe the change in your plan instead.";
 const MAX_TOKENS = 64;

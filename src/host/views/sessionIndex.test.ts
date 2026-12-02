@@ -252,6 +252,55 @@ describe("project and other sessions", () => {
   });
 });
 
+describe("sessions that exist (checkpoint collection) and their titles", () => {
+  it("lists the ids in the project folder, read again from the disk, and titles them like the Sessions view", async () => {
+    const cwd = "/work/app";
+    const dir = path.join(sessionsRoot, sessionFolderName(cwd));
+    const a = writeSession(dir, "a.jsonl", [
+      header("a", cwd),
+      user("u", null, "2026-11-30T10:00:00.000Z", "Fix\n the bug"),
+    ]);
+    writeSession(dir, "b.jsonl", [
+      header("b", cwd),
+      entry("session_info", "n", null, "2026-11-30T10:00:00.000Z", { name: "Named" }),
+    ]);
+    writeSession(dir, "junk.jsonl", [{ type: "something" }]);
+    const index = makeIndex([cwd]);
+    expect(index.status).toBe("idle");
+    expect([...((await index.liveSessionIds(cwd)) ?? [])].sort()).toEqual(["a", "b"]);
+    expect(index.titleOf("a")).toBe("Fix the bug");
+    expect(index.titleOf("b")).toBe("Named");
+    expect(index.titleOf("nope")).toBeUndefined();
+
+    // A deleted session is gone at once, without waiting for a watch event.
+    fs.rmSync(a);
+    expect([...((await index.liveSessionIds(cwd)) ?? [])]).toEqual(["b"]);
+  });
+
+  it("cannot tell for other folders, a missing or empty folder, or a file it could not read", async () => {
+    const cwd = "/work/app";
+    const dir = path.join(sessionsRoot, sessionFolderName(cwd));
+    const index = makeIndex([cwd]);
+    expect(await index.liveSessionIds("/somewhere/else")).toBeUndefined();
+    expect(await index.liveSessionIds(cwd)).toBeUndefined();
+    fs.mkdirSync(dir, { recursive: true });
+    expect(await index.liveSessionIds(cwd)).toBeUndefined();
+    writeSession(dir, "a.jsonl", [header("a", cwd)]);
+    // A file that is still empty (being created) has no header yet.
+    fs.writeFileSync(path.join(dir, "new.jsonl"), "");
+    expect(await index.liveSessionIds(cwd)).toBeUndefined();
+  });
+
+  it("loads once on demand", async () => {
+    const cwd = "/work/app";
+    writeSession(path.join(sessionsRoot, sessionFolderName(cwd)), "a.jsonl", [header("a", cwd)]);
+    const index = makeIndex([cwd]);
+    await index.loaded();
+    expect(index.status).toBe("ready");
+    expect(index.projectSessions().map((s) => s.id)).toEqual(["a"]);
+  });
+});
+
 describe("incremental refresh", () => {
   it("reads only what was appended, and notices a rewritten file", async () => {
     const cwd = "/work/app";

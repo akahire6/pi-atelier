@@ -21,6 +21,7 @@ import {
   createAccumulator,
   type SessionSummary,
   type SummaryAccumulator,
+  sessionTitle,
   summarize,
 } from "./sessionSummary";
 import { Debouncer, nodeWatch, type WatchFn, type WatchHandle } from "./watch";
@@ -122,6 +123,12 @@ export class SessionIndex {
     void this.refresh();
   }
 
+  /** Starts the index when needed and resolves once the project folders have been read. */
+  async loaded(): Promise<void> {
+    this.start();
+    if (this._status !== "ready") await this.refresh();
+  }
+
   /** Sessions of this window's working directories, newest first. */
   projectSessions(): SessionSummary[] {
     return this.summaries()
@@ -143,6 +150,45 @@ export class SessionIndex {
 
   find(file: string): SessionSummary | undefined {
     return this.files.get(file)?.summary;
+  }
+
+  /** How the Sessions view calls a session read so far (its name, else its first message); undefined: unknown. */
+  titleOf(sessionId: string): string | undefined {
+    for (const cached of this.files.values()) {
+      if (cached.summary?.id === sessionId) return sessionTitle(cached.summary);
+    }
+    return undefined;
+  }
+
+  /**
+   * Ids of the sessions in the session folder of a project working directory, read again from the disk (for the
+   * checkpoint garbage collection: records of other sessions are dropped). Undefined whenever that cannot be told
+   * for sure: `cwd` is not a project folder, the folder is missing or unreadable, or one of its files could not be
+   * read. Sessions of another working directory in the same folder are included (keeping their records is harmless).
+   */
+  async liveSessionIds(cwd: string): Promise<ReadonlySet<string> | undefined> {
+    if (this.disposed || !this.isProject(cwd)) return undefined;
+    this.start();
+    await this.refresh();
+    const location = this.current;
+    if (!location || this.disposed) return undefined;
+    const dir = projectSessionDir(location, cwd);
+    let files: string[] | undefined;
+    try {
+      files = await listJsonl(dir);
+    } catch (err) {
+      this.options.logger.debug(`could not list ${dir}: ${errorMessage(err)}`);
+      return undefined;
+    }
+    if (files === undefined || files.length === 0) return undefined;
+    const ids = new Set<string>();
+    for (const file of files) {
+      const cached = this.files.get(file);
+      if (cached?.acc.notSession) continue;
+      if (!cached?.summary) return undefined;
+      ids.add(cached.summary.id);
+    }
+    return ids;
   }
 
   /** Scans the other projects' folders (once; later refreshes keep them up to date). */

@@ -106,4 +106,42 @@ describe("createHostActions", () => {
     await t.actions.manageTrust();
     expect(command).toHaveBeenCalledWith("workbench.trust.manage");
   });
+
+  it("focuses the Session tree view for /tree", async () => {
+    const command = vi.spyOn(vscode.commands, "executeCommand");
+    await setup().actions.focusSessionTree?.();
+    expect(command).toHaveBeenCalledWith("piAtelier.tree.focus");
+  });
+
+  it("detects model servers only when the settings view can show them", async () => {
+    expect(setup().actions.detectModelServers).toBeUndefined();
+    const t = setup({ detectModelServers: async () => 3 });
+    expect(await t.actions.detectModelServers?.()).toBe(3);
+    // No diff editor under the test stub: nothing to refresh.
+    expect(t.actions.refreshDiff?.({ path: "/a", before: "", after: "", title: "a", key: "k" })).toBe(false);
+  });
+
+  it("asks before a rewind undoes other chats' changes, naming them and their files", async () => {
+    const warn = vi.spyOn(vscode.window, "showWarningMessage");
+    const t = setup({ sessionLabel: async (id) => (id === "s2" ? "Refactor auth" : undefined) });
+    const ask = (answer: string | undefined) => {
+      warn.mockResolvedValueOnce(answer as never);
+      return t.actions.confirmRewindOtherChats?.({
+        cwd: "/w",
+        files: ["src/a.ts", "b.md"],
+        sessionIds: ["s2", "0123456789abcdef"],
+      });
+    };
+    expect(await ask("Only This Chat's Changes")).toBe("thisChat");
+    const [message, options, ...buttons] = warn.mock.calls[0] ?? [];
+    expect(message).toContain("2 other chats");
+    expect(options).toMatchObject({ modal: true });
+    const detail = (options as { detail: string }).detail;
+    expect(detail).toContain("Refactor auth");
+    expect(detail).toContain("Unnamed chat (01234567)");
+    expect(detail).toContain("src/a.ts\nb.md");
+    expect(buttons).toEqual(["Restore All", "Only This Chat's Changes"]);
+    expect(await ask("Restore All")).toBe("all");
+    expect(await ask(undefined)).toBe("cancel");
+  });
 });

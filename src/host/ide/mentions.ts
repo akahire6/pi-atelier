@@ -213,14 +213,14 @@ export function specialItems(ide: IdeContext, cwd: string, query: string): Menti
 }
 
 /**
- * A symbol is offered as a file reference with its line range (`@src/auth.ts#L10-L24`): the composer inserts
- * the path and the model reads those lines itself. (`MentionItemVM` has no symbol kind.)
+ * A symbol, offered as a file reference with its line range (`@src/auth.ts#L10-L24`): the composer inserts the
+ * path and the model reads those lines itself.
  */
 export function symbolItem(symbol: IdeSymbol, cwd: string): MentionItemVM {
   const display = displayPath(symbol.abs, cwd);
   const range = { start: symbol.start, end: Math.max(symbol.start, symbol.end) };
   const label = symbol.container ? `${symbol.container}.${symbol.name}` : symbol.name;
-  return { kind: "file", label, detail: `${display}${rangeSuffix(range)}`, path: `${display}${rangeSuffix(range)}` };
+  return { kind: "symbol", label, detail: `${display}${rangeSuffix(range)}`, path: `${display}${rangeSuffix(range)}` };
 }
 
 export interface SearchOptions {

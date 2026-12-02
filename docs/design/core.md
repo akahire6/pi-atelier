@@ -712,6 +712,9 @@ Verified live (Pi 1.0.2):
 - The wire types in `pi-rpc.ts`, `JsonlDecoder` and `classifyRecord` against real output of `get_state`,
   `get_commands`, `get_available_models`, `get_entries`, `get_tree`, `get_session_stats` and an `input` dialog.
 - Pi loads our bundled `.mjs` extensions through `-e`.
+- The whole end-to-end suite (`test/e2e`, which also confirms items 1–8 below) passes on Pi 1.2.0, 1.5.0,
+  1.6.1 and 1.7.0 (`npm run test:pi-compat`, 2026-12-02). The RPC types are identical in 1.0.2 and 1.7.0; the
+  only change we had to absorb is the wording of the broken-`models.json` warning of 1.7.0 (`piCli.ts`).
 
 Read in code only. **Confirm each of these in the first integration tests, before building on it:**
 

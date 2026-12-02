@@ -22,8 +22,16 @@ export const setupHandlers = {
       case "dismiss":
       case "retryConnect":
         return ctx.dismissOnboarding();
-      case "detectServers":
-        return fail("failed", "onboarding action detectServers is not available yet");
+      case "detectServers": {
+        // The model services scan and show the results in the Models tab of the settings view.
+        const actions = ctx.deps.actions;
+        if (!actions.detectModelServers) {
+          await actions.openSettings("models");
+          return done();
+        }
+        ctx.noteDetectedServers(await actions.detectModelServers());
+        return done();
+      }
     }
   },
 

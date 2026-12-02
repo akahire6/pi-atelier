@@ -5,10 +5,10 @@ import type { JournalRecord, RestoreConflict } from "@shared/checkpoint";
 import { HASH_ABSENT } from "@shared/protocol/bridge";
 import type { PiEvent } from "@shared/protocol/pi-rpc";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Logger, RewindConflictChoice } from "../ports";
+import type { Logger, RewindConflictChoice, RewindScopeChoice } from "../ports";
 import { journalPath, nodeFileOps, sha256 } from "./files";
 import { CheckpointRecorder } from "./recorder";
-import { checkpointAt, findChange, planAt, restoreFiles, startSeqAt } from "./restore";
+import { checkpointAt, findChange, type OtherSessionChanges, planAt, restoreFiles, startSeqAt } from "./restore";
 import { DiskCheckpointStore } from "./store";
 
 const quiet: Logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -188,6 +188,112 @@ describe("restoreFiles", () => {
     expect(outcome.untracked).toBe(1);
     expect(outcome.failed).toEqual([{ path: journalPath(file("a.txt")), error: "the saved content is missing" }]);
     expect(read("a.txt")?.toString()).toBe("v2\n");
+  });
+});
+
+describe("restoreFiles across chats", () => {
+  /** The same folder, a second chat. */
+  const other = () =>
+    new CheckpointRecorder({
+      store,
+      fs: nodeFileOps,
+      logger: quiet,
+      now: () => clock,
+      sessionId: () => "s2",
+      enabled: () => true,
+    });
+
+  async function writesAs(rec: CheckpointRecorder, id: string, name: string, content: string): Promise<void> {
+    const saved = recorder;
+    recorder = rec;
+    try {
+      await agentWrites(id, name, content);
+    } finally {
+      recorder = saved;
+    }
+  }
+
+  function restoreWith(fromTs: number, scope?: RewindScopeChoice) {
+    const asked: OtherSessionChanges[] = [];
+    const result = restoreFiles(
+      { store, fs: nodeFileOps, logger: quiet, now: () => (clock += 10), newId: () => `r${++ids}` },
+      {
+        sessionId: "s1",
+        fromTs,
+        decide: async () => "overwrite",
+        ...(scope
+          ? {
+              decideScope: async (others: OtherSessionChanges) => {
+                asked.push(others);
+                return scope;
+              },
+            }
+          : {}),
+      },
+    );
+    return { result, asked };
+  }
+
+  async function scenario(): Promise<number> {
+    fs.writeFileSync(file("a.txt"), "original a\n");
+    const turn = clock + 1;
+    await agentWrites("t1", "a.txt", "s1 a\n");
+    const s2 = other();
+    await writesAs(s2, "u1", "b.txt", "s2 b\n");
+    await writesAs(s2, "u2", "a.txt", "s2 a\n");
+    return turn;
+  }
+
+  it("asks before undoing another chat's changes, naming its files and session; cancel changes nothing", async () => {
+    const turn = await scenario();
+    const { result, asked } = restoreWith(turn, "cancel");
+    expect(await result).toMatchObject({ cancelled: true, restored: [] });
+    expect(asked).toEqual([
+      { files: [journalPath(file("a.txt")), journalPath(file("b.txt"))].sort(), sessionIds: ["s2"] },
+    ]);
+    expect(read("a.txt")?.toString()).toBe("s2 a\n");
+    expect(read("b.txt")?.toString()).toBe("s2 b\n");
+  });
+
+  it("restores every chat's changes on 'all'", async () => {
+    const turn = await scenario();
+    const outcome = await restoreWith(turn, "all").result;
+    expect(outcome.restored).toHaveLength(2);
+    expect(read("a.txt")?.toString()).toBe("original a\n");
+    expect(read("b.txt")).toBeNull();
+  });
+
+  it("restores only this chat's changes on 'thisChat', and without anyone to ask", async () => {
+    for (const scope of ["thisChat", undefined] as const) {
+      fs.rmSync(path.join(root, "store"), { recursive: true, force: true });
+      fs.rmSync(file("b.txt"), { force: true });
+      store = new DiskCheckpointStore({ dir: path.join(root, "store"), logger: quiet });
+      recorder = new CheckpointRecorder({
+        store,
+        fs: nodeFileOps,
+        logger: quiet,
+        now: () => clock,
+        sessionId: () => "s1",
+        enabled: () => true,
+      });
+      const turn = await scenario();
+      const outcome = await restoreWith(turn, scope).result;
+      // a.txt was changed by this chat too: it goes back to before this chat's change.
+      expect(outcome.restored).toEqual([journalPath(file("a.txt"))]);
+      expect(read("a.txt")?.toString()).toBe("original a\n");
+      expect(read("b.txt")?.toString()).toBe("s2 b\n");
+    }
+  });
+
+  it("does not ask when only this chat changed files since the point", async () => {
+    fs.writeFileSync(file("a.txt"), "v1\n");
+    await writesAs(other(), "u0", "c.txt", "before the point\n");
+    const turn = clock + 1;
+    await agentWrites("t1", "a.txt", "v2\n");
+    const { result, asked } = restoreWith(turn, "cancel");
+    expect((await result).restored).toEqual([journalPath(file("a.txt"))]);
+    expect(asked).toEqual([]);
+    expect(read("c.txt")?.toString()).toBe("before the point\n");
   });
 });
 

@@ -109,6 +109,8 @@ export function attachmentIcon(kind: AttachmentKind | MentionItemVM["kind"]): st
       return "file-media";
     case "terminal":
       return "terminal";
+    case "symbol":
+      return "symbol-misc";
   }
 }
 

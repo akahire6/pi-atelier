@@ -5,7 +5,7 @@ Everything needed to test Pi Atelier without a real model and without touching t
 | File | What it is |
 |---|---|
 | `openai-server.ts` | Scripted OpenAI-compatible server: plays model "turns" as SSE, records every request, imitates llama.cpp / Ollama / LM Studio / vLLM for detection |
-| `pi-harness.ts` | Starts the **real** Pi (pinned devDependency) in RPC mode inside a temp sandbox, with a small client |
+| `pi-harness.ts` | Starts the **real** Pi (pinned devDependency, or `PIA_TEST_PI_BIN`) in RPC mode inside a temp sandbox, with a small client |
 | `fake-pi.ts`, `fake-pi-cli.mjs` | Scripted stand-in for the Pi process, for host unit tests |
 | `fake-search.ts` | Fake Brave / Tavily / Exa / SearXNG APIs and a static page server |
 | `fake-mcp.mjs` | Minimal stdio MCP server (two tools) |
@@ -95,6 +95,10 @@ answers `get_state`.
 - One-shot commands: `createPiSandbox(options)` + `runPiCli(sandbox, ["mcp", "list", "--json"])`.
 - Helpers: `builtExtension("bridge")` (needs `node esbuild.mjs` first), `fakeMcpServerConfig()`,
   `collectText`, `collectThinking`, `recordTypes`, `piVersion()`.
+- **Which Pi**: the pinned devDependency, unless `PIA_TEST_PI_BIN` names another `pi` executable (for example
+  `.cache/pi-1.7.0/node_modules/.bin/pi`; `npm run test:pi-compat` installs versions there). Never hard-code
+  `node_modules/.bin/pi` or a version in a test: use `piBinPath()` for code that spawns Pi itself (the host
+  launcher), `piCommand()` (`{ command, prefixArgs }`) for `PiCliCommand`, and `piVersion()` for the version.
 
 Pi needs nothing in the agent dir beyond `models.json` and `settings.json` (`defaultProvider`,
 `defaultModel`); it creates `auth.json` and `models-store.json` itself. To keep retry tests fast set

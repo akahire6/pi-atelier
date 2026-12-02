@@ -43,12 +43,12 @@ export function activationSuite(): void {
       assert.deepEqual(errors, []);
     });
 
-    it("finds the pinned Pi through piAtelier.pi.path from the user settings", async () => {
+    it("finds the Pi under test through piAtelier.pi.path from the user settings", async () => {
       const testApi = await api();
       const line = await until("the Pi detection result in the log", () =>
         testApi.logs().find((entry) => /^Pi \S+ at |^Pi was not found/.test(entry.message)),
       );
-      assert.equal(line.message, `Pi 1.0.2 at ${run().piPath} (setting)`);
+      assert.equal(line.message, `Pi ${run().piVersion} at ${run().piPath} (setting)`);
       await until("piAtelier.piFound", () => testApi.contextKeys()["piAtelier.piFound"] === true);
     });
 

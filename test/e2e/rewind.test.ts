@@ -36,9 +36,9 @@ import {
   toolCall,
   toolResults,
 } from "../mocks/openai-server";
-import { assertNotRealPiHome, builtExtension, createPiSandbox, type PiSandbox, REPO_ROOT } from "../mocks/pi-harness";
+import { assertNotRealPiHome, builtExtension, createPiSandbox, type PiSandbox, piBinPath } from "../mocks/pi-harness";
 
-const PI_BIN = path.join(REPO_ROOT, "node_modules/.bin/pi");
+const PI_BIN = piBinPath();
 
 class MemoryStore implements KeyValueStore {
   readonly data = new Map<string, unknown>();

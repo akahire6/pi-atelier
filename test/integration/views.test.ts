@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import * as vscode from "vscode";
 import type { TestSurfaceInfo } from "../../src/host/testApi";
 import { bodyText, type DevTools, devtools, isCspViolation, targetLog, watchCsp } from "./devtools";
-import { api, sleep, until } from "./env";
+import { api, run, sleep, until } from "./env";
 
 export const SECONDARY = "piAtelier.chat";
 export const PRIMARY = "piAtelier.chatPrimary";
@@ -59,7 +59,7 @@ export function viewsSuite(): void {
         return state && state.state !== "starting" && state.state !== "cold" && state;
       });
       assert.equal(link.state, "ready", `Pi did not start: ${JSON.stringify(link)}`);
-      assert.equal(link.piVersion, "1.0.2");
+      assert.equal(link.piVersion, run().piVersion);
       assert.equal(testApi.contextKeys()["piAtelier.chatFocused"], true);
     });
 

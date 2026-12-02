@@ -1,9 +1,9 @@
 // VS Code integration tests (`npm run test:integration`). See docs/TESTING.md.
 //
 // Runs test/integration inside a real VS Code with an isolated profile: a fresh temp user-data dir and
-// extensions dir, every other extension disabled, a temp workspace, and Pi (node_modules/.bin/pi) pointed at a
-// temp agent dir whose models.json names the scripted mock model. The local VS Code installation is used (no
-// download) unless PIA_IT_VSCODE_VERSION asks for a specific version.
+// extensions dir, every other extension disabled, a temp workspace, and Pi (node_modules/.bin/pi, or the one named
+// by PIA_TEST_PI_BIN) pointed at a temp agent dir whose models.json names the scripted mock model. The local VS Code
+// installation is used (no download) unless PIA_IT_VSCODE_VERSION asks for a specific version.
 //
 // PIA_IT_GREP runs only the tests whose full title matches (Mocha `grep`).
 import { defineConfig } from "@vscode/test-cli";

@@ -8,6 +8,11 @@
         "icon": "$(server)"
       },
       {
+        "command": "piAtelier.manageMcpQuick",
+        "title": "%mcp.command.manageQuick%",
+        "category": "%mcp.category%"
+      },
+      {
         "command": "piAtelier.importMcpServers",
         "title": "%mcp.command.import%",
         "category": "%mcp.category%"

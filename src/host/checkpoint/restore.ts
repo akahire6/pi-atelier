@@ -2,9 +2,11 @@
 //
 // A rewind point is a user message, found in the journal by time: every record written at or after the message's
 // timestamp is undone, newest first, whichever branch or chat wrote it (the working tree has one timeline). The
-// plan is `planRestore` with workspace scope; files whose current content is not what the journal expects are
-// conflicts, and the caller decides whether to overwrite them, leave them alone, or cancel. The restore is itself
-// journaled (`restore` records, with the overwritten content saved as blobs), so it can be undone the same way.
+// plan is `planRestore` with workspace scope. When that would also undo what other chats (other Pi sessions in the
+// folder) changed, the caller decides first: everything, only this chat's changes (`planRestore` with session
+// scope), or nothing. Files whose current content is not what the journal expects are conflicts, and the caller
+// decides whether to overwrite them, leave them alone, or cancel. The restore is itself journaled (`restore`
+// records, with the overwritten content saved as blobs), so it can be undone the same way.
 
 import {
   type BlobHash,
@@ -18,7 +20,7 @@ import {
   type RestoreStep,
 } from "@shared/checkpoint";
 import type { CheckpointVM } from "@shared/protocol/viewmodel";
-import type { CheckpointStore, Logger, RewindConflictChoice } from "../ports";
+import type { CheckpointStore, Logger, RewindConflictChoice, RewindScopeChoice } from "../ports";
 import { type FileOps, type FileSnapshot, snapshotFile, snapshotHash } from "./files";
 
 /** First record (lowest `seq`) written at or after `fromTs`. */
@@ -30,11 +32,50 @@ export function startSeqAt(records: readonly JournalRecord[], fromTs: number): n
   return first;
 }
 
-/** What rewinding the working tree to `fromTs` would do. */
-export function planAt(records: readonly JournalRecord[], sessionId: string, fromTs: number): RestorePlan {
+/**
+ * What rewinding the working tree to `fromTs` would do: undo every chat's changes since then (`workspace`), or only
+ * those of `sessionId` (`session`).
+ */
+export function planAt(
+  records: readonly JournalRecord[],
+  sessionId: string,
+  fromTs: number,
+  scope: "workspace" | "session" = "workspace",
+): RestorePlan {
   const fromSeq = startSeqAt(records, fromTs);
   if (fromSeq === undefined) return { fromSeq: null, steps: [], untracked: [] };
-  return planRestore(records, { sessionId, fromSeq }, { scope: "workspace" });
+  return planRestore(records, { sessionId, fromSeq }, { scope });
+}
+
+/** What other sessions changed that a plan would undo. */
+export interface OtherSessionChanges {
+  /** Absolute paths of the files with such changes, in plan order. */
+  files: string[];
+  /** The other sessions, in the order of their first change. */
+  sessionIds: string[];
+}
+
+/** The changes of sessions other than `sessionId` among the records a plan undoes. */
+export function otherSessionChanges(
+  records: readonly JournalRecord[],
+  plan: RestorePlan,
+  sessionId: string,
+): OtherSessionChanges {
+  const bySeq = new Map(records.map((record) => [record.seq, record]));
+  const files: string[] = [];
+  const firstChange = new Map<string, number>();
+  for (const step of plan.steps) {
+    let other = false;
+    for (const seq of step.undoes) {
+      const owner = bySeq.get(seq)?.sessionId;
+      if (owner === undefined || owner === sessionId) continue;
+      other = true;
+      firstChange.set(owner, Math.min(seq, firstChange.get(owner) ?? seq));
+    }
+    if (other) files.push(step.path);
+  }
+  const sessionIds = [...firstChange.entries()].sort((a, b) => a[1] - b[1]).map(([id]) => id);
+  return { files, sessionIds };
 }
 
 /** The checkpoint a user row offers: files a rewind would restore, and whether shell commands ran since. */
@@ -66,6 +107,11 @@ export interface RestoreRequest {
   fromTs: number;
   /** Called when files changed outside the journal. Not called otherwise. */
   decide(conflicts: RestoreConflict[]): Promise<RewindConflictChoice>;
+  /**
+   * Called when the rewind would also undo what other sessions changed since `fromTs`. Not called otherwise; without
+   * it only this session's changes are undone.
+   */
+  decideScope?(others: OtherSessionChanges): Promise<RewindScopeChoice>;
 }
 
 export interface RestoreOutcome {
@@ -83,7 +129,13 @@ export interface RestoreOutcome {
 export async function restoreFiles(deps: RestoreDeps, request: RestoreRequest): Promise<RestoreOutcome> {
   const outcome: RestoreOutcome = { cancelled: false, restored: [], conflicts: [], failed: [], untracked: 0 };
   const records = await deps.store.records();
-  const plan = planAt(records, request.sessionId, request.fromTs);
+  let plan = planAt(records, request.sessionId, request.fromTs);
+  const others = otherSessionChanges(records, plan, request.sessionId);
+  if (others.sessionIds.length > 0) {
+    const scope = request.decideScope ? await request.decideScope(others) : "thisChat";
+    if (scope === "cancel") return { ...outcome, cancelled: true };
+    if (scope === "thisChat") plan = planAt(records, request.sessionId, request.fromTs, "session");
+  }
   outcome.untracked = plan.untracked.length;
   if (plan.steps.length === 0) return outcome;
 

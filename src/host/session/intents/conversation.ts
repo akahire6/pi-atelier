@@ -73,6 +73,13 @@ export const conversationHandlers = {
           await ctx.deps.actions.openFile(path);
           return done();
         });
+      case "tree": {
+        // The Session tree view shows (and navigates) the tree of the focused chat.
+        const actions = ctx.deps.actions;
+        if (!actions.focusSessionTree) return fail("failed", "/tree is not available here");
+        await actions.focusSessionTree();
+        return done();
+      }
       default:
         return fail("failed", `/${intent.name} is not available yet`);
     }

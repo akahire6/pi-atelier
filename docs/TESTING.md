@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | Unit | `npm test` | Vitest, `vscode` stubbed (`test/mocks/vscode.ts`) |
 | End to end without VS Code | `npm run test:e2e` | Vitest, the real Pi (pinned) against the scripted mock model |
+| Pi compatibility | `npm run test:pi-compat` | The end-to-end suite once per Pi version (default: pinned and `latest`) |
 | Webview | `npm run test:webview` | Playwright on the dev harness |
 | **VS Code integration** | `npm run build && npm run test:integration` | A real VS Code window (this document) |
 
@@ -29,7 +30,7 @@ npm run test:integration          # about 30 s; a VS Code window opens and close
    - a workspace folder with `notes.txt`;
    - a Pi agent dir with `models.json` (a `mock` provider) and `settings.json`, and a separate `HOME` for Pi.
      The real `~/.pi` is never used (the setup refuses paths inside it).
-   `piAtelier.pi.path` (= `node_modules/.bin/pi`, the pinned 1.0.2) and `piAtelier.pi.env`
+   `piAtelier.pi.path` (= `node_modules/.bin/pi`, the pinned 1.0.2, or `PIA_TEST_PI_BIN`) and `piAtelier.pi.env`
    (`PI_CODING_AGENT_DIR`, `PI_OFFLINE=1`, `PI_SKIP_VERSION_CHECK=1`, `PI_TELEMETRY=0`, `HOME`) are written to
    the **user settings of the isolated profile**. They are `machine`-scoped settings, which VS Code ignores in
    workspace settings (a test proves it with a marker in the workspace's `.vscode/settings.json`).
@@ -77,6 +78,7 @@ violation or exception. A second VS Code window appears briefly during this test
 | `PIA_IT_VSCODE_VERSION=<version>` | download that version into `.vscode-test/` instead (for example `1.100.0`, the minimum in `engines.vscode`); also the default where no local installation is found (`stable`) |
 | `PIA_IT_EXTENSION_PATH=<folder>` | test another copy of the built extension, for example an unpacked VSIX (`extension/` folder) |
 | `PIA_IT_KEEP=1` | keep the sandbox after a passing run |
+| `PIA_TEST_PI_BIN=<pi>` | test with another Pi, for example `.cache/pi-1.7.0/node_modules/.bin/pi` (see below) |
 
 On Linux CI, run under a display server: `xvfb-run -a npm run test:integration`.
 
@@ -92,6 +94,27 @@ trusted. No integration test is about trust (Restricted Mode is covered by unit 
   `devtools()` only for what only the page can show (rendering, focus, CSP).
 - Queue the model's turns on `mockModel()` before sending (see `test/mocks/README.md`).
 - Type check: `npx tsc -p test/integration/tsconfig.json`.
+
+## Pi compatibility
+
+The pinned devDependency (`node_modules/.bin/pi`) is the lowest Pi we support; users run newer releases.
+`PIA_TEST_PI_BIN=<path of a pi executable>` makes `test/mocks/pi-harness.ts` (every e2e test) and
+`scripts/integration-setup.mjs` (the integration tests) use that Pi instead; a relative path is resolved against
+the current directory. The tests then expect what that Pi reports (`piVersion()` in the harness, `run().piVersion`
+in the integration tests).
+
+```bash
+npm run test:pi-compat                          # e2e suite on the pinned Pi and on `latest`, with a summary
+npm run test:pi-compat -- 1.2.0 1.5 latest      # other versions: exact, ranges or dist-tags ("pinned" works too)
+npm run test:pi-compat -- latest -- test/e2e/bridge.test.ts   # after a second `--`: arguments for Vitest
+PIA_TEST_PI_BIN=.cache/pi-1.7.0/node_modules/.bin/pi npm run test:integration
+```
+
+`scripts/pi-compat.mjs` installs each version once into `.cache/pi-<version>/` (gitignored) with npm, builds the
+Pi extensions (`node esbuild.mjs`, skip with `--no-build`) and runs the suite per version. `--list` prints the
+resolved matrix (version, source, executable) without running anything; `--no-install` fails instead of
+installing. `.github/workflows/pi-compat-nightly.yml` runs the default matrix and the integration tests on the
+latest Pi every night.
 
 ## Manual smoke checklist
 

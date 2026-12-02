@@ -170,6 +170,9 @@ export function OnboardingBanner() {
             <Button size="sm" variant="primary" onClick={() => act("retryConnect")}>
               {l10n.t("Retry")}
             </Button>
+            <Button size="sm" icon="search" onClick={() => act("detectServers")}>
+              {l10n.t("Detect local servers")}
+            </Button>
             <Button size="sm" onClick={() => act("openModelSettings")}>
               {l10n.t("Model settings")}
             </Button>

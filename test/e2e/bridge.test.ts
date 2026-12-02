@@ -1,8 +1,9 @@
 // End-to-end tests of the bridge extension (src/pi-extensions/bridge, built to dist/pi-extensions/bridge.mjs)
-// inside the REAL Pi 1.0.2, driven over RPC against the scripted mock model. Run `node esbuild.mjs` first.
+// inside the REAL Pi (the pinned 1.0.2, or PIA_TEST_PI_BIN), driven over RPC against the scripted mock model. Run
+// `node esbuild.mjs` first.
 //
-// Findings for docs/design/core.md section 13 ("read in code only, confirm before building on it"), all
-// observed with Pi 1.0.2 (the pinned devDependency); the latest Pi release was not available offline:
+// Findings for docs/design/core.md section 13 ("read in code only, confirm before building on it"), observed with
+// Pi 1.0.2 (the pinned devDependency) and confirmed on 1.2.0, 1.5.0, 1.6.1 and 1.7.0 (`npm run test:pi-compat`):
 //
 //  1. HOLDS. `tool_call` hooks are serial across a parallel batch and nothing executes until every hook of
 //     the batch returned: while the first gate is open there is exactly one bridge dialog, the second call
@@ -17,9 +18,9 @@
 //     the bridge: no new hello, `/pia` disappears from `get_commands`, and an edit then runs ungated. The old
 //     bridge instance still answers the `reload` op (its handler outlives the runtime), so a host must not
 //     take that result as proof of life: HostBridge rejects `reload` unless a new hello arrived first.
-//  5. HOLDS on 1.0.2. `createEditToolDefinition` dry-runs from the bundled `.mjs` (imported through Pi's
-//     own alias for `@earendil-works/pi-coding-agent`), and the previewed `after` equals the bytes Pi writes,
-//     including CRLF files and two edits to one file in a batch. Latest Pi: not verified here.
+//  5. HOLDS on 1.0.2 through 1.7.0. `createEditToolDefinition` dry-runs from the bundled `.mjs` (imported through
+//     Pi's own alias for `@earendil-works/pi-coding-agent`), and the previewed `after` equals the bytes Pi writes,
+//     including CRLF files and two edits to one file in a batch.
 //  6. HOLDS. Mutating `event.input` changes what executes (the file gets the user's version) but not the tool
 //     call in the transcript or in the next model request (still the model's original arguments).
 //  7. HOLDS. `ui_prompt_start` (seen by another extension) carries the title only, never the placeholder;

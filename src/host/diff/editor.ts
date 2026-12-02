@@ -18,6 +18,8 @@ export const PROPOSED_DIFF_CONTEXT = `${NS}.viewingProposedDiff`;
 
 export interface DiffEditor {
   openDiff(request: DiffRequest): Promise<void>;
+  /** Puts a recomputed proposal into its open editor without revealing it. False when it is not open. */
+  refreshDiff(request: DiffRequest): boolean;
   closeDiff(key: string): void;
   dispose(): void;
 }
@@ -208,6 +210,30 @@ export function createDiffEditor(deps: { logger: Logger }): DiffEditor {
         preview: !diff.proposal,
       });
       updateContext();
+    },
+    refreshDiff(request: DiffRequest): boolean {
+      const current = request.key === undefined ? undefined : docs.get(request.key);
+      if (!current?.proposal || current.decided) return false;
+      const apply = () => {
+        docs.refresh(request);
+        updateContext();
+      };
+      // An open proposed side with unsaved edits would not reload from the provider: put the new proposal into it
+      // and save it first (saving after the refresh would report a newer file on disk).
+      const right = vscode.workspace.textDocuments.find(
+        (document) => document.uri.scheme === DIFF_SCHEME && document.uri.path === current.right,
+      );
+      if (!right?.isDirty) {
+        apply();
+        return true;
+      }
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(right.uri, right.validateRange(new vscode.Range(0, 0, right.lineCount, 0)), request.after);
+      void Promise.resolve(vscode.workspace.applyEdit(edit))
+        .then(() => right.save())
+        .catch((error: unknown) => deps.logger.warn("replacing the edited proposal failed", error))
+        .finally(apply);
+      return true;
     },
     closeDiff,
     dispose() {

@@ -17,6 +17,8 @@ export interface RunLayout {
   home: string;
   stateDir: string;
   piPath: string;
+  /** `pi --version` of `piPath` (the pinned Pi, or PIA_TEST_PI_BIN). */
+  piVersion: string;
   repoRoot: string;
   /** The VS Code executable, when the run uses a local installation. */
   vscodeExecutable?: string;

@@ -28,16 +28,24 @@ import type {
 } from "@shared/protocol/viewmodel";
 import { displayPath, type FileOps, nodeFileOps } from "../../checkpoint/files";
 import { CheckpointRecorder } from "../../checkpoint/recorder";
-import { checkpointAt, findChange, restoreFiles, sameCheckpoint } from "../../checkpoint/restore";
+import {
+  checkpointAt,
+  findChange,
+  type OtherSessionChanges,
+  restoreFiles,
+  sameCheckpoint,
+} from "../../checkpoint/restore";
 import {
   BridgeNotReadyError,
   BridgeOpError,
   type CheckpointStore,
   type DiffDecision,
+  type DiffRequest,
   type IntentResult,
   type PendingGate,
   type PiConnection,
   type RewindConflictChoice,
+  type RewindScopeChoice,
   type SessionDeps,
   type Unsubscribe,
 } from "../../ports";
@@ -194,6 +202,8 @@ export class SessionHistory {
     for (const [id, open] of [...this.openDiffs]) {
       const vm = this.host.approvals.pendingVM(id);
       if (vm && vm.rev === open.rev) continue;
+      // Recomputed while its editor was open (the file changed): the same editor shows the new proposal.
+      if (vm && this.refreshApprovalDiff(id, open.key)) continue;
       this.openDiffs.delete(id);
       this.host.deps.actions.closeDiff?.(open.key);
     }
@@ -324,6 +334,7 @@ export class SessionHistory {
         sessionId: this.host.current().session?.id ?? "",
         fromTs: row.ts,
         decide: (found) => this.decideConflicts(found),
+        decideScope: (others) => this.decideScope(others),
       },
     );
     if (outcome.cancelled) return { restored: 0, conflicts: [], cancelled: true };
@@ -361,6 +372,22 @@ export class SessionHistory {
       return await actions.confirmRewindConflicts(conflicts.map((c) => displayPath(c.path, this.host.cwd)));
     } catch (error) {
       this.host.deps.logger.warn("asking about rewind conflicts failed", error);
+      return "cancel";
+    }
+  }
+
+  /** The rewind would also undo other chats' changes: ask, or keep to this chat's when nobody can be asked. */
+  private async decideScope(others: OtherSessionChanges): Promise<RewindScopeChoice> {
+    const actions = this.host.deps.actions;
+    if (!actions.confirmRewindOtherChats) return "thisChat";
+    try {
+      return await actions.confirmRewindOtherChats({
+        cwd: this.host.cwd,
+        files: others.files.map((p) => displayPath(p, this.host.cwd)),
+        sessionIds: others.sessionIds,
+      });
+    } catch (error) {
+      this.host.deps.logger.warn("asking about other chats' changes failed", error);
       return "cancel";
     }
   }
@@ -595,6 +622,21 @@ export class SessionHistory {
   // ---------------------------------------------------------------------------------------------
 
   async openApprovalDiff(id: ApprovalId): Promise<IntentResult<"approval.openDiff">> {
+    const key = `${this.host.key}/${id}`;
+    const diff = this.approvalDiffRequest(id, key);
+    if ("ok" in diff) return diff;
+    this.openDiffs.set(id, { key, rev: diff.rev });
+    try {
+      await this.host.deps.actions.openDiff(diff.request);
+    } catch (error) {
+      this.openDiffs.delete(id);
+      return errorReply(error);
+    }
+    return done();
+  }
+
+  /** The native diff of a pending approval's current proposal; its decisions count for this revision only. */
+  private approvalDiffRequest(id: ApprovalId, key: string): { request: DiffRequest; rev: number } | Failure {
     const gate = this.host.approvals.pendingGate(id);
     const vm = this.host.approvals.pendingVM(id);
     if (!gate || !vm) return fail("notFound", `approval ${id} is not pending`);
@@ -602,24 +644,33 @@ export class SessionHistory {
     if (!preview || preview.omitted !== undefined || preview.after === undefined) {
       return fail("refused", "no diff is available for this change (no preview, too large, or binary)");
     }
-    const key = `${this.host.key}/${id}`;
     const rev = vm.rev;
-    this.openDiffs.set(id, { key, rev });
+    const request: DiffRequest = {
+      path: preview.path,
+      before: preview.before ?? null,
+      after: preview.after,
+      title: displayPath(preview.path, this.host.cwd),
+      approvalId: id,
+      key,
+      onDecision: (decision) => this.decideFromEditor(id, rev, decision),
+    };
+    return { request, rev };
+  }
+
+  /** Puts the recomputed proposal of `id` into its open diff editor. False when that is not possible. */
+  private refreshApprovalDiff(id: ApprovalId, key: string): boolean {
+    const actions = this.host.deps.actions;
+    if (!actions.refreshDiff) return false;
+    const diff = this.approvalDiffRequest(id, key);
+    if ("ok" in diff) return false;
+    let refreshed = false;
     try {
-      await this.host.deps.actions.openDiff({
-        path: preview.path,
-        before: preview.before ?? null,
-        after: preview.after,
-        title: displayPath(preview.path, this.host.cwd),
-        approvalId: id,
-        key,
-        onDecision: (decision) => this.decideFromEditor(id, rev, decision),
-      });
+      refreshed = actions.refreshDiff(diff.request);
     } catch (error) {
-      this.openDiffs.delete(id);
-      return errorReply(error);
+      this.host.deps.logger.warn(`refreshing the diff editor of ${id} failed`, error);
     }
-    return done();
+    if (refreshed) this.openDiffs.set(id, { key, rev: diff.rev });
+    return refreshed;
   }
 
   /** Accept / Reject in the diff editor: the same approval the dock shows. */

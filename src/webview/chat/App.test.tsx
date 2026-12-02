@@ -72,6 +72,15 @@ describe("App smoke test", () => {
     const banner = mount(SCENARIOS.find((s) => s.id === "onboarding-server-down")?.initial ?? null);
     expect(banner.container.querySelector(".pia-banner")).not.toBeNull();
     expect(banner.container.querySelector('[data-placeholder="transcript"]')).not.toBeNull();
+    // The unreachable server can be looked for again through the model services.
+    const detect = [...banner.container.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Detect local servers"),
+    );
+    act(() => detect?.click());
+    expect(banner.host.lastIntent("onboarding.action")?.intent).toEqual({
+      kind: "onboarding.action",
+      action: "detectServers",
+    });
   });
 
   it("offers a restart in the footer after a single crash", () => {

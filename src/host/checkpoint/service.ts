@@ -1,6 +1,7 @@
 // One store per working directory under `<globalStorage>/checkpoints/<cwdHash>/`, shared by every chat in it.
 // The first use of a store schedules garbage collection (age, size cap, and sessions that no longer exist when
-// the caller can tell).
+// the caller can tell). A session that wrote records recently always counts as existing: its file may not be
+// visible yet (another window, a chat that just started).
 
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -28,6 +29,9 @@ export interface CheckpointServiceHandle extends CheckpointService {
   dispose(): void;
 }
 
+/** Sessions with records younger than this are never treated as deleted. */
+export const RECENT_SESSION_MS = 24 * 60 * 60 * 1000;
+
 /** Stable short name of a working directory. */
 export function cwdHash(cwd: string): string {
   return createHash("sha256").update(path.resolve(cwd)).digest("hex").slice(0, 16);
@@ -40,7 +44,13 @@ export function createCheckpointService(options: CheckpointServiceOptions): Chec
   const dirFor = (cwd: string) => path.join(options.storageDir, CHECKPOINT_LAYOUT.rootDir, cwdHash(cwd));
 
   const collect = async (cwd: string, store: DiskCheckpointStore) => {
-    const live = await options.liveSessionIds?.(cwd).catch(() => undefined);
+    const found = await options.liveSessionIds?.(cwd).catch(() => undefined);
+    let live: Set<string> | undefined;
+    if (found) {
+      live = new Set(found);
+      const recent = (options.now ?? Date.now)() - RECENT_SESSION_MS;
+      for (const record of await store.records()) if (record.ts >= recent) live.add(record.sessionId);
+    }
     await store.gc({
       maxAgeDays: options.maxAgeDays ?? CHECKPOINT_LIMITS.maxAgeDays,
       maxTotalBytes: options.maxTotalBytes ?? CHECKPOINT_LIMITS.maxTotalBytes,

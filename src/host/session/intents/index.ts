@@ -8,7 +8,6 @@ import { attachmentHandlers } from "./attachments";
 import { errorReply, type Handler, type HandlerTable, type SessionContext } from "./context";
 import { conversationHandlers } from "./conversation";
 import { diffHandlers } from "./diff";
-import { laterHandlers } from "./later";
 import { modelHandlers } from "./model";
 import { planHandlers } from "./plan";
 import { queueHandlers } from "./queue";
@@ -23,7 +22,6 @@ const HANDLERS: HandlerTable = {
   ...modelHandlers,
   ...viewHandlers,
   ...setupHandlers,
-  ...laterHandlers,
   ...attachmentHandlers,
   ...rewindHandlers,
   ...diffHandlers,
@@ -44,4 +42,3 @@ export async function dispatchIntent<K extends IntentKind>(
 }
 
 export type { SessionContext } from "./context";
-export { LATER_INTENTS } from "./later";

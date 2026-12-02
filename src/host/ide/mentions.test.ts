@@ -117,7 +117,7 @@ describe("searchMentions", () => {
     expect(items.every((item) => item.kind === "file" || item.kind === "folder")).toBe(true);
   });
 
-  it("adds workspace symbols as file references with their line range", async () => {
+  it("adds workspace symbols with their file and line range", async () => {
     const fake = ide();
     fake.symbolList = [
       { name: "refreshToken", container: "AuthService", abs: `${ROOT}/src/auth.ts`, start: 10, end: 24 },
@@ -125,7 +125,7 @@ describe("searchMentions", () => {
     ];
     const items = await searchMentions(fake, { cwd: ROOT, query: "refresh", limit: 5 });
     expect(items).toContainEqual({
-      kind: "file",
+      kind: "symbol",
       label: "AuthService.refreshToken",
       detail: "src/auth.ts#L10-L24",
       path: "src/auth.ts#L10-L24",

@@ -1,11 +1,21 @@
 // HostActions: the things only the VS Code layer can do for a chat session (ports.ts).
 // Thin adapter; the link policy and the terminal command line are tested in ./webview/helpers.
 
+import { NS } from "@shared/identity";
 import type { SettingsTab } from "@shared/protocol/intents";
 import * as vscode from "vscode";
 import { createDialogEditor } from "./diff/dialogEditor";
 import { createDiffEditor, diffEditorSupported } from "./diff/editor";
-import type { DiffRequest, HostActions, HostNotice, Logger, PiSettings, RewindConflictChoice } from "./ports";
+import type {
+  DiffRequest,
+  HostActions,
+  HostNotice,
+  Logger,
+  PiSettings,
+  RewindConflictChoice,
+  RewindOtherChats,
+  RewindScopeChoice,
+} from "./ports";
 import { buildPiTerminalCommand, isAllowedExternalLink, shellKindOf, terminalProgram } from "./webview/helpers";
 
 /** Pi's installation instructions (the `openInstallGuide` onboarding action). */
@@ -33,7 +43,16 @@ export interface HostActionsDeps {
    * to VS Code's settings editor filtered to this extension.
    */
   openSettingsPanel?(tab?: SettingsTab): void;
+  /** Scans for local model servers with the results in the settings view's Models tab; resolves with those found. */
+  detectModelServers?(): Promise<number>;
+  /** How a Pi session is called (its name, else its first message), for the rewind question; undefined: unknown. */
+  sessionLabel?(sessionId: string): Promise<string | undefined>;
   now?(): number;
+}
+
+/** At most `max` lines of a list, then "…". */
+function listLines(items: readonly string[], max: number): string {
+  return items.slice(0, max).join("\n") + (items.length > max ? "\n…" : "");
 }
 
 /** Localized text and severity of a notice. Raw fields (tool, path, command, stderr) are inserted as they are. */
@@ -115,6 +134,10 @@ export function createHostActions(deps: HostActionsDeps): HostActionsHandle {
       diffEditor?.closeDiff(key);
     },
 
+    refreshDiff(request: DiffRequest) {
+      return diffEditor?.refreshDiff(request) ?? false;
+    },
+
     async confirmRewindConflicts(files: string[]): Promise<RewindConflictChoice> {
       const shown = files.slice(0, 10).join("\n") + (files.length > 10 ? "\n…" : "");
       const overwrite = vscode.l10n.t("Overwrite");
@@ -131,6 +154,38 @@ export function createHostActions(deps: HostActionsDeps): HostActionsHandle {
         keep,
       );
       return choice === overwrite ? "overwrite" : choice === keep ? "skip" : "cancel";
+    },
+
+    async confirmRewindOtherChats(request: RewindOtherChats): Promise<RewindScopeChoice> {
+      const chats = await Promise.all(
+        request.sessionIds.map(async (id) => {
+          const label = await deps.sessionLabel?.(id).catch(() => undefined);
+          return label ?? vscode.l10n.t("Unnamed chat ({0})", id.slice(0, 8));
+        }),
+      );
+      const all = vscode.l10n.t("Restore All");
+      const mine = vscode.l10n.t("Only This Chat's Changes");
+      const detail = [
+        `${vscode.l10n.t("Other chats:")}\n${listLines(chats, 5)}`,
+        `${vscode.l10n.t("Files they changed:")}\n${listLines(request.files, 10)}`,
+        vscode.l10n.t(
+          "“Only This Chat's Changes” keeps what the other chats did, except in files this chat changed as well.",
+        ),
+      ].join("\n\n");
+      const choice = await vscode.window.showWarningMessage(
+        chats.length === 1
+          ? vscode.l10n.t(
+              "Rewinding the code to this message also undoes what another chat changed in this folder after it.",
+            )
+          : vscode.l10n.t(
+              "Rewinding the code to this message also undoes what {0} other chats changed in this folder after it.",
+              chats.length,
+            ),
+        { modal: true, detail },
+        all,
+        mine,
+      );
+      return choice === all ? "all" : choice === mine ? "thisChat" : "cancel";
     },
 
     async editDialogText(request) {
@@ -208,7 +263,14 @@ export function createHostActions(deps: HostActionsDeps): HostActionsHandle {
     async manageTrust() {
       await vscode.commands.executeCommand("workbench.trust.manage");
     },
+
+    async focusSessionTree() {
+      // The `<view id>.focus` command VS Code provides for every view (src/host/views: `piAtelier.tree`).
+      await vscode.commands.executeCommand(`${NS}.tree.focus`);
+    },
   };
+  const detect = deps.detectModelServers;
+  if (detect) actions.detectModelServers = () => detect();
 
   return {
     actions,

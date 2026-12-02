@@ -421,6 +421,19 @@ export type DiffDecision = { accept: true; content?: string } | { accept: false 
 /** What to do with files that changed outside the agent before a rewind overwrites them. */
 export type RewindConflictChoice = "overwrite" | "skip" | "cancel";
 
+/** Changes other chats made to the folder after a rewind point, which rewinding the code would undo too. */
+export interface RewindOtherChats {
+  /** Working directory of the chat that rewinds. */
+  cwd: string;
+  /** Display paths of the files those changes touched. */
+  files: string[];
+  /** Pi session ids of the other chats (the VS Code layer shows their names). */
+  sessionIds: string[];
+}
+
+/** `all`: undo every chat's changes since the rewind point; `thisChat`: only the asking chat's; `cancel`: nothing. */
+export type RewindScopeChoice = "all" | "thisChat" | "cancel";
+
 /**
  * Something about a chat that deserves a native notification. The session sends data only; the VS Code layer
  * turns each kind into localized text and offers a button that reveals the chat. Raw fields (tool names, paths,
@@ -471,10 +484,28 @@ export interface HostActions {
    */
   confirmRewindConflicts?(files: string[]): Promise<RewindConflictChoice>;
   /**
+   * Asks before a code rewind also undoes what other chats changed in the folder after the rewind point. Without
+   * this method only the asking chat's changes are rewound.
+   */
+  confirmRewindOtherChats?(request: RewindOtherChats): Promise<RewindScopeChoice>;
+  /**
    * Opens the text of a Pi extension's `editor` dialog in an editor tab. Resolves with the final text when the
    * user is done (the Done action, or closing the tab); undefined when no editor could be opened.
    */
   editDialogText?(request: { title: string; text: string }): Promise<string | undefined>;
+  /**
+   * Puts new content into the open diff editor of `request.key` without revealing it (its proposal was recomputed
+   * while the editor was open); unsaved edits of the proposed side are replaced. False when no undecided proposal
+   * with that key is open.
+   */
+  refreshDiff?(request: DiffRequest): boolean;
+  /** Reveals and focuses the Session tree view (the `/tree` command). */
+  focusSessionTree?(): Promise<void>;
+  /**
+   * Looks for local model servers and shows the results in the Models tab of the settings view. Resolves with the
+   * number of servers that answered with models.
+   */
+  detectModelServers?(): Promise<number>;
 }
 
 // ---------------------------------------------------------------------------------------------

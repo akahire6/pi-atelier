@@ -254,6 +254,42 @@ describe("buildTranscript", () => {
     expect(built.toolRows.get("cm/1")).toBe("e:a1");
   });
 
+  it("takes the typed text and the attachment chips back out of a reloaded message, keeping sentText exact", () => {
+    const sent = [
+      "Why does this fail?",
+      "",
+      "@src/auth.ts#L10-L11",
+      "```typescript",
+      "const t = getToken();",
+      "if (!t) return;",
+      "```",
+      "",
+      "@src/lib/",
+      "@README.md",
+      "",
+      "Terminal selection (zsh):",
+      "```text",
+      "FAIL",
+      "```",
+    ].join("\n");
+    const built = buildTranscript(
+      [userEntry("u1", null, sent, 1), userEntry("u2", "u1", "plain\n\ntext", 2)],
+      "u2",
+      ctx(),
+    );
+    const [withChips, plain] = built.rows as UserRowVM[];
+    expect(withChips?.text).toBe("Why does this fail?");
+    expect(withChips?.sentText).toBe(sent);
+    expect(withChips?.attachments.map((a) => [a.id, a.kind, a.label, a.path])).toEqual([
+      ["e:u1:att1", "selection", "auth.ts:10-11", "src/auth.ts"],
+      ["e:u1:att2", "folder", "lib/", "src/lib"],
+      ["e:u1:att3", "file", "README.md", "README.md"],
+      ["e:u1:att4", "terminal", "zsh", undefined],
+    ]);
+    expect(withChips?.attachments[0]).toMatchObject({ range: { start: 10, end: 11 }, state: "on", inline: true });
+    expect(plain).toMatchObject({ text: "plain\n\ntext", sentText: "plain\n\ntext", attachments: [] });
+  });
+
   it("reports usage and status on assistant rows", () => {
     const built = buildTranscript(
       [

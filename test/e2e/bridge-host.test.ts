@@ -28,7 +28,7 @@ import {
   type PiExitInfo,
 } from "../../src/host/ports";
 import { type MockOpenAIServer, startMockOpenAIServer, text, toolCall, toolResults } from "../mocks/openai-server";
-import { builtExtension, createPiSandbox, PiHarness, type PiRecord, REPO_ROOT } from "../mocks/pi-harness";
+import { builtExtension, createPiSandbox, PiHarness, type PiRecord, piBinPath } from "../mocks/pi-harness";
 
 const TOKEN = "pia-host-e2e-token-0123456789";
 
@@ -271,7 +271,7 @@ describe("HostBridge with the real Pi", () => {
     // Hermetic: the sandbox environment and HOME, no login-shell capture, the pinned binary.
     const launcher = createPiLauncherWith(
       {
-        getSettings: () => ({ path: path.join(REPO_ROOT, "node_modules/.bin/pi"), extraArgs: [], env: {} }),
+        getSettings: () => ({ path: piBinPath(), extraArgs: [], env: {} }),
         logger: quietLogger,
         minimumVersion: "1.0.0",
       },

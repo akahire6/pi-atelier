@@ -276,6 +276,33 @@ describe("mention popup", () => {
     expect(draftOf(view)).toBe("look at ");
   });
 
+  it("shows symbols with their own icon and inserts them as a file reference with the line range", async () => {
+    const view = mount();
+    type(view.textarea, "fix @refresh");
+    await wait(120);
+    await view.reply("mention.search", {
+      items: [
+        {
+          kind: "symbol",
+          label: "AuthService.refreshToken",
+          detail: "src/auth.ts#L10-L24",
+          path: "src/auth.ts#L10-L24",
+        },
+      ],
+    });
+    expect(options()).toHaveLength(1);
+    expect(options()[0]?.querySelector(".codicon-symbol-misc")).not.toBeNull();
+    expect(options()[0]?.textContent).toContain("AuthService.refreshToken");
+    expect(options()[0]?.textContent).toContain("src/auth.ts#L10-L24");
+    press(view.textarea, { key: "Enter" });
+    expect(draftOf(view)).toBe("fix @src/auth.ts#L10-L24 ");
+    expect(view.host.lastIntent("attach.add")?.intent).toEqual({
+      kind: "attach.add",
+      source: "file",
+      path: "src/auth.ts#L10-L24",
+    });
+  });
+
   it("keeps the typed text and explains when the host cannot search yet", async () => {
     const view = mount();
     type(view.textarea, "@src/a");

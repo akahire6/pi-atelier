@@ -10,7 +10,7 @@ import { parseModelsJson, proposeAddModels, proposeDefaultModel } from "../../sr
 import { proposeCompactionOverride } from "../../src/host/services/models/tuning";
 import { type PiCliCommand, piListModels } from "../../src/host/services/piCli";
 import { type MockOpenAIServer, startMockOpenAIServer, text, thinking } from "../mocks/openai-server";
-import { assertNotRealPiHome, createPiSandbox, PiHarness, type PiSandbox, piCliPath } from "../mocks/pi-harness";
+import { assertNotRealPiHome, createPiSandbox, PiHarness, type PiSandbox, piCommand } from "../mocks/pi-harness";
 
 const USER_MODELS_JSON = `{
   // The user's own provider: it must survive our edit untouched.
@@ -32,7 +32,7 @@ let server: MockOpenAIServer;
 let sandbox: PiSandbox;
 let pi: PiHarness | undefined;
 let backupDir: string;
-const cli: PiCliCommand = { command: process.execPath, prefixArgs: [piCliPath()] };
+const cli: PiCliCommand = piCommand();
 
 beforeEach(async () => {
   server = await startMockOpenAIServer({

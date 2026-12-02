@@ -17,7 +17,7 @@ import {
   toolNames,
   toolResults,
 } from "../mocks/openai-server";
-import { createPiSandbox, FAKE_MCP_SERVER, PiHarness, type PiSandbox, piCliPath, runPiCli } from "../mocks/pi-harness";
+import { createPiSandbox, FAKE_MCP_SERVER, PiHarness, type PiSandbox, piCommand, runPiCli } from "../mocks/pi-harness";
 
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -57,7 +57,7 @@ function createService(consented: ConfigProposal[]): McpService {
   });
   // The same binary and the same hermetic environment the harness uses (PI_CODING_AGENT_DIR = sandbox).
   const cli = createMcpPiCli(async () => ({
-    cli: { command: process.execPath, prefixArgs: [piCliPath()] },
+    cli: piCommand(),
     env: sandbox.env,
   }));
   return new McpService({

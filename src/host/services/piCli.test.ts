@@ -133,4 +133,19 @@ describe("parsers", () => {
     expect(parseListModelsLoadError("\u001b[33mWarning: errors loading models.json:\nboom\u001b[39m\n")).toBe("boom");
     expect(parseListModelsLoadError("")).toBeUndefined();
   });
+
+  it("reads the models.json diagnostic of Pi 1.7.0 and stops at the next diagnostic", () => {
+    const y = (line: string) => `\u001b[33m${line}\u001b[39m\n`;
+    const stderr =
+      y("Warning: models.json error: Invalid models.json schema:") +
+      y("  - providers.x.models.0.contextWindow: must be number") +
+      y("") +
+      y("File: /tmp/agent/models.json") +
+      y("Warning: No models available. Use /login to log into a provider via OAuth or API key. See:") +
+      y("  /pi/docs/providers.md");
+    expect(parseListModelsLoadError(stderr)).toBe(
+      "Invalid models.json schema:\n  - providers.x.models.0.contextWindow: must be number\n\nFile: /tmp/agent/models.json",
+    );
+    expect(parseListModelsLoadError(y("Warning: No models available."))).toBeUndefined();
+  });
 });

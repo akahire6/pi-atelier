@@ -22,6 +22,7 @@ import { activateWebServices } from "./services/web";
 import { createChatSessionFactory } from "./session";
 import { createTestApi, type PiAtelierTestApi } from "./testApi";
 import { activateSessionViews } from "./views";
+import type { SessionIndex } from "./views/sessionIndex";
 import { ChatHub, CONTEXT_KEYS } from "./webview/chatHub";
 import { registerChatCommands } from "./webview/commands";
 import { installPiExtensions } from "./webview/piExtensions";
@@ -58,6 +59,22 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
   // Assigned below; HostActions only use them from user actions, long after activation.
   let hub: ChatHub | undefined;
   let settingsPanel: { open(tab?: SettingsTab): void } | undefined;
+  /** A scan for local model servers in the settings view's Models tab; resolves with the servers found. */
+  let detectInSettings: (() => Promise<number>) | undefined;
+  let sessionIndex: SessionIndex | undefined;
+  /** How the rewind question names another chat: the Sessions view's title, else an open chat's name. */
+  const sessionLabel = async (id: string): Promise<string | undefined> => {
+    if (sessionIndex) {
+      await sessionIndex.loaded().catch(() => {});
+      const title = sessionIndex.titleOf(id);
+      if (title) return title;
+    }
+    for (const session of registry?.sessions() ?? []) {
+      const current = session.snapshot().session;
+      if (current?.id === id && current.name) return current.name;
+    }
+    return undefined;
+  };
   const detectPi = () => {
     void launcher.locate().then(
       (located) => {
@@ -77,6 +94,8 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     locatePi,
     revealChat: (chatKey) => void hub?.revealChat(chatKey),
     openSettingsPanel: (tab) => settingsPanel?.open(tab),
+    detectModelServers: async () => (await detectInSettings?.()) ?? 0,
+    sessionLabel,
     setPiPath,
     onPiPathChanged: () => {
       launcher.invalidate();
@@ -121,6 +140,8 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     getPiEnvironment: async () => (await piCli())?.env ?? process.env,
     // Every consented write (models.json, settings.json and, through the same consent flow, mcp.json).
     onConfigApplied: (proposal) => applyFollowUps(proposal.followUp),
+    // `Detect Local Model Servers` shows its results in the settings view.
+    showDetection: async () => (await detectInSettings?.()) ?? 0,
   });
   const web = activateWebServices(context, { logger: log });
   const mcp = activateMcpServices(context, {
@@ -132,6 +153,8 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
       return cli ? { cli: { command: cli.command, prefixArgs: cli.prefixArgs }, env: cli.env } : undefined;
     },
     agentDir: () => resolveAgentDir({ env: { ...process.env, ...config.pi().env } }),
+    // `Manage MCP Servers` opens the settings view's MCP tab (the QuickPick is `piAtelier.manageMcpQuick`).
+    openSettings: () => settingsPanel?.open("mcp"),
   });
   context.subscriptions.push(
     ...models.disposables,
@@ -152,6 +175,11 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     showLogs: () => log.show(),
   });
   settingsPanel = settings.panel;
+  detectInSettings = async () => {
+    settings.panel.open("models");
+    const result = await settings.controller.handle("models.detect", {});
+    return result.ok ? result.data.endpoints.filter((e) => e.status === "ok" && e.models.length > 0).length : 0;
+  };
   context.subscriptions.push(...settings.disposables);
 
   const getLaunchEnv = async (): Promise<Record<string, string>> => ({
@@ -161,7 +189,12 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
   });
 
   // Checkpoints (rewind) and the editor context behind attachments and @ mentions.
-  const checkpoints = createCheckpointService({ storageDir: context.globalStorageUri.fsPath, logger: log });
+  const checkpoints = createCheckpointService({
+    storageDir: context.globalStorageUri.fsPath,
+    logger: log,
+    // Records of sessions whose files are gone are collected; undefined (unknown) keeps every session's records.
+    liveSessionIds: async (cwd) => sessionIndex?.liveSessionIds(cwd),
+  });
   const ide = createVscodeIdeContext({ logger: log });
   context.subscriptions.push({ dispose: () => checkpoints.dispose() }, ide);
 
@@ -201,18 +234,18 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     setPref: setUiPref,
   }).register();
   context.subscriptions.push(hub, ...registerChatCommands({ hub, actions: host.actions, logger: log }));
-  context.subscriptions.push(
-    ...activateSessionViews({
-      hub,
-      registry: chats,
-      launcher,
-      logger: log,
-      piEnvironment: async () => (await launcher.cliEnvironment())?.env ?? { ...process.env, ...config.pi().env },
-      piExtraArgs: () => config.pi().extraArgs,
-      preferredLocation: config.preferredLocation,
-      store: prefixedStore(context.workspaceState, `${NS}.`),
-    }),
-  );
+  const views = activateSessionViews({
+    hub,
+    registry: chats,
+    launcher,
+    logger: log,
+    piEnvironment: async () => (await launcher.cliEnvironment())?.env ?? { ...process.env, ...config.pi().env },
+    piExtraArgs: () => config.pi().extraArgs,
+    preferredLocation: config.preferredLocation,
+    store: prefixedStore(context.workspaceState, `${NS}.`),
+  });
+  sessionIndex = views.index;
+  context.subscriptions.push(...views.disposables);
 
   detectPi();
 

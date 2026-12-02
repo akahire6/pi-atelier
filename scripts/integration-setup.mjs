@@ -10,6 +10,9 @@
 //   PIA_IT_VSCODE_PATH     VS Code executable to use (default on macOS: /Applications/Visual Studio Code.app)
 //   PIA_IT_VSCODE_VERSION  download this version into .vscode-test/ instead (for example 1.100.0, the minimum)
 //   PIA_IT_KEEP=1          keep the temp folder after the run (it is also kept when the run fails)
+//   PIA_TEST_PI_BIN        the `pi` executable to test with (for example .cache/pi-1.7.0/node_modules/.bin/pi, as
+//                          `npm run test:pi-compat` installs it); default: the pinned node_modules/.bin/pi
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -36,6 +39,42 @@ function assertNotRealPiHome(dir) {
     }
     if (isInside(fs.realpathSync(dir), forbidden)) throw new Error(`integration-setup: refusing to use ${dir}`);
   }
+}
+
+/** The `pi` executable under test: PIA_TEST_PI_BIN (relative to the current directory) or the pinned one. */
+export function piBinPath() {
+  const override = process.env.PIA_TEST_PI_BIN?.trim();
+  if (override) return path.resolve(override);
+  return path.join(REPO_ROOT, "node_modules", ".bin", process.platform === "win32" ? "pi.cmd" : "pi");
+}
+
+/** `pi --version` of the executable under test, so the tests can check what the extension reports. */
+function piVersionOf(piPath) {
+  if (!fs.existsSync(piPath)) throw new Error(`integration-setup: Pi not found at ${piPath} (PIA_TEST_PI_BIN?)`);
+  // A throwaway agent dir and HOME: even `--version` must not see the real ~/.pi.
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "pia-it-version-"));
+  let out;
+  try {
+    const win = process.platform === "win32";
+    out = execFileSync(win ? `"${piPath}"` : piPath, ["--version"], {
+      encoding: "utf8",
+      timeout: 30_000,
+      shell: win,
+      env: {
+        ...process.env,
+        PI_CODING_AGENT_DIR: scratch,
+        HOME: scratch,
+        ...(win ? { USERPROFILE: scratch } : {}),
+        PI_OFFLINE: "1",
+        PI_SKIP_VERSION_CHECK: "1",
+      },
+    });
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+  const match = /\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/.exec(out);
+  if (!match) throw new Error(`integration-setup: cannot read the version of ${piPath} from: ${out.trim()}`);
+  return match[0];
 }
 
 function writeJson(file, value) {
@@ -78,6 +117,8 @@ export function buildTests() {
  * rewrite models.json with its address; until then models.json points at a closed port.
  */
 export function createSandbox({ vscodeExecutable } = {}) {
+  const piPath = piBinPath();
+  const piVersion = piVersionOf(piPath);
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pia-it-")));
   const layout = {
     root,
@@ -87,7 +128,8 @@ export function createSandbox({ vscodeExecutable } = {}) {
     agentDir: path.join(root, "agent"),
     home: path.join(root, "home"),
     stateDir: path.join(root, "state"),
-    piPath: path.join(REPO_ROOT, "node_modules", ".bin", process.platform === "win32" ? "pi.cmd" : "pi"),
+    piPath,
+    piVersion,
     repoRoot: REPO_ROOT,
     // The restore suite starts a second VS Code; when undefined it derives the executable from `vscode.env.appRoot`.
     vscodeExecutable,

@@ -1,0 +1,56 @@
+# Runs the end-to-end suite against the pinned Pi and the latest Pi release every night (npm run test:pi-compat),
+# then the VS Code integration tests against the latest Pi. A red run means a new Pi release broke something that
+# users on that release will hit; see scripts/pi-compat.mjs for running the same matrix locally.
+name: Pi compatibility (nightly)
+
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: "Pi versions: exact versions, ranges, dist-tags or 'pinned', separated by spaces"
+        required: false
+        default: "pinned latest"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pi-compat-nightly
+  cancel-in-progress: false
+
+jobs:
+  pi-compat:
+    name: Pi compatibility (ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      # Installs each version into .cache/pi-<version>/ and runs test/e2e once per version.
+      - name: End-to-end suite per Pi version
+        env:
+          PIA_PI_COMPAT_VERSIONS: ${{ inputs.versions || 'pinned latest' }}
+        run: npm run test:pi-compat -- --no-build
+
+      # `--list` does not install: the step above already put the latest Pi into .cache/.
+      - name: Integration tests against the latest Pi
+        if: success() || failure()
+        shell: bash
+        run: |
+          PIA_TEST_PI_BIN="$(node scripts/pi-compat.mjs --list latest | cut -f3)"
+          test -n "$PIA_TEST_PI_BIN"
+          echo "Pi under test: $PIA_TEST_PI_BIN"
+          export PIA_TEST_PI_BIN
+          xvfb-run -a npm run test:integration

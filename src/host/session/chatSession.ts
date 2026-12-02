@@ -707,6 +707,12 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     return done();
   }
 
+  /** A scan for local model servers finished: the model setup says how many were found. */
+  noteDetectedServers(count: number): void {
+    if (this.store.current.onboarding?.kind === "noModel")
+      this.setOnboarding({ kind: "noModel", detectedServers: count });
+  }
+
   private isDisposed(): boolean {
     return this.state === "disposed";
   }

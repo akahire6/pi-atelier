@@ -530,6 +530,15 @@ export class RecordingActions implements HostActions {
   async manageTrust() {
     this.record("manageTrust");
   }
+  async focusSessionTree() {
+    this.record("focusSessionTree");
+  }
+  /** What `detectModelServers` resolves with (servers found). */
+  detectedServers = 0;
+  async detectModelServers() {
+    this.record("detectModelServers");
+    return this.detectedServers;
+  }
   notices(): HostNotice[] {
     return this.calls.filter((c) => c.name === "notifyNotice").map((c) => c.args[0] as HostNotice);
   }

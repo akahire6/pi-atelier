@@ -227,17 +227,28 @@ export function parseListModels(stdout: string): PiListedModel[] {
   return models;
 }
 
-/** The models.json error Pi reports on stderr ("Warning: errors loading models.json:\n…"), if any. */
+/**
+ * Markers that introduce the models.json error on stderr: "Warning: errors loading models.json:\n…" up to
+ * Pi 1.6, and the diagnostic "Warning: models.json error: …" from Pi 1.7.0 on.
+ */
+const MODELS_JSON_ERROR_MARKERS = ["errors loading models.json:", "models.json error:"] as const;
+
+/** The models.json error Pi reports on stderr, if any. */
 export function parseListModelsLoadError(stderr: string): string | undefined {
   const text = stderr.replace(ANSI, "");
-  const marker = "errors loading models.json:";
-  const at = text.indexOf(marker);
-  if (at < 0) return undefined;
-  return text.slice(at + marker.length).trim() || "unknown error";
+  for (const marker of MODELS_JSON_ERROR_MARKERS) {
+    const at = text.indexOf(marker);
+    if (at < 0) continue;
+    const rest = text.slice(at + marker.length);
+    // Pi 1.7.0 prints further diagnostics after it (for example "Warning: No models available…"): stop there.
+    const next = /\n(?:Warning|Error): /.exec(rest);
+    return (next ? rest.slice(0, next.index) : rest).trim() || "unknown error";
+  }
+  return undefined;
 }
 
 /**
- * `pi --list-models`. Pi exits with 0 even when models.json is broken (checked on 1.0.2): it prints a
+ * `pi --list-models`. Pi exits with 0 even when models.json is broken (checked on 1.0.2 and 1.7.0): it prints a
  * warning on stderr and lists only the built-in providers. `loadError` carries that warning.
  */
 export async function piListModels(

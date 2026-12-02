@@ -139,4 +139,54 @@ describe("createCheckpointService", () => {
     expect(cwdHash("/work/app")).toMatch(/^[0-9a-f]{16}$/);
     service.dispose();
   });
+
+  it("collects the records of deleted sessions, keeping existing ones and sessions that wrote recently", async () => {
+    const now = 20 * DAY;
+    const asked: string[] = [];
+    let live: ReadonlySet<string> | undefined = new Set(["kept"]);
+    const service = createCheckpointService({
+      storageDir: dir,
+      logger: quiet,
+      now: () => now,
+      gcDelayMs: 1,
+      liveSessionIds: async (cwd) => {
+        asked.push(cwd);
+        return live;
+      },
+    });
+    const store = new DiskCheckpointStore({ dir: service.dirFor("/work/app"), logger: quiet, now: () => now });
+    await store.append((seq) => [
+      edit(seq, now - 2 * DAY, { sessionId: "kept" }),
+      edit(seq + 1, now - 2 * DAY, { sessionId: "deleted" }),
+      // No file yet (another window, a chat that just started): too recent to be called deleted.
+      edit(seq + 2, now - 60_000, { sessionId: "new" }),
+    ]);
+    service.forCwd("/work/app");
+    await until(() => asked.length > 0);
+    await until(async () => (await store.records()).length === 2);
+    expect((await store.records()).map((r) => r.sessionId)).toEqual(["kept", "new"]);
+    service.dispose();
+
+    // Unknown (the session folder could not be read): every session's records stay.
+    live = undefined;
+    const again = createCheckpointService({
+      storageDir: dir,
+      logger: quiet,
+      now: () => now + 2 * DAY,
+      gcDelayMs: 1,
+      liveSessionIds: async () => live,
+    });
+    again.forCwd("/work/app");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((await store.records()).map((r) => r.sessionId)).toEqual(["kept", "new"]);
+    again.dispose();
+  });
 });
+
+async function until(check: () => boolean | Promise<boolean>, timeoutMs = 2_000): Promise<void> {
+  const started = Date.now();
+  while (!(await check())) {
+    if (Date.now() - started > timeoutMs) throw new Error("timed out");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
