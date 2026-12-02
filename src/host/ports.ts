@@ -1,0 +1,377 @@
+// Seams between the extension-host modules. Owned by the integrator.
+//
+// Each module implements the interface it owns and depends only on the interfaces of the others,
+// so the modules can be built and unit-tested independently. Nothing here imports `vscode`.
+//
+//   src/host/pi        implements PiLauncher, PiConnection
+//   src/host/bridge    implements HostBridge (createHostBridge)
+//   src/host/session   implements ChatSession, ChatSessionFactory
+//   src/host/webview   consumes ChatSession (one per chat view or tab)
+
+import type {
+  Body,
+  BridgeConfig,
+  BridgeEventBody,
+  BridgeHello,
+  BridgeOp,
+  BridgeOpName,
+  BridgeOpResultMap,
+  GateReply,
+  GateRequest,
+} from "@shared/protocol/bridge";
+import type { PermissionMode } from "@shared/protocol/common";
+import type { DeltaBatch } from "@shared/protocol/delta";
+import type { Intent, IntentKind, IntentReply, ReplyError, SettingsTab } from "@shared/protocol/intents";
+import type { UiAction } from "@shared/protocol/messages";
+import type {
+  PiEvent,
+  RpcCommandParams,
+  RpcCommandType,
+  RpcExtensionUIRequest,
+  RpcExtensionUIResponse,
+  RpcResult,
+} from "@shared/protocol/pi-rpc";
+import type { ChatSnapshot } from "@shared/protocol/viewmodel";
+
+export type Unsubscribe = () => void;
+
+/** Minimal logger. The real one writes to the extension's output channel. */
+export interface Logger {
+  debug(message: string, ...data: unknown[]): void;
+  info(message: string, ...data: unknown[]): void;
+  warn(message: string, ...data: unknown[]): void;
+  error(message: string, ...data: unknown[]): void;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pi process (src/host/pi)
+// ---------------------------------------------------------------------------------------------
+
+export interface PiExitInfo {
+  code: number | null;
+  signal: string | null;
+  /** True when we asked the process to stop. */
+  expected: boolean;
+  /** Last lines of stderr, for the crash notice. */
+  stderrTail: string;
+}
+
+/** A command failed with `success: false`. */
+export class PiCommandError extends Error {
+  constructor(
+    readonly command: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "PiCommandError";
+  }
+}
+
+/** The process is gone, or went away before answering. */
+export class PiConnectionClosedError extends Error {
+  constructor(message = "The Pi process is not running") {
+    super(message);
+    this.name = "PiConnectionClosedError";
+  }
+}
+
+/** A command got no response in time. The process may still be alive. */
+export class PiTimeoutError extends Error {
+  constructor(
+    readonly command: string,
+    readonly timeoutMs: number,
+  ) {
+    super(`Pi did not answer "${command}" within ${timeoutMs} ms`);
+    this.name = "PiTimeoutError";
+  }
+}
+
+/**
+ * A live connection to one `pi --mode rpc` process.
+ *
+ * Ordering guarantee: `onEvent` and `onUiRequest` listeners are called synchronously, one record at a
+ * time, in the order the records appeared on Pi's stdout. Consumers rely on this (for example a
+ * `tool_execution_start` event always reaches listeners before the gate dialog for the same call).
+ */
+export interface PiConnection {
+  readonly alive: boolean;
+  /** Process id, when known (diagnostics only). */
+  readonly pid: number | undefined;
+
+  /**
+   * Sends a command and resolves with its `data`.
+   * Rejects with PiCommandError, PiTimeoutError or PiConnectionClosedError.
+   * Note: a resolved `prompt` only means the prompt was accepted; completion is the `agent_settled` event.
+   */
+  request<T extends RpcCommandType>(
+    type: T,
+    params: RpcCommandParams<T>,
+    options?: { timeoutMs?: number },
+  ): Promise<RpcResult<T>>;
+
+  /** Session events: everything that is neither a command response nor an extension UI request. */
+  onEvent(listener: (event: PiEvent) => void): Unsubscribe;
+  /** Extension UI requests, including the bridge's own traffic (HostBridge filters that out). */
+  onUiRequest(listener: (request: RpcExtensionUIRequest) => void): Unsubscribe;
+  /** Answers a dialog request. Unknown or expired ids are ignored by Pi. */
+  respondUi(response: RpcExtensionUIResponse): void;
+
+  /** Fires once, when the process has exited for any reason. */
+  onExit(listener: (info: PiExitInfo) => void): Unsubscribe;
+  /** Lines Pi wrote to stderr (diagnostics; never parsed as protocol). */
+  onStderr(listener: (line: string) => void): Unsubscribe;
+
+  /** Orderly shutdown: close stdin, wait, then terminate. Safe to call more than once. */
+  dispose(): Promise<void>;
+}
+
+export interface PiLaunchOptions {
+  /** Working directory of the session (a workspace folder). */
+  cwd: string;
+  /** Resume this session file. Omit for a new session. */
+  sessionFile?: string;
+  /** Ephemeral session that is never written to disk. */
+  noSession?: boolean;
+  /** Absolute paths of the bundled Pi extensions to inject with `-e`, in load order. */
+  extensions: string[];
+  /**
+   * Project trust for this run. `approve` / `noApprove` map to Pi's flags; `ask` passes neither and lets
+   * the bridge's `project_trust` handler decide.
+   */
+  trust: "approve" | "noApprove" | "ask";
+  /** Extra environment for the child (bridge token, web tool keys). Merged over the login-shell environment. */
+  env?: Record<string, string>;
+  /** Extra CLI arguments from the user's settings. */
+  extraArgs?: string[];
+}
+
+export interface PiBinaryInfo {
+  /** Resolved executable (or script) path. */
+  path: string;
+  /** `pi --version` output, for example `1.0.2`. */
+  version: string;
+  /** How it was found. */
+  source: "setting" | "path" | "knownLocation" | "loginShell";
+}
+
+export type PiLocateFailure =
+  | { reason: "notFound"; searched: string[] }
+  | { reason: "tooOld"; found: PiBinaryInfo; minimum: string }
+  | { reason: "notExecutable"; path: string; detail: string };
+
+export interface PiLauncher {
+  /** Finds the Pi binary and checks its version. The result is cached until `invalidate()`. */
+  locate(): Promise<{ ok: true; binary: PiBinaryInfo } | { ok: false; failure: PiLocateFailure }>;
+  /** Forget the cached binary and login-shell environment (after a settings change). */
+  invalidate(): void;
+  /**
+   * Starts Pi in RPC mode and resolves once the process is up and answering.
+   * Rejects when the binary cannot be located or the process exits during startup
+   * (the error message carries the stderr tail).
+   */
+  launch(options: PiLaunchOptions): Promise<PiConnection>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bridge (src/host/bridge)
+// ---------------------------------------------------------------------------------------------
+
+/** A tool call that is waiting for the host's decision. */
+export interface PendingGate {
+  readonly request: GateRequest;
+  /** False once it has been answered, cancelled, or the run ended. */
+  readonly pending: boolean;
+  /** Answers the gate. Calling it again, or after the gate ended, does nothing. */
+  reply(reply: Body<GateReply>): void;
+  /** Called when the gate goes away without our answer (abort, timeout, process exit). */
+  onGone(listener: () => void): Unsubscribe;
+}
+
+/**
+ * Host side of the bridge protocol for one PiConnection.
+ * It recognizes bridge traffic on the connection's extension-UI channel and exposes it as typed calls;
+ * everything else on that channel (dialogs and notifications from other Pi extensions) is passed through
+ * `onForeignUiRequest`.
+ */
+export interface HostBridge {
+  /** Resolves with the first hello. Rejects if the bridge did not say hello in time (treat as fatal: stop the process). */
+  readonly ready: Promise<BridgeHello>;
+  /** Most recent hello (one arrives on every session start: startup, reload, new, resume, fork). */
+  readonly hello: BridgeHello | undefined;
+  onHello(listener: (hello: BridgeHello) => void): Unsubscribe;
+
+  /** Tool calls that need a decision. Gates arrive one at a time per batch, but nested calls can overlap. */
+  onGate(listener: (gate: PendingGate) => void): Unsubscribe;
+  /** Unsolicited bridge events (tree moved, input changed, log…). */
+  onEvent(listener: (event: BridgeEventBody) => void): Unsubscribe;
+  /** Extension UI requests that are not bridge traffic. Dialogs among them must be answered via the connection. */
+  onForeignUiRequest(listener: (request: RpcExtensionUIRequest) => void): Unsubscribe;
+
+  /**
+   * Runs a bridge operation (`/pia <json>` sent as a prompt) and resolves with its result.
+   * Rejects if the bridge is not ready, the op fails, or Pi does not treat the prompt as handled
+   * (which means the bridge is gone: the caller must stop the process).
+   */
+  op<N extends BridgeOpName>(op: Extract<BridgeOp, { name: N }>): Promise<BridgeOpResultMap[N]>;
+  /** Convenience for the `config` op. */
+  configure(patch: Partial<BridgeConfig>): Promise<void>;
+
+  /** Denies every pending gate. Call this before sending `abort`, which otherwise waits on open dialogs. */
+  denyAllPending(reason: string): void;
+  /** True while at least one gate is waiting. */
+  readonly hasPendingGates: boolean;
+
+  dispose(): void;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Chat session (src/host/session)
+// ---------------------------------------------------------------------------------------------
+
+export type IntentResult<K extends IntentKind = IntentKind> =
+  | { ok: true; data: IntentReply<K> }
+  | { ok: false; error: ReplyError };
+
+/**
+ * One chat as the UI sees it: owns a Pi process (when warm), keeps the view model, and executes intents.
+ * A ChatSession outlives webview reloads; a webview attaches, gets a snapshot, then follows the batches.
+ */
+export interface ChatSession {
+  /** Stable key for this chat (also `ChatSnapshot.sessionKey`). */
+  readonly key: string;
+  /** Working directory of the chat. */
+  readonly cwd: string;
+
+  /** Current full view model. Cheap: the session keeps it up to date. */
+  snapshot(): ChatSnapshot;
+  /** Coalesced delta batches with consecutive `seq` ranges. Not emitted while `setVisible(false)`. */
+  onBatch(listener: (batch: DeltaBatch) => void): Unsubscribe;
+  /** A fresh snapshot must be sent (after becoming visible again, or after a session switch). */
+  onSnapshotInvalidated(listener: () => void): Unsubscribe;
+  /** One-off UI instructions (toasts, focus, draft replacement). */
+  onUiAction(listener: (action: UiAction) => void): Unsubscribe;
+  /** Title for the tab or view (session name, or a default). */
+  onTitleChanged(listener: (title: string) => void): Unsubscribe;
+  readonly title: string;
+
+  /** Executes a validated intent from the webview. Never throws: failures are `{ ok: false }`. */
+  handleIntent<K extends IntentKind>(intent: Extract<Intent, { kind: K }>): Promise<IntentResult<K>>;
+
+  /** The webview is hidden or shown. While hidden, batches are withheld and a snapshot is sent on return. */
+  setVisible(visible: boolean): void;
+
+  readonly mode: PermissionMode;
+  /** True while the agent is working (not idle). */
+  readonly busy: boolean;
+
+  /** Stops the Pi process and releases everything. */
+  dispose(): Promise<void>;
+}
+
+export interface ChatSessionOptions {
+  cwd: string;
+  /** Resume this session file; omit to start a new session. */
+  sessionFile?: string;
+  /** Key to reuse when a webview tab is being restored. */
+  key?: string;
+}
+
+export interface ChatSessionFactory {
+  create(options: ChatSessionOptions): ChatSession;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Things only the VS Code layer can do (implemented in src/host/webview, used by src/host/session)
+// ---------------------------------------------------------------------------------------------
+
+/** A proposed or finished file change to show in VS Code's native diff editor. */
+export interface DiffRequest {
+  /** Absolute path of the file the change applies to. */
+  path: string;
+  /** Content before the change; null when the file does not exist yet. */
+  before: string | null;
+  /** Content after the change. */
+  after: string;
+  /** Tab title. */
+  title: string;
+  /** Set while the change is still waiting for approval, so the editor can offer accept / reject. */
+  approvalId?: string;
+}
+
+export interface HostActions {
+  /** Opens a file in the editor. Lines are 1-based. Relative paths are resolved by the caller beforehand. */
+  openFile(path: string, range?: { line?: number; endLine?: number }): Promise<void>;
+  /** Opens an external link if its scheme is allowed. Resolves false when refused. */
+  openLink(url: string): Promise<boolean>;
+  copyToClipboard(text: string): Promise<void>;
+  openDiff(request: DiffRequest): Promise<void>;
+  openSettings(tab?: SettingsTab): Promise<void>;
+  showLogs(): void;
+  /** Continues a session in Pi's own terminal UI. */
+  openInTerminal(cwd: string, sessionFile: string | undefined): Promise<void>;
+  /** A native notification, used when something needs attention while the chat is not visible. */
+  notify(level: "info" | "warning" | "error", message: string): void;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Composition: the factory each module exports from its index.ts
+// ---------------------------------------------------------------------------------------------
+
+/** User settings that affect how Pi is started (`piAtelier.pi.*`). */
+export interface PiSettings {
+  /** Explicit path to the pi executable; empty to search for it. */
+  path: string;
+  extraArgs: string[];
+  env: Record<string, string>;
+}
+
+/** `src/host/pi/index.ts` exports `createPiLauncher: CreatePiLauncher`. */
+export type CreatePiLauncher = (deps: {
+  getSettings(): PiSettings;
+  logger: Logger;
+  /** Lowest supported Pi version, for example "1.0.0". */
+  minimumVersion: string;
+}) => PiLauncher;
+
+/** `src/host/bridge/index.ts` exports `createHostBridge: CreateHostBridge`. */
+export type CreateHostBridge = (
+  connection: PiConnection,
+  options: {
+    /** The random token also passed to the Pi process in its environment. */
+    token: string;
+    logger: Logger;
+    /** How long to wait for the first hello. */
+    helloTimeoutMs?: number;
+  },
+) => HostBridge;
+
+/** Settings read by a chat session each time they are needed. */
+export interface SessionConfig {
+  defaultMode: PermissionMode;
+  /** True when `piAtelier.approval.notifyWhenHidden` is on. */
+  notifyWhenHidden: boolean;
+}
+
+export interface SessionDeps {
+  launcher: PiLauncher;
+  createBridge: CreateHostBridge;
+  actions: HostActions;
+  logger: Logger;
+  /** Absolute paths of the bundled Pi extension files to inject, in load order (bridge first). */
+  getExtensionPaths(): string[];
+  getConfig(): SessionConfig;
+  /** VS Code Workspace Trust. Untrusted workspaces never auto-approve and never load project `.pi` resources. */
+  isWorkspaceTrusted(): boolean;
+  /** Per-workspace persistent storage (approval rules and similar). Values must be JSON-serializable. */
+  storage: KeyValueStore;
+  /** Cryptographically random hex string of the given byte length (bridge token, ids). */
+  randomHex(bytes: number): string;
+}
+
+export interface KeyValueStore {
+  get<T>(key: string): T | undefined;
+  set(key: string, value: unknown): Promise<void>;
+}
+
+/** `src/host/session/index.ts` exports `createChatSessionFactory: CreateChatSessionFactory`. */
+export type CreateChatSessionFactory = (deps: SessionDeps) => ChatSessionFactory;

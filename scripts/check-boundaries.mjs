@@ -32,9 +32,12 @@ function areaOf(file) {
 
 function specifiers(text) {
   const out = [];
-  const re =
-    /(?:import|export)\s+(?:type\s+)?(?:[^'"`;]*?\s+from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|require\(\s*['"]([^'"]+)['"]\s*\)/g;
-  for (const m of text.matchAll(re)) out.push(m[1] ?? m[2] ?? m[3]);
+  // Static imports/exports must start a line, so import-like text inside string literals is not matched.
+  const staticRe = /^[ \t]*(?:import|export)\s+(?:type\s+)?(?:[^'"`;]*?\s+from\s+)?['"]([^'"]+)['"]/gm;
+  // Dynamic import()/require() not directly preceded by a quote, backtick, dot or identifier character.
+  const dynamicRe = /(?<![\w$.'"`])(?:import|require)\(\s*['"]([^'"]+)['"]\s*\)/g;
+  for (const m of text.matchAll(staticRe)) out.push(m[1]);
+  for (const m of text.matchAll(dynamicRe)) out.push(m[1]);
   return out;
 }
 

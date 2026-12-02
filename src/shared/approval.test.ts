@@ -1,0 +1,1011 @@
+import { PERMISSION_MODES, type PermissionMode } from "@shared/protocol/common";
+import { describe, expect, it } from "vitest";
+import {
+  type ApprovalPolicy,
+  type ApprovalRequest,
+  type ApprovalRule,
+  classifyTool,
+  createApprovalRequest,
+  type DecisionAction,
+  decide,
+  denyRuleReason,
+  describeMatcher,
+  describePath,
+  describeUrl,
+  escapeGlob,
+  extractUrlKeys,
+  globToRegExp,
+  isPathInside,
+  isPrivateHost,
+  isReadOnlyBash,
+  matchRule,
+  noDecisionReason,
+  normalizePath,
+  parseMcpToolName,
+  planModeReason,
+  type RequestContext,
+  type RuleMatcher,
+  relativePath,
+  resolveToolPath,
+  splitBashCommand,
+  suggestRules,
+  toolKindOf,
+  toRule,
+  urlKey,
+  userRejectedReason,
+} from "./approval";
+
+const ctx: RequestContext = { cwd: "/ws", home: "/home/u", workspaceFolders: ["/ws"] };
+const SEEN_URL = "https://example.com/docs?page=2";
+const seenUrlKeys = new Set(extractUrlKeys(`see ${SEEN_URL}.`));
+
+function req(toolName: string, input: unknown, extra: Partial<RequestContext> = {}): ApprovalRequest {
+  return createApprovalRequest({ toolCallId: "call-1", toolName, input }, { ...ctx, seenUrlKeys, ...extra });
+}
+
+function policy(mode: PermissionMode, rules: ApprovalRule[] = [], extra: Partial<ApprovalPolicy> = {}): ApprovalPolicy {
+  return { mode, rules, workspaceTrusted: true, ...extra };
+}
+
+let ruleCounter = 0;
+function rule(
+  match: RuleMatcher,
+  effect: "allow" | "deny" = "allow",
+  scope: ApprovalRule["scope"] = "session",
+): ApprovalRule {
+  return toRule(match, { id: `r${ruleCounter++}`, scope, effect });
+}
+
+describe("decide: mode × tool class (trusted workspace, no rules)", () => {
+  type Row = { name: string; request: ApprovalRequest; expected: Record<PermissionMode, DecisionAction> };
+  const all = (action: DecisionAction): Record<PermissionMode, DecisionAction> => ({
+    ask: action,
+    acceptEdits: action,
+    auto: action,
+    plan: action,
+  });
+  const rows: Row[] = [
+    { name: "read", request: req("read", { path: "src/a.ts" }), expected: all("allow") },
+    { name: "grep", request: req("grep", { pattern: "x" }), expected: all("allow") },
+    { name: "find", request: req("find", { pattern: "*.ts" }), expected: all("allow") },
+    { name: "ls", request: req("ls", {}), expected: all("allow") },
+    {
+      name: "MCP tool with readOnlyHint",
+      request: req("mcp__docs__search", { q: "x" }, { annotations: { readOnlyHint: true } }),
+      expected: all("allow"),
+    },
+    { name: "codemode", request: req("codemode", { script: "…" }), expected: all("allow") },
+    { name: "tool_search", request: req("tool_search", { query: "x" }), expected: all("allow") },
+    {
+      name: "edit inside the workspace",
+      request: req("edit", { path: "src/a.ts", edits: [] }),
+      expected: { ask: "ask", acceptEdits: "allow", auto: "allow", plan: "deny" },
+    },
+    {
+      name: "write inside the workspace",
+      request: req("write", { path: "/ws/new.ts", content: "" }),
+      expected: { ask: "ask", acceptEdits: "allow", auto: "allow", plan: "deny" },
+    },
+    {
+      name: "edit outside the workspace",
+      request: req("edit", { path: "/etc/hosts", edits: [] }),
+      expected: { ask: "ask", acceptEdits: "ask", auto: "allow", plan: "deny" },
+    },
+    {
+      name: "edit of a protected path",
+      request: req("write", { path: ".env", content: "" }),
+      expected: { ask: "ask", acceptEdits: "ask", auto: "allow", plan: "deny" },
+    },
+    {
+      name: "bash that changes things",
+      request: req("bash", { command: "npm test" }),
+      expected: { ask: "ask", acceptEdits: "ask", auto: "allow", plan: "deny" },
+    },
+    {
+      name: "bash that only reads",
+      request: req("bash", { command: "ls -la | head -5" }),
+      expected: { ask: "ask", acceptEdits: "ask", auto: "allow", plan: "allow" },
+    },
+    {
+      name: "powershell",
+      request: req("powershell", { command: "Get-ChildItem" }),
+      expected: { ask: "ask", acceptEdits: "ask", auto: "allow", plan: "deny" },
+    },
+    {
+      name: "MCP tool without hints",
+      request: req("mcp__github__create_issue", { title: "x" }),
+      expected: { ask: "ask", acceptEdits: "ask", auto: "allow", plan: "deny" },
+    },
+    {
+      name: "unknown extension tool",
+      request: req("deploy", {}),
+      expected: { ask: "ask", acceptEdits: "ask", auto: "allow", plan: "deny" },
+    },
+    { name: "web_search", request: req("web_search", { query: "x" }), expected: all("allow") },
+    { name: "web_fetch of a seen URL", request: req("web_fetch", { url: SEEN_URL }), expected: all("allow") },
+    {
+      name: "web_fetch of a URL the model made up",
+      request: req("web_fetch", { url: "https://example.com/docs?page=2&leak=secret" }),
+      expected: { ask: "ask", acceptEdits: "ask", auto: "allow", plan: "ask" },
+    },
+    {
+      name: "web_fetch of a local address",
+      request: req("web_fetch", { url: "http://127.0.0.1:8080/admin" }),
+      expected: all("deny"),
+    },
+  ];
+
+  for (const row of rows) {
+    for (const mode of PERMISSION_MODES) {
+      it(`${row.name} in ${mode} → ${row.expected[mode]}`, () => {
+        const decision = decide(row.request, policy(mode));
+        expect(decision.action).toBe(row.expected[mode]);
+        if (decision.action === "deny") expect(decision.modelReason).toBeTruthy();
+        else expect(decision.modelReason).toBeUndefined();
+      });
+    }
+  }
+
+  it("reports why", () => {
+    expect(decide(req("edit", { path: "a.ts" }), policy("acceptEdits")).code).toBe("acceptEdits");
+    expect(decide(req("edit", { path: "/etc/hosts" }), policy("acceptEdits")).code).toBe("outsideWorkspace");
+    expect(decide(req("edit", { path: ".git/config" }), policy("acceptEdits")).code).toBe("protectedPath");
+    expect(decide(req("edit", { path: "a.ts" }), policy("plan")).code).toBe("planMode");
+    expect(decide(req("bash", { command: "ls" }), policy("plan")).code).toBe("planReadOnlyShell");
+    expect(decide(req("bash", { command: "ls" }), policy("auto")).code).toBe("autoMode");
+    expect(decide(req("bash", { command: "echo $(id)" }), policy("ask")).code).toBe("complexCommand");
+    expect(decide(req("web_fetch", { url: SEEN_URL }), policy("ask")).code).toBe("urlSeen");
+    expect(decide(req("web_fetch", { url: "https://other.example/" }), policy("ask")).code).toBe("urlUnseen");
+  });
+
+  it("asks for an edit whose path is missing, even in acceptEdits", () => {
+    expect(decide(req("edit", {}), policy("acceptEdits")).action).toBe("ask");
+  });
+});
+
+describe("decide: untrusted workspace", () => {
+  const untrusted = (mode: PermissionMode, rules: ApprovalRule[] = []) =>
+    policy(mode, rules, { workspaceTrusted: false });
+
+  it("still lets read-only calls through", () => {
+    expect(decide(req("read", { path: "a.ts" }), untrusted("ask")).action).toBe("allow");
+    expect(decide(req("codemode", {}), untrusted("auto")).action).toBe("allow");
+  });
+
+  it("never auto-approves anything else, whatever the mode", () => {
+    for (const mode of ["ask", "acceptEdits", "auto"] as const) {
+      for (const request of [
+        req("edit", { path: "a.ts" }),
+        req("bash", { command: "ls" }),
+        req("mcp__x__y", {}),
+        req("web_search", { query: "x" }),
+        req("web_fetch", { url: SEEN_URL }),
+      ]) {
+        const decision = decide(request, untrusted(mode));
+        expect(decision.action).toBe("ask");
+        expect(decision.code).toBe("untrustedWorkspace");
+      }
+    }
+  });
+
+  it("ignores allow rules of every scope", () => {
+    const rules = [
+      rule({ kind: "bashPrefix", prefix: "npm test" }, "allow", "user"),
+      rule({ kind: "bashPrefix", prefix: "npm test" }, "allow", "session"),
+      rule({ kind: "path", glob: "**" }, "allow", "workspace"),
+    ];
+    expect(decide(req("bash", { command: "npm test" }), untrusted("ask", rules)).action).toBe("ask");
+    expect(decide(req("edit", { path: "a.ts" }), untrusted("acceptEdits", rules)).action).toBe("ask");
+  });
+
+  it("keeps plan mode read-only and asks even for read-only shell", () => {
+    expect(decide(req("edit", { path: "a.ts" }), untrusted("plan")).action).toBe("deny");
+    expect(decide(req("bash", { command: "rm -rf x" }), untrusted("plan")).action).toBe("deny");
+    expect(decide(req("bash", { command: "ls" }), untrusted("plan")).action).toBe("ask");
+  });
+
+  it("still applies deny rules", () => {
+    const rules = [rule({ kind: "tool", toolName: "read" }, "deny", "workspace")];
+    expect(decide(req("read", { path: "a.ts" }), untrusted("ask", rules)).action).toBe("deny");
+  });
+});
+
+describe("decide: rule precedence", () => {
+  it("deny rules win in every mode, including auto", () => {
+    const rules = [rule({ kind: "bashPrefix", prefix: "git push" }, "deny"), rule({ kind: "tool", toolName: "bash" })];
+    for (const mode of PERMISSION_MODES) {
+      const decision = decide(req("bash", { command: "git push origin main" }), policy(mode, rules));
+      expect(decision.action).toBe("deny");
+      expect(decision.code).toBe("denyRule");
+      expect(decision.rule).toBe(rules[0]);
+      expect(decision.modelReason).toBe(denyRuleReason({ toolClass: "shell" }));
+    }
+  });
+
+  it("a deny rule on a read-only tool is honored", () => {
+    const rules = [rule({ kind: "tool", toolName: "grep" }, "deny")];
+    expect(decide(req("grep", { pattern: "x" }), policy("auto", rules)).action).toBe("deny");
+  });
+
+  it("a shell deny rule matches any simple command of the line", () => {
+    const rules = [rule({ kind: "bashPrefix", prefix: "rm" }, "deny")];
+    expect(decide(req("bash", { command: "ls && rm -rf build" }), policy("auto", rules)).action).toBe("deny");
+    expect(decide(req("bash", { command: "echo $(date); rm x" }), policy("auto", rules)).action).toBe("deny");
+    expect(decide(req("bash", { command: "ls && rmdir build" }), policy("auto", rules)).action).toBe("allow");
+  });
+
+  it("deny path rules are case-insensitive, allow path rules are not (on POSIX)", () => {
+    const deny = [rule({ kind: "path", glob: "secrets/**" }, "deny")];
+    expect(decide(req("edit", { path: "Secrets/key.pem" }), policy("auto", deny)).action).toBe("deny");
+    const allow = [rule({ kind: "path", glob: "src/**" })];
+    expect(decide(req("edit", { path: "src/a.ts" }), policy("ask", allow)).action).toBe("allow");
+    expect(decide(req("edit", { path: "SRC/a.ts" }), policy("ask", allow)).action).toBe("ask");
+  });
+
+  it("the plan-mode ceiling beats allow rules", () => {
+    const rules = [
+      rule({ kind: "path", glob: "**" }),
+      rule({ kind: "tool", toolName: "bash" }),
+      rule({ kind: "mcpServer", server: "github" }),
+    ];
+    expect(decide(req("edit", { path: "a.ts" }), policy("plan", rules)).action).toBe("deny");
+    expect(decide(req("bash", { command: "npm install" }), policy("plan", rules)).action).toBe("deny");
+    expect(decide(req("mcp__github__create_issue", {}), policy("plan", rules)).action).toBe("deny");
+  });
+
+  it("plan mode can be told not to run shell at all", () => {
+    const p = policy("plan", [], { flags: { planAllowsReadOnlyShell: false } });
+    expect(decide(req("bash", { command: "ls" }), p).action).toBe("deny");
+  });
+
+  it("protected paths ask even when an allow rule matches", () => {
+    const rules = [rule({ kind: "path", glob: "**" })];
+    const decision = decide(req("write", { path: ".vscode/tasks.json", content: "" }), policy("ask", rules));
+    expect(decision).toMatchObject({ action: "ask", code: "protectedPath" });
+  });
+
+  it("allow rules lift a call out of asking and are reported, session scope first", () => {
+    const user = rule({ kind: "mcpServer", server: "github" }, "allow", "user");
+    const session = rule({ kind: "mcpTool", server: "github", tool: "create_issue" }, "allow", "session");
+    const decision = decide(req("mcp__github__create_issue", {}), policy("ask", [user, session]));
+    expect(decision.action).toBe("allow");
+    expect(decision.code).toBe("allowRule");
+    expect(decision.rule).toBe(session);
+    expect(decision.rules).toEqual([session, user]);
+  });
+
+  it("path rules can be limited to one tool", () => {
+    const rules = [rule({ kind: "path", glob: "docs/**", tools: ["write"] })];
+    expect(decide(req("write", { path: "docs/a.md", content: "" }), policy("ask", rules)).action).toBe("allow");
+    expect(decide(req("edit", { path: "docs/a.md" }), policy("ask", rules)).action).toBe("ask");
+  });
+
+  it("tool rules cover unknown tools", () => {
+    const rules = [rule({ kind: "tool", toolName: "deploy" })];
+    expect(decide(req("deploy", {}), policy("ask", rules)).action).toBe("allow");
+    expect(decide(req("deploy2", {}), policy("ask", rules)).action).toBe("ask");
+  });
+});
+
+describe("decide: shell allow rules", () => {
+  const npmTest = rule({ kind: "bashPrefix", prefix: "npm test" });
+  const gitStatus = rule({ kind: "bashExact", command: "git status" });
+
+  it("a prefix rule matches the command with more arguments but not a longer word", () => {
+    expect(decide(req("bash", { command: "npm test" }), policy("ask", [npmTest])).action).toBe("allow");
+    expect(decide(req("bash", { command: "  npm test -- --run a.test.ts " }), policy("ask", [npmTest])).action).toBe(
+      "allow",
+    );
+    expect(decide(req("bash", { command: "npm testx" }), policy("ask", [npmTest])).action).toBe("ask");
+    expect(decide(req("bash", { command: "npm run test" }), policy("ask", [npmTest])).action).toBe("ask");
+  });
+
+  it("every simple command of a line must be covered", () => {
+    expect(decide(req("bash", { command: "npm test && npm publish" }), policy("ask", [npmTest])).action).toBe("ask");
+    expect(decide(req("bash", { command: "npm test; npm test -- -u" }), policy("ask", [npmTest])).action).toBe("allow");
+  });
+
+  it("several rules can cover one line together", () => {
+    const decision = decide(
+      req("bash", { command: "git status && npm test | cat" }),
+      policy("ask", [npmTest, gitStatus]),
+    );
+    expect(decision.action).toBe("ask"); // `cat` is not covered
+    const cat = rule({ kind: "bashPrefix", prefix: "cat" });
+    const covered = decide(
+      req("bash", { command: "git status && npm test | cat" }),
+      policy("ask", [npmTest, gitStatus, cat]),
+    );
+    expect(covered.action).toBe("allow");
+    expect(covered.rules).toEqual([gitStatus, npmTest, cat]);
+  });
+
+  it("an exact rule can be the whole line", () => {
+    const whole = rule({ kind: "bashExact", command: "cd pkg && npm test" });
+    expect(decide(req("bash", { command: "cd pkg && npm test" }), policy("ask", [whole])).action).toBe("allow");
+    expect(decide(req("bash", { command: "cd pkg && npm test -- -u" }), policy("ask", [whole])).action).toBe("ask");
+  });
+
+  it("lines that need a closer look always ask, even with a matching rule", () => {
+    const exact = rule({ kind: "bashExact", command: "npm test > out.txt" });
+    for (const command of [
+      "npm test > out.txt",
+      "npm test $(cat args)",
+      "npm test &",
+      "(npm test)",
+      "npm test 'unclosed",
+    ]) {
+      const decision = decide(req("bash", { command }), policy("ask", [npmTest, exact]));
+      expect(decision).toMatchObject({ action: "ask", code: "complexCommand" });
+    }
+  });
+
+  it("harmless redirections do not get in the way", () => {
+    expect(decide(req("bash", { command: "npm test 2>&1 | tail -20" }), policy("ask", [npmTest])).action).toBe("ask");
+    const tail = rule({ kind: "bashPrefix", prefix: "tail" });
+    expect(decide(req("bash", { command: "npm test 2>&1 | tail -20" }), policy("ask", [npmTest, tail])).action).toBe(
+      "allow",
+    );
+    expect(decide(req("bash", { command: "npm test >/dev/null 2>&1" }), policy("ask", [npmTest])).action).toBe("allow");
+  });
+
+  it("a tool rule for bash allows every command", () => {
+    const anyBash = rule({ kind: "tool", toolName: "bash" });
+    expect(decide(req("bash", { command: "echo $(id) > x" }), policy("ask", [anyBash])).action).toBe("allow");
+  });
+
+  it("workspace-scope allow rules count in a trusted workspace", () => {
+    const ws = rule({ kind: "bashPrefix", prefix: "npm test" }, "allow", "workspace");
+    expect(decide(req("bash", { command: "npm test" }), policy("acceptEdits", [ws])).action).toBe("allow");
+  });
+
+  it("shell matchers never match other tools", () => {
+    expect(matchRule(npmTest, req("edit", { path: "npm test" }))).toBe(false);
+    expect(matchRule(rule({ kind: "path", glob: "**" }), req("bash", { command: "ls" }))).toBe(false);
+  });
+});
+
+describe("decide: web", () => {
+  it("the query string is part of a URL's identity", () => {
+    expect(decide(req("web_fetch", { url: "https://example.com/docs?page=2" }), policy("ask")).action).toBe("allow");
+    expect(decide(req("web_fetch", { url: "https://EXAMPLE.com/docs/?page=2#top" }), policy("ask")).action).toBe(
+      "allow",
+    );
+    expect(decide(req("web_fetch", { url: "https://example.com/docs?page=3" }), policy("ask")).action).toBe("ask");
+    expect(decide(req("web_fetch", { url: "https://example.com/docs" }), policy("ask")).action).toBe("ask");
+  });
+
+  it("a domain rule covers the host and its subdomains only", () => {
+    const rules = [rule({ kind: "webDomain", domain: "example.org" })];
+    expect(decide(req("web_fetch", { url: "https://example.org/a?b=c" }), policy("ask", rules)).action).toBe("allow");
+    expect(decide(req("web_fetch", { url: "https://docs.example.org/" }), policy("ask", rules)).action).toBe("allow");
+    expect(decide(req("web_fetch", { url: "https://notexample.org/" }), policy("ask", rules)).action).toBe("ask");
+    expect(decide(req("web_fetch", { url: "https://example.org.evil.test/" }), policy("ask", rules)).action).toBe(
+      "ask",
+    );
+  });
+
+  it("local addresses follow the localFetch switch in every mode", () => {
+    const local = req("web_fetch", { url: "http://localhost:3000/" });
+    for (const mode of PERMISSION_MODES) {
+      expect(decide(local, policy(mode))).toMatchObject({ action: "deny", code: "privateAddress" });
+      expect(decide(local, policy(mode, [], { flags: { localFetch: "ask" } }))).toMatchObject({
+        action: "ask",
+        code: "privateAddress",
+      });
+    }
+    const always = { flags: { localFetch: "always" as const } };
+    expect(decide(local, policy("auto", [], always)).action).toBe("allow");
+    expect(decide(local, policy("ask", [], always)).action).toBe("ask");
+  });
+
+  it("a seen URL or a domain rule never unlocks a local address", () => {
+    const seen = new Set(extractUrlKeys("http://192.168.1.1/admin"));
+    const request = req("web_fetch", { url: "http://192.168.1.1/admin" }, { seenUrlKeys: seen });
+    const rules = [rule({ kind: "webDomain", domain: "192.168.1.1" })];
+    expect(decide(request, policy("ask", rules)).action).toBe("deny");
+  });
+
+  it("refuses URLs web_fetch cannot handle", () => {
+    for (const url of ["file:///etc/passwd", "ftp://example.com/x", "not a url", ""]) {
+      const decision = decide(req("web_fetch", { url }), policy("auto"));
+      expect(decision).toMatchObject({ action: "deny", code: "invalidRequest" });
+    }
+    expect(decide(req("web_fetch", {}), policy("auto")).action).toBe("deny");
+  });
+
+  it("web_search can be made to ask", () => {
+    const p = policy("ask", [], { flags: { autoApproveWebSearch: false } });
+    expect(decide(req("web_search", { query: "x" }), p).action).toBe("ask");
+    const withRule = policy("ask", [rule({ kind: "tool", toolName: "web_search" })], {
+      flags: { autoApproveWebSearch: false },
+    });
+    expect(decide(req("web_search", { query: "x" }), withRule).action).toBe("allow");
+  });
+});
+
+describe("classifyTool", () => {
+  it("knows the built-in tools", () => {
+    expect(classifyTool("read")).toBe("readOnly");
+    expect(classifyTool("grep")).toBe("readOnly");
+    expect(classifyTool("find")).toBe("readOnly");
+    expect(classifyTool("ls")).toBe("readOnly");
+    expect(classifyTool("read_mcp_resource")).toBe("readOnly");
+    expect(classifyTool("edit")).toBe("edit");
+    expect(classifyTool("write")).toBe("edit");
+    expect(classifyTool("bash")).toBe("shell");
+    expect(classifyTool("powershell")).toBe("shell");
+    expect(classifyTool("codemode")).toBe("orchestrator");
+    expect(classifyTool("tool_search")).toBe("orchestrator");
+    expect(classifyTool("web_search")).toBe("webSearch");
+    expect(classifyTool("web_fetch")).toBe("webFetch");
+  });
+
+  it("uses MCP hints, with missing hints meaning not read-only", () => {
+    expect(classifyTool("mcp__gh__search")).toBe("mcpOther");
+    expect(classifyTool("mcp__gh__search", {})).toBe("mcpOther");
+    expect(classifyTool("mcp__gh__search", { readOnlyHint: true })).toBe("mcpReadOnly");
+    expect(classifyTool("mcp__gh__search", { readOnlyHint: true, destructiveHint: true })).toBe("mcpOther");
+    expect(classifyTool("mcp__gh__search", { readOnlyHint: false, idempotentHint: true })).toBe("mcpOther");
+  });
+
+  it("treats other tools as unknown unless they declare themselves read-only", () => {
+    expect(classifyTool("todo")).toBe("unknown");
+    expect(classifyTool("todo", { readOnlyHint: true })).toBe("readOnly");
+    expect(classifyTool("Read")).toBe("unknown");
+  });
+
+  it("maps tool names to rendering kinds", () => {
+    expect(toolKindOf("bash")).toBe("bash");
+    expect(toolKindOf("powershell")).toBe("bash");
+    expect(toolKindOf("web_fetch")).toBe("webFetch");
+    expect(toolKindOf("tool_search")).toBe("toolSearch");
+    expect(toolKindOf("mcp__a__b")).toBe("mcp");
+    expect(toolKindOf("todo")).toBe("other");
+  });
+
+  it("splits MCP tool names", () => {
+    expect(parseMcpToolName("mcp__brave_search__brave_web_search")).toEqual({
+      server: "brave_search",
+      tool: "brave_web_search",
+    });
+    expect(parseMcpToolName("mcp__x")).toBeUndefined();
+    expect(parseMcpToolName("mcp____y")).toBeUndefined();
+    expect(parseMcpToolName("bash")).toBeUndefined();
+  });
+
+  it("prefers the authoritative server/tool split when given", () => {
+    const request = req("mcp__my__srv__do_it", {}, { mcp: { server: "my__srv", tool: "do_it" } });
+    expect(request.mcp).toEqual({ server: "my__srv", tool: "do_it" });
+  });
+});
+
+describe("splitBashCommand", () => {
+  const segments = (command: string) => splitBashCommand(command).segments;
+
+  it("splits on ; && || | |& and newlines", () => {
+    expect(segments("a; b && c || d | e |& f\ng")).toEqual(["a", "b", "c", "d", "e", "f", "g"]);
+    expect(segments("  ls -la  ")).toEqual(["ls -la"]);
+    expect(segments("")).toEqual([]);
+    expect(segments(" ;; \n ")).toEqual([]);
+  });
+
+  it("keeps separators inside quotes", () => {
+    expect(segments(`echo "a; b && c" | grep 'x | y'`)).toEqual([`echo "a; b && c"`, "grep 'x | y'"]);
+    expect(segments(`echo "it's; fine" ; ls`)).toEqual([`echo "it's; fine"`, "ls"]);
+    expect(segments(`echo $'a\\'; b' ; ls`)).toEqual([`echo $'a\\'; b'`, "ls"]);
+    expect(segments(`echo "say \\"hi; there\\"" && ls`)).toEqual([`echo "say \\"hi; there\\""`, "ls"]);
+  });
+
+  it("honors backslash escapes and line continuations", () => {
+    expect(segments("echo a\\;b ; ls")).toEqual(["echo a\\;b", "ls"]);
+    expect(segments("npm test \\\n  --run")).toEqual(["npm test   --run"]);
+    expect(splitBashCommand("echo \\$\\(date\\)").hasSubstitution).toBe(false);
+  });
+
+  it("drops comments", () => {
+    expect(segments("ls # then; rm -rf /")).toEqual(["ls"]);
+    expect(segments("# only a comment\nls")).toEqual(["ls"]);
+    expect(segments("echo a#b")).toEqual(["echo a#b"]);
+    expect(segments("echo '# not a comment' ; ls")).toEqual(["echo '# not a comment'", "ls"]);
+  });
+
+  it("flags command substitution, also inside double quotes", () => {
+    expect(splitBashCommand("echo $(date)").hasSubstitution).toBe(true);
+    expect(splitBashCommand("echo `date`").hasSubstitution).toBe(true);
+    expect(splitBashCommand('echo "now: $(date)"').hasSubstitution).toBe(true);
+    expect(splitBashCommand('echo "now: `date`"').hasSubstitution).toBe(true);
+    expect(splitBashCommand("diff <(ls a) <(ls b)").hasSubstitution).toBe(true);
+    expect(splitBashCommand("echo '$(date)'").hasSubstitution).toBe(false);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion is the input under test
+    expect(splitBashCommand("echo $HOME ${USER}").hasSubstitution).toBe(false);
+  });
+
+  it("flags file redirection but not fd duplication or /dev/null", () => {
+    for (const command of [
+      "ls > out.txt",
+      "ls >> out.txt",
+      "ls &> out.txt",
+      "sort < in.txt",
+      "cat <<EOF",
+      "cat <<< hi",
+      "ls >&out",
+      "ls 2> err.log",
+      "ls >| x",
+    ]) {
+      expect(splitBashCommand(command).hasRedirection, command).toBe(true);
+    }
+    for (const command of [
+      "ls 2>&1",
+      "ls >&2",
+      "ls > /dev/null",
+      "ls >/dev/null 2>&1",
+      "ls &>/dev/null",
+      "ls 2>/dev/null | wc -l",
+      "ls < /dev/null",
+      "exec 3<&-",
+    ]) {
+      expect(splitBashCommand(command).hasRedirection, command).toBe(false);
+    }
+    expect(splitBashCommand("echo 'a > b'").hasRedirection).toBe(false);
+    expect(splitBashCommand("ls >/dev/nullx").hasRedirection).toBe(true);
+  });
+
+  it("flags background jobs, grouping and unbalanced quotes", () => {
+    expect(splitBashCommand("sleep 5 &")).toMatchObject({ hasBackground: true, segments: ["sleep 5"] });
+    expect(splitBashCommand("a & b")).toMatchObject({ hasBackground: true, segments: ["a", "b"] });
+    expect(splitBashCommand("a && b").hasBackground).toBe(false);
+    expect(splitBashCommand("(cd x && ls)").hasGrouping).toBe(true);
+    expect(splitBashCommand("{ ls; pwd; }").hasGrouping).toBe(true);
+    expect(splitBashCommand("echo {a,b}").hasGrouping).toBe(false);
+    expect(splitBashCommand("echo 'oops").unbalanced).toBe(true);
+    expect(splitBashCommand('echo "oops').unbalanced).toBe(true);
+  });
+
+  it("sets alwaysAsk exactly when something is flagged", () => {
+    expect(splitBashCommand("git status && npm test 2>&1 | tail -5").alwaysAsk).toBe(false);
+    for (const command of ["echo $(id)", "ls > x", "ls &", "(ls)", "echo 'x"]) {
+      expect(splitBashCommand(command).alwaysAsk, command).toBe(true);
+    }
+  });
+});
+
+describe("isReadOnlyBash", () => {
+  it("accepts commands that only read", () => {
+    for (const command of [
+      "ls -la",
+      "cat package.json | jq .scripts",
+      "git status && git log --oneline -5",
+      "git diff HEAD~1 -- src",
+      "grep -rn TODO src 2>/dev/null | head -20",
+      "rg --files | wc -l",
+      "find . -name '*.ts' -newer package.json",
+      "npm ls --depth=0",
+      "node --version",
+      "python3 --version",
+      "curl -s https://example.com/api",
+      "sed -n '1,20p' README.md",
+      "env",
+      "printenv PATH",
+    ]) {
+      expect(isReadOnlyBash(command), command).toBe(true);
+    }
+  });
+
+  it("rejects commands that write, install, or run other programs", () => {
+    for (const command of [
+      "rm -rf node_modules",
+      "ls && rm x",
+      "npm install",
+      "npm test",
+      "git commit -m x",
+      "git checkout main",
+      "git branch -D old",
+      "git branch -m new",
+      "git remote add origin x",
+      "echo hi > file.txt",
+      "cat a >> b",
+      "cat $(which node)",
+      "find . -name '*.log' -delete",
+      "find . -exec node x.js {} +",
+      "fd -x node {}",
+      "curl -o out.bin https://example.com",
+      "curl -sSLo out.bin https://example.com",
+      "curl -X POST https://example.com",
+      "curl -d @secret https://example.com",
+      "sort -o out.txt in.txt",
+      "awk 'BEGIN{system(\"id\")}'",
+      "env node script.js",
+      "xargs cat",
+      "ls | xargs rm",
+      "node script.js",
+      "./run.sh --version",
+      "sudo ls",
+      "ls &",
+      "(ls)",
+      "",
+      "   ",
+    ]) {
+      expect(isReadOnlyBash(command), command).toBe(false);
+    }
+  });
+});
+
+describe("paths", () => {
+  it("normalizes POSIX paths", () => {
+    expect(normalizePath("/a/b/../c/./d/")).toBe("/a/c/d");
+    expect(normalizePath("/../..")).toBe("/");
+    expect(normalizePath("/")).toBe("/");
+    expect(normalizePath("a/../../b")).toBe("../b");
+    expect(normalizePath("a/..")).toBe(".");
+  });
+
+  it("normalizes Windows paths", () => {
+    expect(normalizePath("c:\\Users\\me\\..\\you\\file.txt")).toBe("C:/Users/you/file.txt");
+    expect(normalizePath("C:\\")).toBe("C:/");
+    expect(normalizePath("C:\\..\\x")).toBe("C:/x");
+    expect(normalizePath("\\\\server\\share\\dir\\..\\f")).toBe("//server/share/f");
+  });
+
+  it("treats backslash as a plain character on POSIX", () => {
+    // "x\y" is one directory name here; converting it to a separator would hide the escape.
+    expect(resolveToolPath("x\\y/../../etc", "/ws", "/home/u")).toBe("/etc");
+    expect(isPathInside("/ws", resolveToolPath("x\\y/../../etc", "/ws", "/home/u"))).toBe(false);
+  });
+
+  it("resolves tool paths the way Pi does", () => {
+    expect(resolveToolPath("src/a.ts", "/ws", "/home/u")).toBe("/ws/src/a.ts");
+    expect(resolveToolPath("@src/a.ts", "/ws", "/home/u")).toBe("/ws/src/a.ts");
+    expect(resolveToolPath("../other/a.ts", "/ws", "/home/u")).toBe("/other/a.ts");
+    expect(resolveToolPath("~/notes.md", "/ws", "/home/u")).toBe("/home/u/notes.md");
+    expect(resolveToolPath("~", "/ws", "/home/u")).toBe("/home/u");
+    expect(resolveToolPath("/abs/x", "/ws", "/home/u")).toBe("/abs/x");
+    expect(resolveToolPath("file:///tmp/a%20b.txt", "/ws", "/home/u")).toBe("/tmp/a b.txt");
+    expect(resolveToolPath("a\u00A0b.txt", "/ws", "/home/u")).toBe("/ws/a b.txt");
+  });
+
+  it("resolves tool paths on Windows", () => {
+    const cwd = "C:\\work\\proj";
+    const home = "C:\\Users\\me";
+    expect(resolveToolPath("src\\a.ts", cwd, home)).toBe("C:/work/proj/src/a.ts");
+    expect(resolveToolPath("..\\..\\Windows\\x", cwd, home)).toBe("C:/Windows/x");
+    expect(resolveToolPath("D:\\other\\x", cwd, home)).toBe("D:/other/x");
+    expect(resolveToolPath("/c/Users/me/x", cwd, home)).toBe("C:/Users/me/x");
+    expect(resolveToolPath("\\tmp\\x", cwd, home)).toBe("C:/tmp/x");
+    expect(resolveToolPath("~\\notes.md", cwd, home)).toBe("C:/Users/me/notes.md");
+  });
+
+  it("computes containment, case-insensitively only on Windows", () => {
+    expect(relativePath("/ws", "/ws/src/a.ts")).toBe("src/a.ts");
+    expect(relativePath("/ws", "/ws")).toBe("");
+    expect(relativePath("/ws", "/wsx/a")).toBeUndefined();
+    expect(relativePath("/ws", "/WS/a")).toBeUndefined();
+    expect(relativePath("/", "/etc/hosts")).toBe("etc/hosts");
+    expect(relativePath("C:\\Work", "c:\\work\\Src\\a.ts")).toBe("Src/a.ts");
+    expect(isPathInside("C:\\work", "D:\\work\\a")).toBe(false);
+  });
+
+  it("describes paths against the workspace folders", () => {
+    const multi: RequestContext = {
+      cwd: "/ws/app",
+      home: "/home/u",
+      workspaceFolders: ["/ws/app", "/ws/lib", "/ws/app/packages/core"],
+    };
+    expect(describePath("src/a.ts", multi)).toEqual({
+      absolute: "/ws/app/src/a.ts",
+      insideWorkspace: true,
+      workspaceRelative: "src/a.ts",
+      isProtected: false,
+    });
+    expect(describePath("../lib/b.ts", multi)).toMatchObject({ insideWorkspace: true, workspaceRelative: "b.ts" });
+    expect(describePath("packages/core/x.ts", multi).workspaceRelative).toBe("x.ts");
+    expect(describePath("../../etc/x", multi)).toEqual({
+      absolute: "/etc/x",
+      insideWorkspace: false,
+      isProtected: false,
+    });
+    expect(describePath("~/.ssh/config", multi)).toMatchObject({ insideWorkspace: false, isProtected: true });
+  });
+
+  it("marks protected paths, whatever their case", () => {
+    for (const path of [
+      ".env",
+      ".env.local",
+      "packages/api/.env",
+      ".git/hooks/pre-commit",
+      ".GIT/config",
+      ".pi/settings.json",
+      ".vscode/tasks.json",
+      ".npmrc",
+    ]) {
+      expect(describePath(path, ctx).isProtected, path).toBe(true);
+    }
+    for (const path of ["src/env.ts", ".github/workflows/ci.yml", ".gitignore", "environment.md", "a.env"]) {
+      expect(describePath(path, ctx).isProtected, path).toBe(false);
+    }
+    expect(describePath(".env", { ...ctx, protectedGlobs: [] }).isProtected).toBe(false);
+    expect(describePath("infra/prod.tf", { ...ctx, protectedGlobs: ["infra/**"] }).isProtected).toBe(true);
+  });
+});
+
+describe("globs", () => {
+  it("matches * within a segment, ** across segments, ? one character", () => {
+    expect(globToRegExp("src/*.ts").test("src/a.ts")).toBe(true);
+    expect(globToRegExp("src/*.ts").test("src/x/a.ts")).toBe(false);
+    expect(globToRegExp("src/**").test("src/x/y/a.ts")).toBe(true);
+    expect(globToRegExp("src/**").test("srcx/a.ts")).toBe(false);
+    expect(globToRegExp("**/test/**").test("test/a.ts")).toBe(true);
+    expect(globToRegExp("**/test/**").test("/ws/pkg/test/a.ts")).toBe(true);
+    expect(globToRegExp("**/*.md").test("README.md")).toBe(true);
+    expect(globToRegExp("a?.ts").test("ab.ts")).toBe(true);
+    expect(globToRegExp("a?.ts").test("a/.ts")).toBe(false);
+    expect(globToRegExp("*").test("a.ts")).toBe(true);
+    expect(globToRegExp("*").test("src/a.ts")).toBe(false);
+  });
+
+  it("treats regular-expression characters literally and supports escapes", () => {
+    expect(globToRegExp("a+(b).[c]").test("a+(b).[c]")).toBe(true);
+    expect(globToRegExp("a.ts").test("axts")).toBe(false);
+    expect(globToRegExp(escapeGlob("we*ird?.ts")).test("we*ird?.ts")).toBe(true);
+    expect(globToRegExp(escapeGlob("we*ird?.ts")).test("weXird1.ts")).toBe(false);
+    expect(globToRegExp("SRC/**", { caseInsensitive: true }).test("src/a.ts")).toBe(true);
+  });
+});
+
+describe("urls", () => {
+  it("recognizes local and private hosts by name", () => {
+    for (const host of [
+      "localhost",
+      "LOCALHOST",
+      "api.localhost",
+      "127.0.0.1",
+      "127.1.2.3",
+      "10.0.0.5",
+      "172.16.0.1",
+      "172.31.255.255",
+      "192.168.1.1",
+      "169.254.169.254",
+      "100.64.0.1",
+      "0.0.0.0",
+      "224.0.0.1",
+      "[::1]",
+      "::1",
+      "[fd12:3456::1]",
+      "[fe80::1%25en0]",
+      "[::ffff:127.0.0.1]",
+      "[::ffff:7f00:1]",
+      "[::ffff:c0a8:101]",
+      "router",
+      "nas.local",
+      "build.internal",
+      "",
+    ]) {
+      expect(isPrivateHost(host), host).toBe(true);
+    }
+    for (const host of [
+      "example.com",
+      "8.8.8.8",
+      "172.32.0.1",
+      "192.169.1.1",
+      "100.128.0.1",
+      "[2606:4700::1111]",
+      "[::ffff:808:808]",
+      "localhost.example.com",
+    ]) {
+      expect(isPrivateHost(host), host).toBe(false);
+    }
+  });
+
+  it("describes URLs, normalizing numeric host forms through the URL parser", () => {
+    expect(describeUrl("https://Example.com:8443/a?b=1#c")).toEqual({
+      href: "https://example.com:8443/a?b=1#c",
+      scheme: "https",
+      host: "example.com",
+      privateAddress: false,
+      seen: false,
+    });
+    expect(describeUrl("http://2130706433/")?.privateAddress).toBe(true);
+    expect(describeUrl("http://0x7f.1/")?.privateAddress).toBe(true);
+    expect(describeUrl("nope")).toBeUndefined();
+  });
+
+  it("builds provenance keys", () => {
+    expect(urlKey("https://Example.com/a/?x=1#frag")).toBe("https://example.com/a?x=1");
+    expect(urlKey("https://example.com")).toBe("https://example.com/");
+    expect(urlKey("https://example.com:8443/a")).toBe("https://example.com:8443/a");
+    expect(urlKey("nope")).toBeUndefined();
+    expect(extractUrlKeys("Read https://a.example/x, then (https://b.example/y?z=1). Not ftp://c.example/.")).toEqual([
+      "https://a.example/x",
+      "https://b.example/y?z=1",
+    ]);
+  });
+});
+
+describe("suggestRules", () => {
+  const matchers = (request: ApprovalRequest) => suggestRules(request).map((s) => s.match);
+
+  it("offers the directory and the file for an edit", () => {
+    expect(matchers(req("edit", { path: "src/ui/App.tsx" }))).toEqual([
+      { kind: "path", glob: "src/ui/**" },
+      { kind: "path", glob: "src/ui/App.tsx" },
+    ]);
+    expect(matchers(req("write", { path: "README.md", content: "" }))).toEqual([
+      { kind: "path", glob: "*" },
+      { kind: "path", glob: "README.md" },
+    ]);
+    expect(matchers(req("edit", { path: "/tmp/out/a*.txt" }))).toEqual([
+      { kind: "path", glob: "/tmp/out/**" },
+      { kind: "path", glob: "/tmp/out/a\\*.txt" },
+    ]);
+  });
+
+  it("suggested edit rules actually match the request, and not a sibling tree", () => {
+    const request = req("edit", { path: "src/ui/App.tsx" });
+    const [dir, file] = suggestRules(request).map((s, i) => toRule(s.match, { id: `s${i}`, scope: "session" }));
+    expect(dir && matchRule(dir, request)).toBe(true);
+    expect(file && matchRule(file, request)).toBe(true);
+    expect(dir && matchRule(dir, req("edit", { path: "src/ui/parts/Button.tsx" }))).toBe(true);
+    expect(dir && matchRule(dir, req("edit", { path: "src/core/a.ts" }))).toBe(false);
+    expect(file && matchRule(file, req("edit", { path: "src/ui/Other.tsx" }))).toBe(false);
+  });
+
+  it("offers nothing for protected paths", () => {
+    expect(matchers(req("write", { path: ".env", content: "" }))).toEqual([]);
+  });
+
+  it("offers the exact command, plus a prefix for well-known subcommand CLIs", () => {
+    expect(matchers(req("bash", { command: "npm test -- --run a.test.ts" }))).toEqual([
+      { kind: "bashExact", command: "npm test -- --run a.test.ts" },
+      { kind: "bashPrefix", prefix: "npm test" },
+    ]);
+    expect(matchers(req("bash", { command: "npm run build" }))).toContainEqual({
+      kind: "bashPrefix",
+      prefix: "npm run build",
+    });
+    expect(matchers(req("bash", { command: "git status" }))).toContainEqual({
+      kind: "bashPrefix",
+      prefix: "git status",
+    });
+    expect(matchers(req("bash", { command: "pytest tests/test_a.py -k x" }))).toContainEqual({
+      kind: "bashPrefix",
+      prefix: "pytest",
+    });
+  });
+
+  it("offers only the exact command when a prefix would be too broad", () => {
+    for (const command of [
+      "rm -rf build",
+      "git push origin main",
+      "node script.js",
+      "FOO=1 npm test",
+      "npm run",
+      "docker run -it x",
+      "cd pkg && npm test",
+    ]) {
+      expect(matchers(req("bash", { command })), command).toEqual([{ kind: "bashExact", command }]);
+    }
+    expect(matchers(req("powershell", { command: "git status" }))).toEqual([
+      { kind: "bashExact", command: "git status" },
+    ]);
+  });
+
+  it("offers nothing for shell lines that always ask", () => {
+    expect(matchers(req("bash", { command: "npm test > out.txt" }))).toEqual([]);
+    expect(matchers(req("bash", { command: "echo $(id)" }))).toEqual([]);
+  });
+
+  it("offers the tool, then the server, for MCP", () => {
+    expect(matchers(req("mcp__github__create_issue", {}))).toEqual([
+      { kind: "mcpTool", server: "github", tool: "create_issue" },
+      { kind: "mcpServer", server: "github" },
+    ]);
+  });
+
+  it("offers the domain for web_fetch, never for local addresses", () => {
+    expect(matchers(req("web_fetch", { url: "https://docs.example.org/a?b=1" }))).toEqual([
+      { kind: "webDomain", domain: "docs.example.org" },
+    ]);
+    expect(matchers(req("web_fetch", { url: "http://localhost:3000/" }))).toEqual([]);
+  });
+
+  it("offers a tool rule for unknown tools and nothing for read-only ones", () => {
+    expect(matchers(req("deploy", {}))).toEqual([{ kind: "tool", toolName: "deploy" }]);
+    expect(matchers(req("read", { path: "a.ts" }))).toEqual([]);
+    expect(matchers(req("codemode", {}))).toEqual([]);
+  });
+
+  it("offers nothing in plan mode or an untrusted workspace", () => {
+    const request = req("bash", { command: "npm test" });
+    expect(suggestRules(request, { mode: "plan", workspaceTrusted: true })).toEqual([]);
+    expect(suggestRules(request, { mode: "ask", workspaceTrusted: false })).toEqual([]);
+    expect(suggestRules(request, { mode: "ask", workspaceTrusted: true })).toHaveLength(2);
+  });
+
+  it("every suggestion, once accepted for the session, lets the same call through", () => {
+    for (const request of [
+      req("edit", { path: "src/a.ts" }),
+      req("edit", { path: "/tmp/x/a.ts" }),
+      req("bash", { command: "npm test" }),
+      req("bash", { command: "cd pkg && make test" }),
+      req("mcp__github__create_issue", {}),
+      req("web_fetch", { url: "https://docs.example.org/a" }),
+      req("deploy", {}),
+    ]) {
+      expect(decide(request, policy("ask")).action).toBe("ask");
+      for (const [i, suggestion] of suggestRules(request).entries()) {
+        const accepted = toRule(suggestion.match, { id: `s${i}`, scope: "session", createdAt: 1 });
+        expect(decide(request, policy("ask", [accepted])).action, suggestion.label.text).toBe("allow");
+      }
+    }
+  });
+
+  it("describes matchers as data the UI can localize", () => {
+    expect(describeMatcher({ kind: "bashPrefix", prefix: "npm test" })).toEqual({
+      key: "rule.bashPrefix",
+      params: { prefix: "npm test" },
+      text: "commands starting with: npm test",
+    });
+    expect(describeMatcher({ kind: "mcpTool", server: "gh", tool: "x" }).params).toEqual({ server: "gh", tool: "x" });
+    expect(suggestRules(req("edit", { path: "src/a.ts" }))[0]?.label).toEqual({
+      key: "rule.path",
+      params: { glob: "src/**" },
+      text: "edits to src/**",
+    });
+  });
+});
+
+describe("model-facing reasons", () => {
+  it("words a rejection by what was rejected", () => {
+    expect(userRejectedReason({ toolClass: "edit" })).toBe("The user rejected this edit.");
+    expect(userRejectedReason({ toolClass: "shell" })).toBe("The user rejected this command.");
+    expect(userRejectedReason({ toolClass: "webFetch" })).toBe("The user rejected this web request.");
+    expect(userRejectedReason({ toolClass: "mcpOther" })).toBe("The user rejected this tool call.");
+  });
+
+  it("appends trimmed user feedback and caps its length", () => {
+    expect(userRejectedReason({ toolClass: "edit" }, "  keep the old name  ")).toBe(
+      "The user rejected this edit. User feedback: keep the old name",
+    );
+    expect(userRejectedReason({ toolClass: "edit" }, "   ")).toBe("The user rejected this edit.");
+    const long = userRejectedReason({ toolClass: "edit" }, "x".repeat(5000));
+    expect(long.length).toBeLessThan(2100);
+    expect(long.endsWith("…")).toBe(true);
+  });
+
+  it("explains plan mode and missing decisions", () => {
+    expect(planModeReason({ toolClass: "edit" })).toContain("Plan mode is active");
+    expect(planModeReason({ toolClass: "shell" })).toContain("read-only shell commands");
+    expect(planModeReason({ toolClass: "unknown" })).toContain("not available");
+    expect(noDecisionReason("cancelled")).toContain("cancelled");
+    expect(noDecisionReason("unavailable")).toContain("did not answer");
+    expect(decide(req("edit", { path: "a.ts" }), policy("plan")).modelReason).toBe(
+      planModeReason({ toolClass: "edit" }),
+    );
+  });
+});
+
+describe("createApprovalRequest", () => {
+  it("carries ids, class and the relevant detail", () => {
+    const request = createApprovalRequest(
+      { toolCallId: "call-9/2", parentToolCallId: "call-9", toolName: "bash", input: { command: "ls" } },
+      ctx,
+    );
+    expect(request).toEqual({
+      toolCallId: "call-9/2",
+      parentToolCallId: "call-9",
+      toolName: "bash",
+      input: { command: "ls" },
+      toolClass: "shell",
+      command: "ls",
+      shell: "bash",
+    });
+  });
+
+  it("tolerates malformed input", () => {
+    expect(req("edit", null).path).toBeUndefined();
+    expect(req("edit", { path: 42 }).path).toBeUndefined();
+    expect(req("bash", "ls").command).toBeUndefined();
+    expect(decide(req("bash", {}), policy("ask")).action).toBe("ask");
+    expect(decide(req("bash", {}), policy("plan")).action).toBe("deny");
+  });
+});

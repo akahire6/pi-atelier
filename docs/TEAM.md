@@ -57,9 +57,12 @@ Import shared code as `@shared/...` (alias for `src/shared/...`). Relative impor
 - Formatting and lint: Biome (2 spaces, double quotes, 120 columns). Run it on your own paths only.
 - Identifiers, comments and docs in English. Names come from `src/shared/identity.ts`
   (`piAtelier.*` for commands/settings/context keys, `pia` for the bridge).
-- **User-facing strings are localized** (English + Japanese). Host: `vscode.l10n.t("…")`. Webview: the `t()` helper in
-  `src/webview/platform`. Never hard-code UI text. Text that the _model_ reads (tool descriptions, tool results,
-  block reasons) is English only and is not localized.
+- **User-facing strings are localized** (English + Japanese). Host: `vscode.l10n.t("…")`. Webview: exactly
+  `import * as l10n from "@vscode/l10n";` then `l10n.t("literal text", …args)`. The extractor follows that import shape
+  only: a bare `t()`, a named `{ t }` import or any wrapper is silently **not** extracted. Never hard-code UI text.
+  Text that the _model_ reads (tool descriptions, tool results, block reasons) is English only and is not localized.
+- **Line separators**: never type the escape sequences for U+2028 / U+2029 in source. Tooling can turn them into the raw
+  characters and break the file. Build them with `String.fromCharCode(0x2028)` / `String.fromCharCode(0x2029)`.
 - **Transparency**: never add hidden content to what the model sees. Anything we inject must be visible in the chat.
 - **Never write under `~/.pi/agent/`** without showing the user a diff and getting explicit consent.
 - Keep `vscode` out of logic: put logic in modules that take their dependencies as arguments, and keep files that
