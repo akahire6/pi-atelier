@@ -23,6 +23,7 @@ import {
 import type { ApplyResult, ConfigProposal } from "@shared/proposals";
 import type { McpImportCandidate, McpServerVM, McpTab } from "@shared/protocol/settings";
 import * as vscode from "vscode";
+import { showErrorMessage, showInformationMessage, showWarningMessage, withProgress } from "../../notifications";
 import type { Logger } from "../../ports";
 import { parsePastedServers, splitCommandLine } from "./drafts";
 import type { McpProposalError, ProposalOutcome } from "./edits";
@@ -450,7 +451,7 @@ class McpUi {
   }
 
   async refresh(): Promise<void> {
-    const status = await vscode.window.withProgress(
+    const status = await withProgress(
       {
         location: vscode.ProgressLocation.Notification,
         title: vscode.l10n.t("Checking MCP servers (connects to each enabled server)…"),
@@ -464,12 +465,12 @@ class McpUi {
           : status.failure === "timeout"
             ? vscode.l10n.t("pi mcp list did not finish in time.")
             : vscode.l10n.t("pi mcp list printed something unexpected. See the log for details.");
-      void vscode.window.showWarningMessage(message);
+      void showWarningMessage(message);
       return;
     }
     const failed = status.list.servers.filter((s) => s.enabled && s.state !== "connected");
     if (failed.length > 0 || status.list.errors.length > 0) {
-      void vscode.window.showWarningMessage(
+      void showWarningMessage(
         vscode.l10n.t(
           "MCP: {0} of {1} enabled servers are not connected; {2} configuration errors.",
           failed.length,
@@ -592,11 +593,13 @@ class McpUi {
       case "sign-out": {
         const send = this.deps.slashCommandSender?.();
         const result = await this.service.signOut(server.name, send ? { sendSlashCommand: send } : {});
-        void vscode.window.showInformationMessage(result.message || vscode.l10n.t("Signed out of {0}.", server.name));
+        // Pi's own output goes to the log, not into the notification (audit B-2).
+        if (result.message) this.deps.logger.info(`mcp: sign-out of ${server.name}: ${result.message}`);
+        void showInformationMessage(vscode.l10n.t("Signed out of {0}.", server.name));
         return;
       }
       case "error":
-        await vscode.window.showErrorMessage(vscode.l10n.t("MCP server {0}", server.name), {
+        await showErrorMessage(vscode.l10n.t("MCP server {0}", server.name), {
           modal: true,
           detail: server.error ?? "",
         });
@@ -606,7 +609,7 @@ class McpUi {
         return;
       case "remove": {
         const remove = vscode.l10n.t("Remove");
-        const answer = await vscode.window.showWarningMessage(
+        const answer = await showWarningMessage(
           vscode.l10n.t("Remove the MCP server {0}?", server.name),
           { modal: true },
           remove,
@@ -863,7 +866,7 @@ class McpUi {
     if (!text) return;
     const parsed = parsePastedServers(text);
     if (!parsed.ok) {
-      void vscode.window.showErrorMessage(
+      void showErrorMessage(
         parsed.reason === "invalid-name"
           ? vscode.l10n.t('"{0}": names may contain only letters, digits, _ and -.', parsed.detail ?? "")
           : vscode.l10n.t("That is not an MCP server entry."),
@@ -941,7 +944,7 @@ class McpUi {
         if (!service) return undefined;
         const addCommand = `security add-generic-password -U -a "$USER" -s ${service} -w`;
         const openTerminal = vscode.l10n.t("Add it in a terminal");
-        const answer = await vscode.window.showInformationMessage(
+        const answer = await showInformationMessage(
           vscode.l10n.t("Add the secret to your Keychain once with: {0}", addCommand),
           { modal: true, detail: vscode.l10n.t("The command asks for the value without echoing it.") },
           openTerminal,
@@ -992,7 +995,7 @@ class McpUi {
   /** A variable a server refers to is missing: store it in SecretStorage. */
   private async provideVariable(variable: string): Promise<void> {
     if (!isStorableVariableName(variable)) {
-      void vscode.window.showWarningMessage(
+      void showWarningMessage(
         vscode.l10n.t(
           "Pi Atelier never sets {0} in Pi's environment: it changes how Pi or the tools it runs behave. Change the server to use another variable.",
           variable,
@@ -1010,9 +1013,7 @@ class McpUi {
     });
     if (!value) return;
     await this.service.storeSecret(variable, value);
-    void vscode.window.showInformationMessage(
-      vscode.l10n.t("{0} is stored. Chats that use it restart to get it.", variable),
-    );
+    void showInformationMessage(vscode.l10n.t("{0} is stored. Chats that use it restart to get it.", variable));
   }
 
   // -- presets and import ------------------------------------------------------------------------------
@@ -1020,12 +1021,12 @@ class McpUi {
   async addBraveSearch(): Promise<void> {
     const tab = await this.service.tab();
     if (tab.replacedBy) {
-      void vscode.window.showWarningMessage(proposalErrorText({ kind: "read-only", replacedBy: tab.replacedBy }));
+      void showWarningMessage(proposalErrorText({ kind: "read-only", replacedBy: tab.replacedBy }));
       return;
     }
     const preset = BRAVE_SEARCH_MCP_PRESET;
     if (tab.presets.find((p) => p.id === preset.id)?.installed) {
-      void vscode.window.showInformationMessage(vscode.l10n.t("Brave Search is already configured."));
+      void showInformationMessage(vscode.l10n.t("Brave Search is already configured."));
       return;
     }
     const choices: Record<string, McpSecretChoice | undefined> = {};
@@ -1042,14 +1043,14 @@ class McpUi {
   async importServers(): Promise<void> {
     const tab = await this.service.tab();
     if (tab.replacedBy) {
-      void vscode.window.showWarningMessage(proposalErrorText({ kind: "read-only", replacedBy: tab.replacedBy }));
+      void showWarningMessage(proposalErrorText({ kind: "read-only", replacedBy: tab.replacedBy }));
       return;
     }
     // This QuickPick runs in the host: it may use the unredacted entries (literal values, suggested URLs), which the
     // settings webview never gets.
     const candidates = this.service.scanImports().map((vm): McpImportCandidate => this.service.candidate(vm.id) ?? vm);
     if (candidates.length === 0) {
-      void vscode.window.showInformationMessage(
+      void showInformationMessage(
         vscode.l10n.t("No MCP servers found in Claude Code, Claude Desktop, Cursor, VS Code, Copilot or Cline."),
       );
       return;
@@ -1189,7 +1190,7 @@ class McpUi {
         secrets,
       });
       if (result.errors.length > 0) {
-        void vscode.window.showWarningMessage(
+        void showWarningMessage(
           vscode.l10n.t(
             "Not imported: {0}",
             result.errors
@@ -1210,7 +1211,7 @@ class McpUi {
 
   private async signIn(name: string): Promise<void> {
     const send = this.deps.slashCommandSender?.();
-    const outcome = await vscode.window.withProgress(
+    const outcome = await withProgress(
       {
         location: vscode.ProgressLocation.Notification,
         title: send
@@ -1226,16 +1227,14 @@ class McpUi {
     );
     if (outcome.via === "session") return;
     if (outcome.ok) {
-      void vscode.window.showInformationMessage(
+      void showInformationMessage(
         outcome.alreadySignedIn
           ? vscode.l10n.t("Already signed in to {0}.", name)
           : vscode.l10n.t("Signed in to {0}.", name),
       );
       void this.service.refreshStatus();
     } else {
-      void vscode.window.showErrorMessage(
-        `${vscode.l10n.t("Sign-in to {0} failed.", name)} ${outcome.message.split("\n").slice(-1)[0] ?? ""}`,
-      );
+      void showErrorMessage(vscode.l10n.t("Sign-in to {0} failed. The Pi Atelier log has the details.", name));
       this.deps.logger.warn(`mcp: sign-in output: ${outcome.message}`);
     }
   }
@@ -1244,7 +1243,7 @@ class McpUi {
 
   async confirmRollback(errors: string[]): Promise<boolean> {
     const undo = vscode.l10n.t("Undo the change");
-    const answer = await vscode.window.showWarningMessage(
+    const answer = await showWarningMessage(
       vscode.l10n.t("Pi reports problems with the file just written."),
       { modal: true, detail: errors.join("\n") },
       undo,
@@ -1264,10 +1263,10 @@ class McpUi {
     const outcome = await pending;
     if (!outcome.ok) {
       if (outcome.error.kind === "no-change") return false;
-      void vscode.window.showErrorMessage(proposalErrorText(outcome.error));
+      void showErrorMessage(proposalErrorText(outcome.error));
       return false;
     }
-    const applied = await vscode.window.withProgress(
+    const applied = await withProgress(
       { location: vscode.ProgressLocation.Window, title: vscode.l10n.t("MCP: applying…") },
       () =>
         this.service.apply(outcome.proposal, {
@@ -1276,13 +1275,13 @@ class McpUi {
         }),
     );
     if (!applied.result.ok) {
-      if (applied.rolledBack) void vscode.window.showInformationMessage(vscode.l10n.t("The change was undone."));
+      if (applied.rolledBack) void showInformationMessage(vscode.l10n.t("The change was undone."));
       else if (applied.result.reason === "stale")
-        void vscode.window.showWarningMessage(
+        void showWarningMessage(
           vscode.l10n.t("The file changed on disk in the meantime. Nothing was written; try again."),
         );
       else if (applied.result.reason !== "declined")
-        void vscode.window.showErrorMessage(
+        void showErrorMessage(
           vscode.l10n.t("Could not write the file: {0}", applied.result.message ?? applied.result.reason),
         );
       return false;
@@ -1304,11 +1303,12 @@ class McpUi {
       if (listed.state === "connected") continue;
       if (listed.state === "needs-auth") {
         const signIn = vscode.l10n.t("Sign in");
-        const answer = await vscode.window.showInformationMessage(vscode.l10n.t("{0} needs a sign-in.", name), signIn);
+        const answer = await showInformationMessage(vscode.l10n.t("{0} needs a sign-in.", name), signIn);
         if (answer === signIn) await this.signIn(name);
       } else if (listed.enabled) {
-        void vscode.window.showWarningMessage(
-          vscode.l10n.t("{0} was added but did not connect: {1}", name, listed.error?.split("\n")[0] ?? listed.state),
+        this.deps.logger.warn(`mcp: ${name} did not connect: ${listed.error ?? listed.state}`);
+        void showWarningMessage(
+          vscode.l10n.t("{0} was added but did not connect. The Pi Atelier log has the details.", name),
         );
       }
     }
@@ -1319,7 +1319,7 @@ class McpUi {
     const { name, scope, tools } = recommendation;
     if (!recommendation.recommendation.pickTools) {
       const direct = vscode.l10n.t("Declare them directly (recommended)");
-      const answer = await vscode.window.showInformationMessage(
+      const answer = await showInformationMessage(
         vscode.l10n.t(
           "{0} has {1} tools: {2}. It is hidden from the model until you choose how its tools are offered.",
           name,
@@ -1339,7 +1339,7 @@ class McpUi {
       return;
     }
     const pick = vscode.l10n.t("Choose tools");
-    const answer = await vscode.window.showInformationMessage(
+    const answer = await showInformationMessage(
       vscode.l10n.t(
         "{0} has {1} tools. Small local models do best with a few directly declared tools: pick the ones you need.",
         name,
@@ -1354,7 +1354,7 @@ class McpUi {
     try {
       await vscode.window.showTextDocument(vscode.Uri.file(file));
     } catch {
-      void vscode.window.showWarningMessage(vscode.l10n.t("{0} does not exist yet.", file));
+      void showWarningMessage(vscode.l10n.t("{0} does not exist yet.", file));
     }
   }
 }

@@ -273,7 +273,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       beforeAllow: (gate) => this.history?.beforeAllow(gate),
       readOnlyShell: (toolCallId) => this.history?.noteReadOnlyShell(toolCallId),
       editableProposals: () => typeof this.deps.actions.closeDiff === "function",
-      onAsk: (vm) => this.notifyIfHidden({ kind: "approvalWaiting", tool: vm.toolName, summary: vm.title }),
+      onAsk: (vm) => this.notifyIfHidden({ kind: "approvalWaiting", tool: vm.toolName }),
       stopRun: () => void this.stop(),
       newId: () => this.deps.randomHex(8),
     });
@@ -674,7 +674,8 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     this.recordCrash({ error, stderrTail });
     // Someone may be waiting for the run in another editor: say that it ended.
     if (wasBusy && !this.store.isVisible) {
-      this.deps.actions.notifyNotice({ kind: "processCrashed", detail: lastLine(stderrTail) || error }, this.key);
+      // The exit code or signal only: stderr is the process's own text (audit B-2); the chat shows it.
+      this.deps.actions.notifyNotice({ kind: "processCrashed", detail: error }, this.key);
     }
   }
 
@@ -1707,11 +1708,6 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
 /** Modes the user may pick: all of them in a trusted workspace, only `ask` and `plan` otherwise (core.md §10.4). */
 function modesFor(trusted: boolean): PermissionMode[] {
   return trusted ? [...PERMISSION_MODES] : ["ask", "plan"];
-}
-
-function lastLine(text: string): string {
-  const lines = text.trim().split(/\r?\n/);
-  return lines[lines.length - 1]?.trim() ?? "";
 }
 
 function maxAutoAllow(a: BridgeAutoAllow, b: BridgeAutoAllow): BridgeAutoAllow {

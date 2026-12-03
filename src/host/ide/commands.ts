@@ -5,6 +5,7 @@
 import { NS } from "@shared/identity";
 import type { Intent } from "@shared/protocol/intents";
 import * as vscode from "vscode";
+import { showInformationMessage } from "../notifications";
 import type { IntentResult } from "../ports";
 import type { ChatHub, ChatSurface } from "../webview/chatHub";
 import { displayPath, referenceText } from "./paths";
@@ -63,7 +64,7 @@ export function registerIdeCommands(deps: IdeCommandDeps): vscode.Disposable[] {
       const editor = vscode.window.activeTextEditor;
       const document = editor?.document;
       if (!editor || !isFileDocument(document)) {
-        void vscode.window.showInformationMessage(vscode.l10n.t("Select some text in a file to add it to the chat."));
+        void showInformationMessage(vscode.l10n.t("Select some text in a file to add it to the chat."));
         return;
       }
       const surface = await chat();
@@ -83,7 +84,7 @@ export function registerIdeCommands(deps: IdeCommandDeps): vscode.Disposable[] {
         if (isFileDocument(active)) targets = [active.uri];
       }
       if (targets.length === 0) {
-        void vscode.window.showInformationMessage(vscode.l10n.t("Select a file to add to the chat."));
+        void showInformationMessage(vscode.l10n.t("Select a file to add to the chat."));
         return;
       }
       const surface = await chat();
@@ -104,7 +105,7 @@ export function registerIdeCommands(deps: IdeCommandDeps): vscode.Disposable[] {
 
     register(IDE_COMMANDS.addTerminalSelectionToChat, async () => {
       if (!vscode.window.activeTerminal) {
-        void vscode.window.showInformationMessage(vscode.l10n.t("Select text in a terminal to add it to the chat."));
+        void showInformationMessage(vscode.l10n.t("Select text in a terminal to add it to the chat."));
         return;
       }
       const surface = await chat();
@@ -117,9 +118,7 @@ export function registerIdeCommands(deps: IdeCommandDeps): vscode.Disposable[] {
       const editor = vscode.window.activeTextEditor;
       const document = editor?.document;
       if (!editor || !isFileDocument(document)) {
-        void vscode.window.showInformationMessage(
-          vscode.l10n.t("Open a file in the editor to mention it in the chat."),
-        );
+        void showInformationMessage(vscode.l10n.t("Open a file in the editor to mention it in the chat."));
         return;
       }
       const surface = await chat();

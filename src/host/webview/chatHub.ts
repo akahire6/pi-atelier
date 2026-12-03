@@ -7,6 +7,7 @@ import path from "node:path";
 import { NS, PRODUCT_NAME } from "@shared/identity";
 import type { UiPrefKey } from "@shared/protocol/intents";
 import * as vscode from "vscode";
+import { showWarningMessage } from "../notifications";
 import type { ChatSession, Logger } from "../ports";
 import { prefLocalIntent, type UiState, WebviewLink, type WebviewLinkOptions, type WebviewPort } from "./link";
 import { type ChatRegistry, SIDEBAR_SLOT } from "./registry";
@@ -278,7 +279,7 @@ export class ChatHub implements vscode.Disposable {
     const current = target.link.session;
     if (current?.busy) {
       const stop = vscode.l10n.t("Stop and Open");
-      const choice = await vscode.window.showWarningMessage(
+      const choice = await showWarningMessage(
         vscode.l10n.t("The agent is still working in the side bar chat. Stop it and open the other session there?"),
         { modal: true },
         stop,
@@ -304,7 +305,7 @@ export class ChatHub implements vscode.Disposable {
     const current = target.link.session;
     if (current?.busy) {
       const stop = vscode.l10n.t("Stop and Start New");
-      const choice = await vscode.window.showWarningMessage(
+      const choice = await showWarningMessage(
         vscode.l10n.t("The agent is still working in this chat. Stop it and start a new session?"),
         { modal: true },
         stop,

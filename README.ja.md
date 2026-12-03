@@ -344,7 +344,7 @@ Pi は MCP に標準で対応しています。Pi Atelier はその設定(`~/.pi
 | 設定 | 既定値 | 説明 |
 | --- | --- | --- |
 | `piAtelier.approval.defaultMode` | `ask` | 新しいチャットの承認モード。信頼されていないワークスペースでは `ask` と `plan` だけが使えます。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。値: `ask`、`acceptEdits`、`auto`、`plan` |
-| `piAtelier.approval.notifyWhenHidden` | `true` | チャットが表示されていないときにエージェントが判断を求めたら通知する。 |
+| `piAtelier.approval.notifyWhenHidden` | `true` | チャットが表示されていないときにエージェントが判断を求めたら通知する。通知にはツール名だけを出し、コマンドやパスはチャットに表示する。 |
 | `piAtelier.checkpoints.enabled` | `true` | エージェントがファイルを変更する前に内容を保存し、変更を巻き戻せるようにする。オンの間は全自動モードでも編集が Pi Atelier を経由する(確認なしで実行される点は変わらない)。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。 |
 
 **Pi**

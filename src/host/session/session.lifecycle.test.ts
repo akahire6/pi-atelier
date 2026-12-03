@@ -297,7 +297,7 @@ describe("visibility", () => {
     await h.settle(500);
     expect(h.mirror.batches).toBe(batches);
     expect(h.actions.calls.find((c) => c.name === "notifyNotice")?.args).toEqual([
-      { kind: "approvalWaiting", tool: "bash", summary: "npm test" },
+      { kind: "approvalWaiting", tool: "bash" },
       "k1",
     ]);
     const resyncs = h.mirror.resyncs;

@@ -2,10 +2,12 @@
 // Thin adapter; the link policy and the terminal command line are tested in ./webview/helpers.
 
 import { NS } from "@shared/identity";
+import { safeNoticeText } from "@shared/noticeText";
 import type { SettingsTab } from "@shared/protocol/intents";
 import * as vscode from "vscode";
 import { createDialogEditor } from "./diff/dialogEditor";
 import { createDiffEditor, diffEditorSupported } from "./diff/editor";
+import { showErrorMessage, showInformationMessage, showWarningMessage } from "./notifications";
 import type {
   DiffRequest,
   HostActions,
@@ -55,17 +57,16 @@ function listLines(items: readonly string[], max: number): string {
   return items.slice(0, max).join("\n") + (items.length > max ? "\n…" : "");
 }
 
-/** Localized text and severity of a notice. Raw fields (tool, path, command, stderr) are inserted as they are. */
+/** Localized text and severity of a notice, safe to show: no link syntax, invisible characters as labels (B-2). */
 export function noticeMessage(notice: HostNotice): { level: "info" | "warning" | "error"; message: string } {
+  const { level, message } = noticeText(notice);
+  return { level, message: safeNoticeText(message) };
+}
+
+function noticeText(notice: HostNotice): { level: "info" | "warning" | "error"; message: string } {
   switch (notice.kind) {
     case "approvalWaiting":
-      return {
-        level: "info",
-        message:
-          notice.summary.trim() === "" || notice.summary === notice.tool
-            ? vscode.l10n.t("Pi is waiting for your approval: {0}", notice.tool)
-            : vscode.l10n.t("Pi is waiting for your approval: {0} {1}", notice.tool, notice.summary),
-      };
+      return { level: "info", message: vscode.l10n.t("Pi is waiting for your approval: {0}", notice.tool) };
     case "dialogWaiting":
       return { level: "info", message: vscode.l10n.t("A Pi extension is waiting for your answer: {0}", notice.title) };
     case "processCrashed":
@@ -142,7 +143,7 @@ export function createHostActions(deps: HostActionsDeps): HostActionsHandle {
       const shown = files.slice(0, 10).join("\n") + (files.length > 10 ? "\n…" : "");
       const overwrite = vscode.l10n.t("Overwrite");
       const keep = vscode.l10n.t("Keep Their Changes");
-      const choice = await vscode.window.showWarningMessage(
+      const choice = await showWarningMessage(
         files.length === 1
           ? vscode.l10n.t("1 file changed outside the agent after this checkpoint.")
           : vscode.l10n.t("{0} files changed outside the agent after this checkpoint.", files.length),
@@ -172,7 +173,7 @@ export function createHostActions(deps: HostActionsDeps): HostActionsHandle {
           "“Only This Chat's Changes” keeps what the other chats did, except in files this chat changed as well.",
         ),
       ].join("\n\n");
-      const choice = await vscode.window.showWarningMessage(
+      const choice = await showWarningMessage(
         chats.length === 1
           ? vscode.l10n.t(
               "Rewinding the code to this message also undoes what another chat changed in this folder after it.",
@@ -190,7 +191,7 @@ export function createHostActions(deps: HostActionsDeps): HostActionsHandle {
 
     reportRewindUnsafe(files: string[]) {
       const shown = files.slice(0, 5).join(", ") + (files.length > 5 ? ", …" : "");
-      void vscode.window.showWarningMessage(
+      void showWarningMessage(
         files.length === 1
           ? vscode.l10n.t(
               "1 file cannot be restored safely and was left alone: {0}. It is binary or larger than 5 MB, so its current content could not be saved first.",
@@ -242,11 +243,7 @@ export function createHostActions(deps: HostActionsDeps): HostActionsHandle {
       if (recentNotices.has(message)) return;
       recentNotices.set(message, at);
       const show =
-        level === "error"
-          ? vscode.window.showErrorMessage
-          : level === "warning"
-            ? vscode.window.showWarningMessage
-            : vscode.window.showInformationMessage;
+        level === "error" ? showErrorMessage : level === "warning" ? showWarningMessage : showInformationMessage;
       const reveal = vscode.l10n.t("Show");
       void Promise.resolve(show(message, reveal)).then(
         (choice) => {

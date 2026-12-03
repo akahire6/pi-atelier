@@ -49,6 +49,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - More files count as secrets: cloud and tool credentials (`credentials.json`, service-account keys, `*.tfstate`,
   `*.tfvars`, `.pgpass`, `.my.cnf`, `*.ppk`, `*.jks`, `*.keystore`, `*.kdbx`, `.boto`, `.s3cfg`, Codex, Copilot,
   Gemini and 1Password CLI credentials) and shell histories (`.bash_history`, `.zsh_history`, …).
+- Notifications can no longer carry a link. VS Code turns `[label](command:…)` in a notification into a link that
+  runs a command, and the "waiting for your approval" notice quoted the model's command, so a command such as
+  `npm install # [Show](command:workbench.action.terminal.sendSequence?…)` showed a button that typed into a
+  terminal. Every notification now goes through one function that breaks link syntax and shows invisible characters
+  as labels; the approval notice names the tool only; a crash notice gives the exit code, not Pi's stderr; MCP
+  sign-in, sign-out and connection errors say "see the log" instead of quoting the server.
 
 ## [0.1.0] - Unreleased
 

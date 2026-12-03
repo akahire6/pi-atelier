@@ -30,6 +30,7 @@ import {
 import type { ApplyResult, ConfigProposal } from "@shared/proposals";
 import type { ConfigFileInfo, EndpointVM } from "@shared/protocol/settings";
 import * as vscode from "vscode";
+import { showErrorMessage, showInformationMessage, showWarningMessage, withProgress } from "../../notifications";
 import type { Logger } from "../../ports";
 import { type AgentPaths, agentPaths, resolveAgentDir } from "../agentDir";
 import { type ConfigFileSnapshot, readConfigFile, type ValidationOutcome } from "../config/apply";
@@ -473,7 +474,7 @@ async function autoDetect(api: ModelServicesApi, log: Logger): Promise<void> {
     if (!first) return;
     const add = vscode.l10n.t("Add…");
     const never = vscode.l10n.t("Don't Look Again");
-    const choice = await vscode.window.showInformationMessage(
+    const choice = await showInformationMessage(
       vscode.l10n.t(
         "Found {0} at {1} with {2} model(s). Add it to Pi?",
         describeKind(first.kind),
@@ -496,7 +497,7 @@ interface EndpointItem extends vscode.QuickPickItem {
 }
 
 async function runDetectCommand(api: ModelServicesApi, log: Logger): Promise<void> {
-  const endpoints = await vscode.window.withProgress(
+  const endpoints = await withProgress(
     { location: vscode.ProgressLocation.Notification, title: vscode.l10n.t("Looking for local model servers…") },
     () => api.detect(),
   );
@@ -550,7 +551,7 @@ async function runDetectCommand(api: ModelServicesApi, log: Logger): Promise<voi
     endpoint = await api.setEndpointKey(endpoint.origin, key);
   }
   if (endpoint?.status !== "ok") {
-    void vscode.window.showWarningMessage(
+    void showWarningMessage(
       vscode.l10n.t("No OpenAI-compatible model server answered at {0}.", endpoint?.origin ?? ""),
     );
     return;
@@ -611,23 +612,19 @@ async function addFromEndpoint(api: ModelServicesApi, endpoint: EndpointVM, log:
         : result.alreadyConfigured.length > 0
           ? vscode.l10n.t("Already configured: {0}", result.alreadyConfigured.join(", "))
           : vscode.l10n.t("Nothing to add.");
-    void vscode.window.showInformationMessage(message);
+    void showInformationMessage(message);
     return;
   }
   const applied = await api.review(result.proposal);
   if (!applied.ok) {
     if (applied.reason === "stale") {
-      void vscode.window.showWarningMessage(
-        vscode.l10n.t("models.json changed while the diff was open. Run the command again."),
-      );
+      void showWarningMessage(vscode.l10n.t("models.json changed while the diff was open. Run the command again."));
     } else if (applied.reason !== "declined") {
-      void vscode.window.showErrorMessage(
-        vscode.l10n.t("models.json was not changed: {0}", applied.message ?? applied.reason),
-      );
+      void showErrorMessage(vscode.l10n.t("models.json was not changed: {0}", applied.message ?? applied.reason));
     }
     return;
   }
-  void vscode.window.showInformationMessage(
+  void showInformationMessage(
     vscode.l10n.t("Added to models.json as provider {0}. Chats pick it up after a model refresh.", result.providerId),
   );
   log.info(`[models] added ${modelIds.length} model(s) from ${endpoint.origin} as ${result.providerId}`);
@@ -636,7 +633,7 @@ async function addFromEndpoint(api: ModelServicesApi, endpoint: EndpointVM, log:
   for (const tuning of await api.tuning()) {
     if (!modelIds.some((id) => tuning.modelKey === `${result.providerId}/${id}`)) continue;
     const yes = vscode.l10n.t("Review Change");
-    const choice = await vscode.window.showInformationMessage(
+    const choice = await showInformationMessage(
       vscode.l10n.t(
         "{0} has a {1}-token context. Pi's default compaction settings would compact again and again. Use reserve {2} / keep recent {3} for this model?",
         tuning.modelKey,
@@ -695,7 +692,7 @@ async function askKeyReference(origin: string): Promise<string | undefined> {
 async function runHealthCommand(api: ModelServicesApi, preferred: ModelKey | undefined, log: Logger): Promise<void> {
   const { models } = await api.configured();
   if (models.length === 0) {
-    void vscode.window.showInformationMessage(vscode.l10n.t("No models are configured in models.json."));
+    void showInformationMessage(vscode.l10n.t("No models are configured in models.json."));
     return;
   }
   let key = preferred && models.some((m) => m.key === preferred) ? preferred : undefined;
@@ -712,7 +709,7 @@ async function runHealthCommand(api: ModelServicesApi, preferred: ModelKey | und
   const deep = vscode.l10n.t("Run Deep Check");
   switch (health.state) {
     case "ok": {
-      const choice = await vscode.window.showInformationMessage(
+      const choice = await showInformationMessage(
         vscode.l10n.t("{0} is reachable ({1} ms).", modelKey, health.latencyMs ?? "?"),
         deep,
       );
@@ -721,7 +718,7 @@ async function runHealthCommand(api: ModelServicesApi, preferred: ModelKey | und
     }
     case "ctx-drift": {
       const update = vscode.l10n.t("Update models.json");
-      const choice = await vscode.window.showWarningMessage(
+      const choice = await showWarningMessage(
         vscode.l10n.t(
           "{0}: the server runs a {1}-token context but models.json declares {2}.",
           modelKey,
@@ -734,27 +731,27 @@ async function runHealthCommand(api: ModelServicesApi, preferred: ModelKey | und
       const model = models.find((m) => m.key === modelKey);
       const outcome = await api.proposeEdit(modelKey, driftChanges(model ?? {}, health.actual));
       if (outcome.ok) await api.review(outcome.proposal);
-      else void vscode.window.showWarningMessage(errorText(outcome));
+      else void showWarningMessage(errorText(outcome));
       return;
     }
     case "loading":
-      void vscode.window.showInformationMessage(vscode.l10n.t("{0}: the server is still loading the model.", modelKey));
+      void showInformationMessage(vscode.l10n.t("{0}: the server is still loading the model.", modelKey));
       return;
     case "auth-failed":
-      void vscode.window.showWarningMessage(vscode.l10n.t("{0}: the server refused the API key.", modelKey));
+      void showWarningMessage(vscode.l10n.t("{0}: the server refused the API key.", modelKey));
       return;
     case "unreachable":
-      void vscode.window.showWarningMessage(
+      void showWarningMessage(
         vscode.l10n.t("{0}: no answer from the server. If it runs through an SSH tunnel, check the tunnel.", modelKey),
       );
       return;
     default:
-      void vscode.window.showWarningMessage(vscode.l10n.t("{0} was not found in models.json.", modelKey));
+      void showWarningMessage(vscode.l10n.t("{0} was not found in models.json.", modelKey));
   }
 }
 
 async function runDeepCheck(api: ModelServicesApi, modelKey: ModelKey, _log: Logger): Promise<void> {
-  const result = await vscode.window.withProgress(
+  const result = await withProgress(
     {
       location: vscode.ProgressLocation.Notification,
       title: vscode.l10n.t("Sending two short requests to {0}…", modelKey),
@@ -776,11 +773,11 @@ async function runDeepCheck(api: ModelServicesApi, modelKey: ModelKey, _log: Log
     const text = result.ok
       ? vscode.l10n.t("{0}: deep check passed ({1}).", modelKey, summary)
       : vscode.l10n.t("{0}: deep check found problems: {1}", modelKey, result.error ?? summary);
-    void (result.ok ? vscode.window.showInformationMessage(text) : vscode.window.showWarningMessage(text));
+    void (result.ok ? showInformationMessage(text) : showWarningMessage(text));
     return;
   }
   const review = vscode.l10n.t("Review Suggested Changes");
-  const choice = await vscode.window.showWarningMessage(
+  const choice = await showWarningMessage(
     vscode.l10n.t(
       "{0}: the server needs different compatibility settings ({1}).",
       modelKey,
@@ -794,5 +791,5 @@ async function runDeepCheck(api: ModelServicesApi, modelKey: ModelKey, _log: Log
     result.suggestions.map((s) => s.field),
   );
   if (outcome.ok) await api.review(outcome.proposal);
-  else void vscode.window.showWarningMessage(errorText(outcome));
+  else void showWarningMessage(errorText(outcome));
 }

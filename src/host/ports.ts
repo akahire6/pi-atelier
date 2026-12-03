@@ -436,15 +436,15 @@ export type RewindScopeChoice = "all" | "thisChat" | "cancel";
 
 /**
  * Something about a chat that deserves a native notification. The session sends data only; the VS Code layer
- * turns each kind into localized text and offers a button that reveals the chat. Raw fields (tool names, paths,
- * commands, stderr) are shown as they are and never translated.
+ * turns each kind into localized text and offers a button that reveals the chat. Notifications never quote what the
+ * model, a tool or another process wrote beyond a name (security audit 2026-12-03, B-2): the chat shows the rest.
  */
 export type HostNotice =
-  /** A tool call waits for approval. `summary` is the dock title: a path, a command, a URL, `server › tool`. */
-  | { kind: "approvalWaiting"; tool: string; summary: string }
+  /** A tool call waits for approval. Only the tool's name: the command, path or URL is in the approval dock. */
+  | { kind: "approvalWaiting"; tool: string }
   /** A dialog from a Pi extension waits for an answer. `title` is the extension's own text. */
   | { kind: "dialogWaiting"; title: string }
-  /** The Pi process stopped unexpectedly during a run. `detail` is the exit code / signal or the stderr tail. */
+  /** The Pi process stopped unexpectedly during a run. `detail` is the exit code or signal, never stderr. */
   | { kind: "processCrashed"; detail: string }
   /** Workspace trust was granted while Pi was running: project resources load when Pi starts again. */
   | { kind: "trustGranted" };

@@ -477,6 +477,18 @@ agrees **[code]** `PI/dist/core/extensions/types.d.ts` (`ToolCallEventResult.ter
 | `auto`                       | on          | `nonWrites`                    |
 | `auto`                       | off         | `all`                          |
 
+### 5.7 Notifications
+
+When the chat is hidden and a run needs the user (`piAtelier.approval.notifyWhenHidden`), the host shows a native
+notification with a button that reveals the chat (`HostNotice`, src/host/actions.ts). VS Code reads
+`[label](command:…)` in a notification message as a link that runs the command with the given arguments, in
+Restricted Mode too, so notifications never quote what the model or another process wrote (security audit
+2026-12-03, B-2): the approval notice names the tool only, a crash notice gives the exit code or signal, and MCP
+errors point to the log. Every `showInformationMessage`, `showWarningMessage`, `showErrorMessage` and `withProgress`
+in src/host goes through src/host/notifications.ts, which passes the message, a modal's `detail` and progress text
+through `safeNoticeText` (src/shared/noticeText.ts: no `](`, invisible characters as labels); a test keeps direct
+calls out.
+
 ---
 
 ## 6. Diff approval before a file is written

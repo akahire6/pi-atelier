@@ -5,6 +5,7 @@
 
 import { DIFF_SCHEME, NS } from "@shared/identity";
 import * as vscode from "vscode";
+import { showInformationMessage } from "../notifications";
 import type { DiffRequest, Logger } from "../ports";
 import { DiffDocuments, type OpenDiff } from "./documents";
 
@@ -171,7 +172,7 @@ export function createDiffEditor(deps: { logger: Logger }): DiffEditor {
   const decide = async (accept: boolean, resource: unknown) => {
     const diff = targetDiff(resource);
     if (!diff?.proposal || diff.decided) {
-      void vscode.window.showInformationMessage(vscode.l10n.t("This diff has no proposal waiting for a decision."));
+      void showInformationMessage(vscode.l10n.t("This diff has no proposal waiting for a decision."));
       return;
     }
     let text: string | undefined;

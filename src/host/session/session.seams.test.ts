@@ -198,9 +198,10 @@ describe("notices", () => {
     h.conn.crash({ stderrTail: "TypeError: x\n    at main (cli.js:1:1)\nFatal: out of memory" });
     await h.settle();
     expect(h.actions.notices()).toEqual([
-      { kind: "approvalWaiting", tool: "bash", summary: "deploy.sh" },
+      { kind: "approvalWaiting", tool: "bash" },
       { kind: "dialogWaiting", title: "Really deploy?" },
-      { kind: "processCrashed", detail: "Fatal: out of memory" },
+      // The exit code or signal only: stderr stays in the chat (audit B-2).
+      { kind: "processCrashed", detail: expect.stringMatching(/^(exit|signal):/) },
     ]);
     expect(h.actions.calls.every((c) => c.name !== "notifyNotice" || c.args[1] === "k1")).toBe(true);
   });

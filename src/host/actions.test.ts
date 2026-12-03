@@ -45,10 +45,10 @@ afterEach(() => {
 });
 
 describe("noticeMessage", () => {
-  it("turns each notice into a sentence with the raw details inserted", () => {
+  it("turns each notice into a sentence that names what waits, never the command (audit B-2)", () => {
     const cases: [HostNotice, string, string][] = [
-      [{ kind: "approvalWaiting", tool: "bash", summary: "npm test" }, "info", "approval: bash npm test"],
-      [{ kind: "approvalWaiting", tool: "mcp__x__y", summary: "mcp__x__y" }, "info", "approval: mcp__x__y"],
+      [{ kind: "approvalWaiting", tool: "bash" }, "info", "approval: bash"],
+      [{ kind: "approvalWaiting", tool: "mcp__x__y" }, "info", "approval: mcp__x__y"],
       [{ kind: "dialogWaiting", title: "Deploy?" }, "info", "answer: Deploy?"],
       [{ kind: "processCrashed", detail: "exit:1" }, "error", "unexpectedly: exit:1"],
       [{ kind: "trustGranted" }, "info", "next time Pi starts"],
@@ -143,5 +143,23 @@ describe("createHostActions", () => {
     expect(buttons).toEqual(["Restore All", "Only This Chat's Changes"]);
     expect(await ask("Restore All")).toBe("all");
     expect(await ask(undefined)).toBe("cancel");
+  });
+});
+
+describe("noticeMessage and links (audit B-2)", () => {
+  it("breaks link syntax in what an extension or a process wrote", () => {
+    const crash = noticeMessage({
+      kind: "processCrashed",
+      detail: "Error: [Open log](command:workbench.action.reloadWindow)",
+    });
+    const dialog = noticeMessage({
+      kind: "dialogWaiting",
+      title: "Pick one [here](command:workbench.action.openSettings)",
+    });
+    for (const { message } of [crash, dialog]) {
+      expect(message).not.toContain("](");
+      expect(message).toContain("command:");
+    }
+    expect(dialog.message).toContain("Pick one [here] (command:workbench.action.openSettings)");
   });
 });

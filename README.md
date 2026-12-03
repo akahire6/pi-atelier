@@ -335,7 +335,7 @@ keys, permission rules) are in **Pi Atelier: Open Settings**.
 | Setting | Default | Description |
 | --- | --- | --- |
 | `piAtelier.approval.defaultMode` | `ask` | Approval mode of new chats. In an untrusted workspace only `ask` and `plan` are available. Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it. Values: `ask`, `acceptEdits`, `auto`, `plan` |
-| `piAtelier.approval.notifyWhenHidden` | `true` | Show a notification when the agent needs your decision while the chat is not visible. |
+| `piAtelier.approval.notifyWhenHidden` | `true` | Show a notification when the agent needs your decision while the chat is not visible. The notification names the tool only; the command or path is in the chat. |
 | `piAtelier.checkpoints.enabled` | `true` | Save files before the agent changes them, so that changes can be rewound. While this is on, edits pass through Pi Atelier in the Auto mode too (they still run without asking). Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it. |
 
 **Pi**

@@ -5,6 +5,7 @@ import type { PermissionMode } from "@shared/protocol/common";
 import type { Intent, ReplyErrorCode } from "@shared/protocol/intents";
 import * as vscode from "vscode";
 import { IDE_COMMANDS, registerIdeCommands } from "../ide/commands";
+import { showErrorMessage, showInformationMessage, showWarningMessage } from "../notifications";
 import type { HostActions, IntentResult, Logger } from "../ports";
 import type { ChatHub, ChatSurface } from "./chatHub";
 import { nextInCycle } from "./helpers";
@@ -85,7 +86,7 @@ export function registerChatCommands(deps: ChatCommandDeps): vscode.Disposable[]
   const { hub, actions, logger } = deps;
 
   const noChat = () => {
-    void vscode.window.showInformationMessage(vscode.l10n.t("Open a Pi Atelier chat first."));
+    void showInformationMessage(vscode.l10n.t("Open a Pi Atelier chat first."));
   };
 
   /** Runs an intent on a chat (the target chat by default) and reports a failure. */
@@ -106,7 +107,7 @@ export function registerChatCommands(deps: ChatCommandDeps): vscode.Disposable[]
     }
     if (!result.ok) {
       logger.warn(`command ${intent.kind} failed: ${result.error.code}: ${result.error.message}`);
-      void vscode.window.showWarningMessage(errorText(result.error.code));
+      void showWarningMessage(errorText(result.error.code));
     }
     return result;
   };
@@ -117,7 +118,7 @@ export function registerChatCommands(deps: ChatCommandDeps): vscode.Disposable[]
         await handler(...args);
       } catch (err) {
         logger.error(`command ${id} failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
-        void vscode.window.showErrorMessage(errorText("failed"));
+        void showErrorMessage(errorText("failed"));
       }
     });
 

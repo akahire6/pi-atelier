@@ -15,6 +15,7 @@ import path from "node:path";
 import { NS } from "@shared/identity";
 import { type ApplyResult, type ConfigProposal, isProposalEmpty, type ProposalSummaryItem } from "@shared/proposals";
 import * as vscode from "vscode";
+import { showWarningMessage } from "../../notifications";
 import type { Logger } from "../../ports";
 import { type ApplyOptions, applyProposal } from "./apply";
 
@@ -123,7 +124,7 @@ export class ProposalConsent implements vscode.Disposable {
       vscode.l10n.t("The Pi CLI reads the same file, so this also changes how pi behaves in a terminal."),
       vscode.l10n.t("A backup of the current file is kept in the extension's storage."),
     ].join("\n");
-    const choice = await vscode.window.showWarningMessage(
+    const choice = await showWarningMessage(
       vscode.l10n.t("Save these changes to {0}?", proposal.target.path),
       { modal: true, detail },
       save,

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { NS } from "@shared/identity";
 import type { ReplyErrorCode, SummarizeMode } from "@shared/protocol/intents";
 import * as vscode from "vscode";
+import { showErrorMessage, showInformationMessage, showWarningMessage, withProgress } from "../notifications";
 import type { IntentResult, Logger, PiLauncher } from "../ports";
 import type { ChatHub } from "../webview/chatHub";
 import type { ChatLocationPref } from "../webview/settingsMap";
@@ -105,7 +106,7 @@ export function registerViewCommands(deps: ViewCommandDeps): vscode.Disposable[]
         await handler(...args);
       } catch (err) {
         logger.error(`command ${id} failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
-        void vscode.window.showErrorMessage(errorText("failed"));
+        void showErrorMessage(errorText("failed"));
       }
     });
 
@@ -117,9 +118,7 @@ export function registerViewCommands(deps: ViewCommandDeps): vscode.Disposable[]
 
   const exists = (summary: SessionSummary): boolean => {
     if (fs.existsSync(summary.file)) return true;
-    void vscode.window.showWarningMessage(
-      vscode.l10n.t("The session file {0} no longer exists.", tildify(summary.file)),
-    );
+    void showWarningMessage(vscode.l10n.t("The session file {0} no longer exists.", tildify(summary.file)));
     void index.refreshFile(summary.file);
     return false;
   };
@@ -212,24 +211,24 @@ export function registerViewCommands(deps: ViewCommandDeps): vscode.Disposable[]
 
   const focusedSession = () => {
     const session = tree.session;
-    if (!session) void vscode.window.showInformationMessage(vscode.l10n.t("Open a Pi Atelier chat first."));
+    if (!session) void showInformationMessage(vscode.l10n.t("Open a Pi Atelier chat first."));
     return session;
   };
 
   const report = (result: IntentResult, notAvailable: string, notInChat?: string): boolean => {
     const outcome = classifyIntent(result);
     if (outcome === "notAvailable") {
-      void vscode.window.showInformationMessage(notAvailable);
+      void showInformationMessage(notAvailable);
       return false;
     }
     if (outcome === "notInChat" && notInChat) {
       if (!result.ok) logger.info(`session tree action: ${result.error.message}`);
-      void vscode.window.showInformationMessage(notInChat);
+      void showInformationMessage(notInChat);
       return false;
     }
     if ((outcome === "failed" || outcome === "notInChat") && !result.ok) {
       logger.warn(`session tree action failed: ${result.error.code}: ${result.error.message}`);
-      void vscode.window.showWarningMessage(errorText(result.error.code));
+      void showWarningMessage(errorText(result.error.code));
       return false;
     }
     return outcome === "done";
@@ -285,12 +284,12 @@ export function registerViewCommands(deps: ViewCommandDeps): vscode.Disposable[]
       if (!name || name === summary.name) return;
       if (!findChatFor(chats, summary.file) && !fs.existsSync(summary.cwd)) {
         // Pi opens a session only in its own working directory.
-        void vscode.window.showWarningMessage(
+        void showWarningMessage(
           vscode.l10n.t("Pi cannot open this session because its folder {0} no longer exists.", tildify(summary.cwd)),
         );
         return;
       }
-      const outcome = await vscode.window.withProgress(
+      const outcome = await withProgress(
         { location: vscode.ProgressLocation.Notification, title: vscode.l10n.t("Renaming the session…") },
         () =>
           renameSession(
@@ -301,14 +300,10 @@ export function registerViewCommands(deps: ViewCommandDeps): vscode.Disposable[]
       if (!outcome.ok) {
         if (outcome.via === "chat") {
           logger.warn(`rename through the chat failed: ${outcome.error.code}: ${outcome.error.message}`);
-          void vscode.window.showWarningMessage(
-            vscode.l10n.t("Could not rename the session: {0}", errorText(outcome.error.code)),
-          );
+          void showWarningMessage(vscode.l10n.t("Could not rename the session: {0}", errorText(outcome.error.code)));
         } else {
           logger.error(`rename through a short-lived Pi failed: ${outcome.error.message}`);
-          void vscode.window.showErrorMessage(
-            vscode.l10n.t("Could not rename the session: {0}", firstLine(outcome.error.message)),
-          );
+          void showErrorMessage(vscode.l10n.t("Could not rename the session: {0}", firstLine(outcome.error.message)));
         }
       }
       await index.refreshFile(summary.file);
@@ -318,7 +313,7 @@ export function registerViewCommands(deps: ViewCommandDeps): vscode.Disposable[]
       const summary = await sessionArg(arg);
       if (!summary) return;
       if (findChatFor(chats, summary.file)) {
-        void vscode.window.showWarningMessage(
+        void showWarningMessage(
           vscode.l10n.t(
             "This session is open in a chat. Start a new session in that chat or close it, then delete the session.",
           ),
@@ -327,7 +322,7 @@ export function registerViewCommands(deps: ViewCommandDeps): vscode.Disposable[]
       }
       if (!exists(summary)) return;
       const trash = vscode.l10n.t("Move to Trash");
-      const choice = await vscode.window.showWarningMessage(
+      const choice = await showWarningMessage(
         vscode.l10n.t("Delete the session “{0}”?", sessionLabel(summary)),
         { modal: true, detail: vscode.l10n.t("The session file is moved to the trash: {0}", tildify(summary.file)) },
         trash,
@@ -342,7 +337,7 @@ export function registerViewCommands(deps: ViewCommandDeps): vscode.Disposable[]
         logger.error(
           `could not move ${summary.file} to the trash: ${err instanceof Error ? err.message : String(err)}`,
         );
-        void vscode.window.showErrorMessage(
+        void showErrorMessage(
           vscode.l10n.t(
             "Could not move the session to the trash: {0}",
             firstLine(err instanceof Error ? err.message : String(err)),

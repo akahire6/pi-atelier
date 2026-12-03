@@ -6,6 +6,7 @@ import { NS } from "@shared/identity";
 import type { WebKeyStatus, WebTestResult } from "@shared/protocol/settings";
 import { WEB_ENV, WEB_PROVIDER_NAMES, WEB_PROVIDERS, type WebProviderId, type WebSettings } from "@shared/web";
 import * as vscode from "vscode";
+import { showErrorMessage, showInformationMessage, withProgress } from "../../notifications";
 import type { Logger } from "../../ports";
 import { buildWebLaunchEnv, isKeyedWebProvider, SecretStore, webKeyStatus } from "../secrets";
 import { type ConfigGet, normalizeHttpUrl, readWebSettings, WEB_SETTING_KEYS, WEB_SETTINGS_SECTION } from "./settings";
@@ -188,7 +189,7 @@ export function activateWebServices(context: vscode.ExtensionContext, deps: WebS
       if (value.trim() === "") {
         if (!statuses[provider].set || statuses[provider].source !== "secret-storage") return;
         await clearKey(provider);
-        void vscode.window.showInformationMessage(vscode.l10n.t("Removed the {0} API key.", name));
+        void showInformationMessage(vscode.l10n.t("Removed the {0} API key.", name));
         return;
       }
       await setKey(provider, value);
@@ -213,7 +214,7 @@ export function activateWebServices(context: vscode.ExtensionContext, deps: WebS
 
     if (provider !== settings.provider) {
       const use = vscode.l10n.t("Use {0}", name);
-      const answer = await vscode.window.showInformationMessage(
+      const answer = await showInformationMessage(
         vscode.l10n.t(
           "Use {0} for web search? The current provider is {1}.",
           name,
@@ -225,28 +226,26 @@ export function activateWebServices(context: vscode.ExtensionContext, deps: WebS
         await section().update(WEB_SETTING_KEYS.provider, provider, vscode.ConfigurationTarget.Global);
       }
     }
-    void vscode.window.showInformationMessage(
-      vscode.l10n.t("Saved. New chats use it; restart a running chat to apply it there."),
-    );
+    void showInformationMessage(vscode.l10n.t("Saved. New chats use it; restart a running chat to apply it there."));
   };
 
   // ---- piAtelier.testWebSearch ------------------------------------------------------------------
   const testCommand = async (): Promise<void> => {
     const provider = settingsNow().provider;
     const name = WEB_PROVIDER_NAMES[provider];
-    const result = await vscode.window.withProgress(
+    const result = await withProgress(
       { location: vscode.ProgressLocation.Notification, title: vscode.l10n.t("Testing web search with {0}…", name) },
       () => test(provider),
     );
     if (result.state === "ok") {
-      void vscode.window.showInformationMessage(
+      void showInformationMessage(
         vscode.l10n.t("Web search works: {0} answered in {1} ms.", name, String(result.latencyMs ?? 0)),
       );
       return;
     }
     const setKeyLabel = vscode.l10n.t("Set API key");
     const actions = result.message === "no-key" || result.message === "unauthorized" ? [setKeyLabel] : [];
-    const answer = await vscode.window.showErrorMessage(
+    const answer = await showErrorMessage(
       vscode.l10n.t("Web search test failed: {0}", describeTestFailure(provider, result.message)),
       ...actions,
     );
@@ -260,7 +259,7 @@ export function activateWebServices(context: vscode.ExtensionContext, deps: WebS
         await run(...args);
       } catch (error) {
         logger.error(`web: ${label} failed: ${error instanceof Error ? error.message : String(error)}`);
-        void vscode.window.showErrorMessage(vscode.l10n.t("The web search command failed. See the log for details."));
+        void showErrorMessage(vscode.l10n.t("The web search command failed. See the log for details."));
       }
     };
 
