@@ -105,6 +105,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Judging a shell command takes bounded time: a read-only line of more than 16 KiB or more than 256 paths asks
   instead of being checked path by path (100 000 operands took about 20 seconds of the extension host).
 
+### Changed
+
+- **New Session** (the `+` button of the side bar chat, of a chat tab and of the Sessions view, and Ctrl+N / Cmd+N)
+  opens the new session in a new editor tab, in the folder of the chat it was started from. The chat you were in
+  keeps its session and keeps working; before, it was replaced (and a working agent had to be stopped first).
+
 ## [0.1.0] - Unreleased
 
 First preview. Requires VS Code 1.100 or newer and Pi 1.0.2 or newer, installed separately.

@@ -318,7 +318,7 @@ export function registerViewCommands(deps: ViewCommandDeps): vscode.Disposable[]
       if (findChatFor(chats, summary.file)) {
         void showWarningMessage(
           vscode.l10n.t(
-            "This session is open in a chat. Start a new session in that chat or close it, then delete the session.",
+            "This session is open in a chat. Close that chat or open another session in it, then delete the session.",
           ),
         );
         return;

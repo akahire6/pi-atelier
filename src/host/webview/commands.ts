@@ -14,7 +14,7 @@ export const COMMANDS = {
   openInSidebar: `${NS}.openInSidebar`,
   openInEditor: `${NS}.openInEditor`,
   newSession: `${NS}.newSession`,
-  /** View title button of the sidebar chat: always acts on the sidebar, not on the active tab. */
+  /** View title button of the sidebar chat: the new tab starts in the sidebar chat's folder, not the active tab's. */
   chatViewNewSession: `${NS}.chatView.newSession`,
   focusInput: `${NS}.focusInput`,
   openInTerminal: `${NS}.openInTerminal`,
@@ -126,10 +126,7 @@ export function registerChatCommands(deps: ChatCommandDeps): vscode.Disposable[]
     register(COMMANDS.openInSidebar, () => hub.revealSidebar()),
     register(COMMANDS.openInEditor, () => hub.openPanel()),
     register(COMMANDS.newSession, () => hub.newSession()),
-    register(COMMANDS.chatViewNewSession, async () => {
-      const sidebar = hub.sidebarSurface() ?? (await hub.revealSidebar());
-      if (sidebar) await hub.newSession(sidebar);
-    }),
+    register(COMMANDS.chatViewNewSession, () => hub.newSession(hub.sidebarSurface())),
 
     // alt+p toggles: the keybinding passes { toggle: true } when a chat already has focus.
     register(COMMANDS.focusInput, async (options?: { toggle?: boolean }) => {

@@ -298,24 +298,15 @@ export class ChatHub implements vscode.Disposable {
     return { dispose: () => this.targetListeners.delete(listener) };
   }
 
-  /** Starts a new session in `surface` (or the target chat). Asks first when the current one is working. */
-  async newSession(surface?: ChatSurface): Promise<void> {
-    const target = surface ?? (await this.ensureChat());
-    if (!target) return;
-    const current = target.link.session;
-    if (current?.busy) {
-      const stop = vscode.l10n.t("Stop and Start New");
-      const choice = await showWarningMessage(
-        vscode.l10n.t("The agent is still working in this chat. Stop it and start a new session?"),
-        { modal: true },
-        stop,
-      );
-      if (choice !== stop) return;
-    }
-    const session = this.deps.registry.replace(target.slot, current?.cwd ?? defaultCwd());
-    target.link.bind(session);
-    target.reveal(false);
-    target.link.ui({ t: "focusInput" });
+  /**
+   * Starts a new session in a new editor tab, in the folder of `from` (or of the chat commands act on). The chat it
+   * was started from keeps its session, so nothing has to be stopped.
+   */
+  newSession(from: ChatSurface | undefined = this.target()): ChatSurface {
+    const cwd = from?.link.session?.cwd;
+    const surface = this.openPanel(cwd ? { cwd } : {});
+    surface.link.ui({ t: "focusInput" });
+    return surface;
   }
 
   /** Sends changed settings and theme to every webview. */

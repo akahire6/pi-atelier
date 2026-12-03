@@ -313,6 +313,61 @@ export function chatSuite(): void {
       }
     });
 
+    it("New Session (the side bar's and the tab's `+`) opens a new tab and leaves the chat it came from alone", async () => {
+      const testApi = await api();
+      const keyOf = (wanted: string) => testApi.surfaces().find((surface) => surface.slot === wanted)?.sessionKey;
+      const newPanel = (known: Set<string>) =>
+        until("a new chat tab with a snapshot", () =>
+          testApi
+            .surfaces()
+            .find(
+              (surface) =>
+                surface.kind === "panel" &&
+                !known.has(surface.slot) &&
+                surface.ready &&
+                surface.sessionKey !== undefined &&
+                (surface.posted.snapshot ?? 0) > 0,
+            ),
+        );
+      const sidebar = testApi.surfaces().find((surface) => surface.kind === "sidebar" && surface.sessionKey);
+      assert.ok(sidebar, "no sidebar chat with a session");
+      const tabsBefore = chatTabs().length;
+      const opened: string[] = [];
+      const openedTabs: vscode.Tab[] = [];
+      /** The tab a command just opened is the active one: keep it to close it afterwards. */
+      const keepActiveTab = () => {
+        const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+        assert.ok(tab && chatTabs().includes(tab), "the active tab is not a chat tab");
+        openedTabs.push(tab);
+      };
+      try {
+        const known = new Set(testApi.surfaces().map((surface) => surface.slot));
+        await vscode.commands.executeCommand("piAtelier.chatView.newSession");
+        const fromSidebar = await newPanel(known);
+        opened.push(fromSidebar.slot);
+        keepActiveTab();
+        assert.equal(keyOf(sidebar.slot), sidebar.sessionKey, "the sidebar chat lost its session");
+        assert.equal(chatTabs().length, tabsBefore + 1);
+        assert.equal(testApi.targetSlot(), fromSidebar.slot, "the new tab is not the active chat");
+        assert.equal(testApi.session(fromSidebar.slot)?.cwd, testApi.session(sidebar.slot)?.cwd);
+
+        known.add(fromSidebar.slot);
+        await vscode.commands.executeCommand("piAtelier.newSession");
+        const fromTab = await newPanel(known);
+        opened.push(fromTab.slot);
+        keepActiveTab();
+        assert.equal(keyOf(fromSidebar.slot), fromSidebar.sessionKey, "the tab lost its session");
+        assert.notEqual(fromTab.sessionKey, fromSidebar.sessionKey);
+        assert.equal(chatTabs().length, tabsBefore + 2);
+        assert.equal(testApi.targetSlot(), fromTab.slot, "the newest tab is not the active chat");
+      } finally {
+        if (openedTabs.length > 0) await vscode.window.tabGroups.close(openedTabs);
+        await until("the new tabs to close", () =>
+          opened.every((slot) => !testApi.surfaces().some((surface) => surface.slot === slot && !surface.disposed)),
+        );
+      }
+    });
+
     it("produced no CSP violation and no uncaught error in any webview", async () => {
       const chatFrame = await editorFrame(tools);
       const log = await targetLog(tools, chatFrame.frame);

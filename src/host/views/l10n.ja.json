@@ -94,7 +94,7 @@
   "Thinking level: {0}": "思考レベル: {0}",
   "This is not allowed here.": "ここではこの操作は許可されていません。",
   "This is not possible while the agent is working.": "エージェントの作業中はこの操作を行えません。",
-  "This session is open in a chat. Start a new session in that chat or close it, then delete the session.": "このセッションはチャットで開いています。そのチャットで新しいセッションを始めるか、チャットを閉じてから削除してください。",
+  "This session is open in a chat. Close that chat or open another session in it, then delete the session.": "このセッションはチャットで開いています。そのチャットを閉じるか別のセッションを開いてから削除してください。",
   "Today": "今日",
   "Tool result": "ツールの結果",
   "Updated: {0}": "更新: {0}",
