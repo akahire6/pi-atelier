@@ -32,13 +32,16 @@ jobs:
       prerelease: ${{ steps.meta.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
-      - run: npm ci
+      # No install scripts and no shared cache in a release: a poisoned dependency or cache must not run code here
+      # (security audit 2026-12-03, C-6). esbuild works from its platform package without its postinstall.
+      - run: npm ci --ignore-scripts
 
       - name: Version, tag and release channel
         id: meta
@@ -118,11 +121,12 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       # The locked @vscode/vsce from devDependencies; no install scripts in a job that can mint a publishing token.
       - run: npm ci --ignore-scripts
@@ -153,11 +157,12 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - run: npm ci --ignore-scripts
 
@@ -172,7 +177,8 @@ jobs:
       - name: Publish
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        run: npx --no-install ovsx publish "${{ needs.build.outputs.vsix }}" -p "$OVSX_PAT" --skip-duplicate
+        # ovsx reads OVSX_PAT from the environment: the token never appears on a command line.
+        run: npx --no-install ovsx publish "${{ needs.build.outputs.vsix }}" --skip-duplicate
 
   github-release:
     name: GitHub Release
@@ -183,6 +189,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/download-artifact@v4
         with:

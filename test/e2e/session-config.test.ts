@@ -180,6 +180,7 @@ async function rig(): Promise<Rig> {
       enterWhileStreaming: "steer",
       checkpointsEnabled: true,
       autoAllowReadOnlyShell: true,
+      autoApproveWebSearch: true,
     }),
     isWorkspaceTrusted: () => true,
     workspaceFolders: () => [sandbox.cwd],

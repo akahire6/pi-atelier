@@ -560,6 +560,7 @@
   "Make {0} the default model": "{0} を既定のモデルにする",
   "Manage workspace trust": "ワークスペースの信頼を管理",
   "manual": "手動",
+  "Many pages were already opened in this run": "この実行では、すでに多くのページを開いています",
   "Max output": "最大出力",
   "Max output tokens of {0}": "{0} の最大出力トークン数",
   "Max/Thinking level": "最大",

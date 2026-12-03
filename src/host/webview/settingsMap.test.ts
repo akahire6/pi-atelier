@@ -107,6 +107,7 @@ describe("readSessionConfig", () => {
       enterWhileStreaming: "steer",
       checkpointsEnabled: true,
       autoAllowReadOnlyShell: true,
+      autoApproveWebSearch: true,
     });
     expect(
       readSessionConfig(from({ "chat.enterWhileStreaming": "followUp", "checkpoints.enabled": false }), user, true),
@@ -117,6 +118,12 @@ describe("readSessionConfig", () => {
     const off = from({ "checkpoints.enabled": false });
     expect(readSessionConfig(off, from({}), false).checkpointsEnabled).toBe(true);
     expect(readSessionConfig(off, off, false).checkpointsEnabled).toBe(false);
+  });
+
+  it("reads autoApproveWebSearch (default on) like autoAllowReadOnlyShell (security audit A-14)", () => {
+    const off = from({ "approval.autoApproveWebSearch": false });
+    expect(readSessionConfig(off, from({}), true).autoApproveWebSearch).toBe(false);
+    expect(readSessionConfig(from({}), from({}), true).autoApproveWebSearch).toBe(true);
   });
 
   it("reads autoAllowReadOnlyShell (default on) like the mode: user settings only when untrusted", () => {
@@ -142,6 +149,7 @@ describe("readSessionConfig", () => {
       enterWhileStreaming: "steer",
       checkpointsEnabled: true,
       autoAllowReadOnlyShell: true,
+      autoApproveWebSearch: true,
     });
     expect(readSessionConfig(from({ "chat.enterWhileStreaming": "later" }), from({}), true).enterWhileStreaming).toBe(
       "steer",

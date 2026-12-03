@@ -324,7 +324,7 @@ export function ruleToVM(rule: ApprovalRule): PermissionRuleVM {
     case "mcpTool":
       return { ...base, tool: mcpToolName(match.server, match.tool) };
     case "webDomain":
-      return { ...base, tool: "web_fetch", pattern: match.domain };
+      return { ...base, tool: "web_fetch", pattern: `${match.domain}${match.pathPrefix ?? ""}` };
   }
 }
 

@@ -293,3 +293,49 @@ describe("recursive searches that reach a secret (2026-12-03 audit A-7)", () => 
     }
   });
 });
+
+describe("web search and the pages it lists (2026-12-03 audit A-14)", () => {
+  /** A run whose web_search listed `urls`. */
+  async function searched(h: Awaited<ReturnType<typeof createHarness>>, urls: string[]) {
+    await oneCall(h, "s1", "web_search", { query: "x" });
+    h.bridge.gate({ toolCallId: "s1", tool: "web_search", input: { query: "x" } });
+    h.emit(
+      toolEnd("s1", "web_search", "results", false, {
+        details: {
+          kind: "web_search",
+          provider: "brave",
+          query: "x",
+          results: urls.map((url) => ({ url })),
+          untrusted: true,
+        },
+      }),
+    );
+  }
+
+  it("piAtelier.approval.autoApproveWebSearch off: each search asks", async () => {
+    const off = await createHarness({ config: { autoApproveWebSearch: false } });
+    await oneCall(off, "s1", "web_search", { query: "token=SECRET" });
+    const gate = off.bridge.gate({ toolCallId: "s1", tool: "web_search", input: { query: "token=SECRET" } });
+    expect(gate.reply0).toBeUndefined();
+    const on = await createHarness();
+    await oneCall(on, "s1", "web_search", { query: "x" });
+    expect(on.bridge.gate({ toolCallId: "s1", tool: "web_search", input: { query: "x" } }).reply0?.d).toBe("allow");
+  });
+
+  it("a run opens at most 20 listed pages without asking; the next run starts again", async () => {
+    const h = await createHarness();
+    const urls = Array.from({ length: 25 }, (_, k) => `https://docs.example.org/p${k}`);
+    await searched(h, urls);
+    const replies: (string | undefined)[] = [];
+    for (const [k, url] of urls.entries()) {
+      h.emit(toolStart(`f${k}`, "web_fetch", { url }));
+      replies.push(h.bridge.gate({ toolCallId: `f${k}`, tool: "web_fetch", input: { url } }).reply0?.d);
+    }
+    expect(replies.filter((r) => r === "allow")).toHaveLength(20);
+    expect(replies[20]).toBeUndefined();
+    expect(h.snap.approvals.at(-1)?.reasons).toEqual(["fetchLimit"]);
+    h.emit(ev.agentStart());
+    h.emit(toolStart("g1", "web_fetch", { url: urls[0] }));
+    expect(h.bridge.gate({ toolCallId: "g1", tool: "web_fetch", input: { url: urls[0] } }).reply0?.d).toBe("allow");
+  });
+});

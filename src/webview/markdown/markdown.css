@@ -223,7 +223,18 @@ button.pia-md-image:hover {
 
 /* --- math -------------------------------------------------------------------------------------- */
 
+/* KaTeX can paint far outside a formula's box (`\kern{-14em}\smash{\rule…}`): a model could cover earlier tool
+   cards with it. Every formula is clipped to its own box (security audit 2026-12-03, C-2). `overflow: clip` keeps
+   the inline baseline, which `hidden` would move. */
+.pia-md-math {
+  display: inline-block;
+  max-width: 100%;
+  overflow: clip;
+  contain: paint;
+}
+
 .pia-md-math[data-display] {
+  display: block;
   margin: 0 0 var(--pia-space-4);
   overflow-x: auto;
   overflow-y: hidden;

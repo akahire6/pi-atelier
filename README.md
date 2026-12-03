@@ -198,7 +198,10 @@ is recomputed before you can allow it.
 
 Rules ("allow for this session", or the session, workspace and user rules in the **Permissions** tab of the settings)
 never raise a call above what the mode allows. Rules for shell commands match by prefix and are a convenience,
-**not a security boundary**; commands with substitutions or redirections always ask.
+**not a security boundary**; commands with substitutions or redirections always ask. A deny rule for a shell command
+also looks through `env`, `sudo`, `sh -c` and the like, and in Auto mode a line it cannot see into (an interpreter
+such as `awk` or `python -c`, `git -c`, an unfamiliar wrapper) asks instead of running; still, a program can always
+start another one, so a deny rule narrows what runs unasked rather than forbidding it.
 
 ## Checkpoints and rewind
 
@@ -342,6 +345,7 @@ keys, permission rules) are in **Pi Atelier: Open Settings**.
 | Setting | Default | Description |
 | --- | --- | --- |
 | `piAtelier.approval.defaultMode` | `ask` | Approval mode of new chats. In an untrusted workspace only `ask` and `plan` are available. Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it. Values: `ask`, `acceptEdits`, `auto`, `plan` |
+| `piAtelier.approval.autoApproveWebSearch` | `true` | Run `web_search` without asking. Turn it off to approve each search: its query leaves your machine. User settings only. |
 | `piAtelier.approval.notifyWhenHidden` | `true` | Show a notification when the agent needs your decision while the chat is not visible. The notification names the tool only; the command or path is in the chat. |
 | `piAtelier.checkpoints.enabled` | `true` | Save files before the agent changes them, so that changes can be rewound. While this is on, edits pass through Pi Atelier in the Auto mode too (they still run without asking). Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it. |
 

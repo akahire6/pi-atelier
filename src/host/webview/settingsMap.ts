@@ -18,6 +18,7 @@ export const CONFIG_KEYS = {
   defaultMode: "approval.defaultMode",
   notifyWhenHidden: "approval.notifyWhenHidden",
   autoAllowReadOnlyShell: "approval.autoAllowReadOnlyShell",
+  autoApproveWebSearch: "approval.autoApproveWebSearch",
   checkpointsEnabled: "checkpoints.enabled",
   preferredLocation: "chat.preferredLocation",
   density: "chat.density",
@@ -124,6 +125,7 @@ export function readSessionConfig(get: ConfigGet, getUserOnly: ConfigGet, truste
     checkpointsEnabled: bool(read(CONFIG_KEYS.checkpointsEnabled), true),
     // An approval switch: read like the mode (the setting is application-scoped as well).
     autoAllowReadOnlyShell: bool(read(CONFIG_KEYS.autoAllowReadOnlyShell), true),
+    autoApproveWebSearch: bool(read(CONFIG_KEYS.autoApproveWebSearch), true),
   };
 }
 

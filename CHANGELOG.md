@@ -73,6 +73,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   first, which a script in the page cannot answer. Server names and keys such as `__proto__`, `constructor` and
   `prototype` are refused everywhere a setting is written: an MCP server named `__proto__` used to change
   `Object.prototype` for the whole extension host.
+- Deny rules for shell commands compare command names in any case (`TOUCH` runs `touch` on macOS and Windows), and
+  in Auto mode a line they cannot see into (an interpreter such as `awk`, `perl`, `python -c`, a wrapper such as
+  `caffeinate` or `script`, `git -c`) asks instead of running. While a deny rule covers a read tool, every read goes to
+  the extension instead of being allowed by Pi's side alone.
+- `read_mcp_resource` is no longer a plain read: it runs without asking only for a URI that `list_mcp_resources`
+  returned in the chat, and asks in Plan mode and untrusted workspaces like other MCP tools.
+- New setting `piAtelier.approval.autoApproveWebSearch` (user settings only, on by default): turn it off to approve
+  each web search, whose query leaves your machine. A run opens at most 20 pages from search results or your
+  messages without asking; the card says why when it asks for more.
+- "Allow" for a `web_fetch` now offers the host and the folder of the page (`docs.example.com/guide/…`), not the host
+  and all its subdomains. Rules saved before keep their meaning.
+- Rewind no longer writes through a symbolic link that appeared since the change (a folder replaced by a link to
+  `~/.ssh`, say): it compares where the path leads with where it led when the change was recorded, and never follows
+  a link in the last place. A project's `.pi/mcp.json` that links out of the project is not written.
+- Formulas in the chat are clipped to their own box: KaTeX could paint over earlier tool cards.
+- "Open in Terminal" doubles PowerShell's typographic quotes (`’` ends a single-quoted string there), and Pi and Node
+  are looked up only in absolute PATH folders, never through a relative entry such as `node_modules/.bin`.
+- Release workflow: no persisted checkout token, no npm cache or install scripts, the Open VSX token only in the
+  environment; Dependabot keeps the actions current.
 - Glob patterns are matched without backtracking. A `.gitignore` line or a `files.exclude` entry such as
   `**a**a…**b` in a repository froze the extension host when you typed `@` (seconds per file name), and so could an
   MCP `toolExposure` pattern; the same matcher now serves the `@` search, the approval rules and secret globs, MCP

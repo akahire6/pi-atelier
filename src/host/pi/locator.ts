@@ -144,6 +144,17 @@ function envValue(env: NodeJS.ProcessEnv | Record<string, string>, name: string,
   return key === undefined ? undefined : env[key];
 }
 
+/**
+ * The folders of a PATH value that are absolute. A relative entry (`node_modules/.bin`, `.`) would look in the
+ * extension host's working directory, which can be the repository: its own `pi` or `node` would run (security
+ * audit 2026-12-03, B-10). On Windows only drive paths count (a share would be opened on the way, B-1).
+ */
+export function pathDirectories(value: string | undefined, platform: NodeJS.Platform): string[] {
+  return splitPathList(value, platform).filter((dir) =>
+    platform === "win32" ? /^[A-Za-z]:[\\/]/.test(dir) : dir.startsWith("/"),
+  );
+}
+
 export function splitPathList(value: string | undefined, platform: NodeJS.Platform): string[] {
   if (!value) return [];
   const delimiter = platform === "win32" ? ";" : ":";
@@ -261,21 +272,30 @@ async function findInDirs(
   return undefined;
 }
 
-/** Node for running a `.js` CLI: next to the shim first, then PATH. Falls back to the bare name. */
-async function findNode(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, besideDir: string): Promise<string> {
+/**
+ * Node for running a `.js` CLI: next to the shim first, then the absolute PATH folders. Never the bare name: on
+ * Windows that would find a `node.exe` in the working directory first (security audit B-10).
+ */
+async function findNode(
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv,
+  besideDir: string,
+): Promise<string | undefined> {
   const p = pathModule(platform);
   const beside = p.join(besideDir, platform === "win32" ? "node.exe" : "node");
   if (await isExecutableFile(beside, platform)) return beside;
-  const dirs = splitPathList(envValue(env, "PATH", platform), platform);
+  const dirs = pathDirectories(envValue(env, "PATH", platform), platform);
   if (platform === "win32") {
     for (const dir of dirs) {
       const candidate = p.join(dir, "node.exe");
       if (await fileExists(candidate)) return candidate;
     }
-    return "node.exe";
+    return undefined;
   }
-  return (await findInDirs("node", dirs, platform, env)) ?? "node";
+  return findInDirs("node", dirs, platform, env);
 }
+
+const NODE_MISSING = "Node.js was not found next to the Pi CLI or in an absolute PATH folder";
 
 /** Turns a found file into something `spawn` can start without a shell. */
 export async function resolveCommand(
@@ -293,6 +313,7 @@ export async function resolveCommand(
       return { ok: true, command: { command: file, prefixArgs: [] }, scriptPath: file };
     if (isScript && (await fileExists(file))) {
       const node = await findNode(platform, env, dir);
+      if (node === undefined) return { ok: false, detail: NODE_MISSING };
       return { ok: true, command: { command: node, prefixArgs: [file] }, scriptPath: file };
     }
     return { ok: false, detail: (await fileExists(file)) ? "the file is not executable" : "the file does not exist" };
@@ -323,6 +344,7 @@ export async function resolveCommand(
     return { ok: false, detail: "on Windows the path must name a .exe, .cmd, .ps1 or .js file" };
   }
   const node = await findNode(platform, env, dir);
+  if (node === undefined) return { ok: false, detail: NODE_MISSING };
   return { ok: true, command: { command: node, prefixArgs: [script] }, scriptPath: script };
 }
 
@@ -453,8 +475,8 @@ export async function locatePi(
       // A bare command name: look it up like a shell would.
       const shellEnv = await locator.loginShellEnv();
       const dirs = [
-        ...splitPathList(envValue(env, "PATH", platform), platform),
-        ...splitPathList(shellEnv ? envValue(shellEnv, "PATH", platform) : undefined, platform),
+        ...pathDirectories(envValue(env, "PATH", platform), platform),
+        ...pathDirectories(shellEnv ? envValue(shellEnv, "PATH", platform) : undefined, platform),
       ];
       file = await findInDirs(expanded, dirs, platform, env);
       if (!file)
@@ -497,14 +519,14 @@ export async function locatePi(
     return undefined;
   };
 
-  const fromPath = await tryDirs(splitPathList(envValue(env, "PATH", platform), platform), "path");
+  const fromPath = await tryDirs(pathDirectories(envValue(env, "PATH", platform), platform), "path");
   if (fromPath) return fromPath;
   const known = locator.knownDirs ? await locator.knownDirs() : await knownDirectories(platform, homedir, env);
   const fromKnown = await tryDirs(known, "knownLocation");
   if (fromKnown) return fromKnown;
   const shellEnv = await locator.loginShellEnv();
   const fromShell = await tryDirs(
-    splitPathList(shellEnv ? envValue(shellEnv, "PATH", platform) : undefined, platform),
+    pathDirectories(shellEnv ? envValue(shellEnv, "PATH", platform) : undefined, platform),
     "loginShell",
   );
   if (fromShell) return fromShell;

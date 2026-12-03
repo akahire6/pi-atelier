@@ -79,6 +79,19 @@ describe("terminal command line", () => {
     expect(quoteShellArg("@a", "powershell")).toBe("'@a'");
   });
 
+  it("doubles PowerShell's typographic single quotes too (security audit C-4)", () => {
+    // PowerShell ends a single-quoted string at U+2018..U+201B as well as at '.
+    const [lsq, rsq, low, rev] = [0x2018, 0x2019, 0x201a, 0x201b].map((c) => String.fromCharCode(c));
+    const folder = `C:\\demo${rsq}; Start-Process calc.exe; ${rsq}\\s.jsonl`;
+    const quoted = quoteShellArg(folder, "powershell");
+    expect(quoted).toBe(`'C:\\demo${rsq}${rsq}; Start-Process calc.exe; ${rsq}${rsq}\\s.jsonl'`);
+    // Read the way PowerShell reads it: one string, nothing outside it.
+    const body = quoted.slice(1, -1);
+    const pairs = body.replace(/['\u2018-\u201B]{2}/g, "");
+    expect(/['\u2018-\u201B]/.test(pairs)).toBe(false);
+    for (const q of ["'", lsq, rsq, low, rev]) expect(quoteShellArg(`a${q}b c`, "powershell")).toBe(`'a${q}${q}b c'`);
+  });
+
   it("builds pi --session <file>", () => {
     expect(buildPiTerminalCommand("pi", "/s/a.jsonl", "posix")).toBe("pi --session /s/a.jsonl");
     expect(buildPiTerminalCommand("pi", undefined, "posix")).toBe("pi");

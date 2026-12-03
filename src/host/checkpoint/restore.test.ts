@@ -353,3 +353,46 @@ describe("findChange", () => {
     expect(findChange(records, "nope", "s1", 0)).toBeUndefined();
   });
 });
+
+describe("a folder replaced by a link after the change (security audit B-8)", () => {
+  it("is not written through, whichever answer the user gives; the outside file stays as it was", async () => {
+    const outside = path.join(root, "outside-dot-ssh");
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, "authorized_keys"), "ssh-ed25519 USER-KEY\n");
+    fs.mkdirSync(file("cfg"));
+    fs.writeFileSync(file("cfg/authorized_keys"), "ssh-ed25519 ATTACKER-KEY\n");
+    const before = clock + 1;
+    await agentWrites("t1", "cfg/authorized_keys", "edited by the agent\n");
+    // `git pull` (or anything else) replaces the folder by a link out of the workspace.
+    fs.rmSync(file("cfg"), { recursive: true });
+    fs.symlinkSync(outside, file("cfg"));
+    for (const choice of ["overwrite", "skip"] as const) {
+      const outcome = await restore(before, choice).result;
+      expect(outcome.restored).toEqual([]);
+      expect(fs.readFileSync(path.join(outside, "authorized_keys"), "utf8")).toBe("ssh-ed25519 USER-KEY\n");
+    }
+    const outcome = await restore(before, "overwrite").result;
+    expect(outcome.failed[0]?.error ?? outcome.conflicts[0]).toBeDefined();
+  });
+
+  it("a file replaced by a link is never written through either", async () => {
+    const outside = path.join(root, "outside.txt");
+    fs.writeFileSync(outside, "outside\n");
+    fs.writeFileSync(file("a.txt"), "one\n");
+    const before = clock + 1;
+    await agentWrites("t1", "a.txt", "two\n");
+    fs.rmSync(file("a.txt"));
+    fs.symlinkSync(outside, file("a.txt"));
+    await restore(before, "overwrite").result;
+    expect(fs.readFileSync(outside, "utf8")).toBe("outside\n");
+  });
+
+  it("control: an unchanged path is restored as before", async () => {
+    fs.writeFileSync(file("b.txt"), "one\n");
+    const before = clock + 1;
+    await agentWrites("t1", "b.txt", "two\n");
+    const outcome = await restore(before, "overwrite").result;
+    expect(outcome.restored).toEqual([journalPath(file("b.txt"))]);
+    expect(read("b.txt")?.toString()).toBe("one\n");
+  });
+});

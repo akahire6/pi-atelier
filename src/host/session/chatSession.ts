@@ -12,6 +12,8 @@ import {
   bridgeAutoAllows,
   extractUrlKeys,
   isPathInside,
+  LIST_MCP_RESOURCES_TOOL,
+  listedResourceKeys,
   mayTouchDisk,
   noDecisionReason,
   normalizePath,
@@ -201,6 +203,8 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   private waitingApprovals = 0;
   private waitingDialogs = 0;
   private readonly seenUrls = new Set<string>();
+  /** Resources `list_mcp_resources` returned: `read_mcp_resource` of one of them runs without asking (A-10). */
+  private readonly listedResources = new Set<string>();
   private chain: Promise<void> = Promise.resolve();
 
   private currentTitle: string = PRODUCT_NAME;
@@ -271,11 +275,15 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       mode: () => this.store.current.mode,
       workspaceTrusted: () => this.chatTrusted(),
       // Plan mode keeps its own read-only allow-list whatever this says (user decision, 2026-12-03).
-      flags: () => ({ readOnlyShell: this.deps.getConfig().autoAllowReadOnlyShell !== false }),
+      flags: () => ({
+        readOnlyShell: this.deps.getConfig().autoAllowReadOnlyShell !== false,
+        autoApproveWebSearch: this.deps.getConfig().autoApproveWebSearch !== false,
+      }),
       rules: this.rules,
       toolHints: (name) => this.tools.get(name)?.hints,
       mcpOf: (name) => mcpOf(this.tools.get(name)),
       seenUrlKeys: () => this.seenUrls,
+      listedMcpResources: () => this.listedResources,
       onWaitingChanged: (count) => {
         this.waitingApprovals = count;
         this.run.setWaiting(this.waitingApprovals + this.waitingDialogs);
@@ -997,6 +1005,12 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
         for (const key of extractUrlKeys(contentText(message.content as string | unknown[]))) this.seenUrls.add(key);
       } else if (message?.role === "toolResult" && message.toolName === "web_search" && message.isError !== true) {
         for (const key of searchResultUrlKeys(message.details)) this.seenUrls.add(key);
+      } else if (
+        message?.role === "toolResult" &&
+        message.toolName === LIST_MCP_RESOURCES_TOOL &&
+        message.isError !== true
+      ) {
+        for (const key of listedResourceKeys(message.content)) this.listedResources.add(key);
       }
     }
   }
@@ -1018,6 +1032,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     switch (event.type) {
       case "agent_start":
         this.agentActive = true;
+        this.approvals.beginRun();
         this.promptPending = false;
         this.permissiveAutoAllow = this.configuredAutoAllow;
         if (this.state === "idle") this.state = "running";
@@ -1167,6 +1182,9 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     this.approvals.dropChildrenOf(event.toolCallId);
     if (event.toolName === "web_search" && !event.isError) {
       for (const key of searchResultUrlKeys(event.result?.details)) this.seenUrls.add(key);
+    }
+    if (event.toolName === LIST_MCP_RESOURCES_TOOL && !event.isError) {
+      for (const key of listedResourceKeys(event.result)) this.listedResources.add(key);
     }
     const input = this.readArgs.get(event.toolCallId);
     this.readArgs.delete(event.toolCallId);
@@ -1505,6 +1523,20 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     return done();
   }
 
+  /**
+   * The folders the bridge may read in on its own. None while a deny rule could apply to a read tool: the bridge
+   * does not know the rules, so every read must reach the host to be refused (security audit 2026-12-03, A-8).
+   */
+  private bridgeRoots(): string[] {
+    const readDeny = this.approvals.rules().some((rule) => {
+      if (rule.effect !== "deny") return false;
+      const m = rule.match;
+      if (m.kind === "tool") return READ_PATH_TOOLS.has(m.toolName);
+      return m.kind === "path" && (m.tools ?? []).some((tool) => READ_PATH_TOOLS.has(tool));
+    });
+    return readDeny ? [] : this.workspaceFolders();
+  }
+
   /** core.md §5.6: while checkpoints are on, edits round-trip through the gate even in auto mode. */
   private desiredAutoAllow(): BridgeAutoAllow {
     if (this.store.current.mode !== "auto") return "readOnly";
@@ -1521,7 +1553,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     const bridge = this.bridge;
     if (!bridge) return;
     const desired = this.desiredAutoAllow();
-    const roots = this.workspaceFolders();
+    const roots = this.bridgeRoots();
     const rootsKey = JSON.stringify(roots);
     const inLine =
       desired === this.configuredAutoAllow &&

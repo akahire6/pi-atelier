@@ -119,6 +119,7 @@ async function rig(sandboxOptions: Omit<PiSandboxOptions, "baseUrl"> = {}): Prom
     enterWhileStreaming: "steer",
     checkpointsEnabled: true,
     autoAllowReadOnlyShell: true,
+    autoApproveWebSearch: true,
   };
   const session = createChatSessionFactory({
     launcher,

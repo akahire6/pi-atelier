@@ -218,6 +218,18 @@ export async function restoreFiles(deps: RestoreDeps, request: RestoreRequest): 
       outcome.conflicts.push(step.path);
       continue;
     }
+    // The path must still lead where it led when the change was recorded: a folder replaced by a link since must
+    // not take the old content elsewhere (security audit 2026-12-03, B-8).
+    if (step.real !== undefined && deps.fs.realPath) {
+      const now = await deps.fs.realPath(step.path).catch(() => undefined);
+      if (now !== step.real) {
+        outcome.failed.push({
+          path: step.path,
+          error: `the path now leads to ${now ?? "an unknown place"} through a symbolic link, not where it was changed`,
+        });
+        continue;
+      }
+    }
     const snapshot = snapshots.get(step.path);
     if (snapshot && snapshotHash(snapshot) === step.restoreTo) continue; // already restored
     let data: Uint8Array | undefined;

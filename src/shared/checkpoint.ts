@@ -67,6 +67,12 @@ export interface FileChangeRecord extends JournalBase {
   pre: BlobHash | null;
   /** Hash of the content after the change, or null when the change removed the file. */
   postHash: BlobHash | null;
+  /**
+   * Where `path` really led when the change was recorded (links resolved). A rewind writes only while it still
+   * leads there: a folder replaced by a link since (`git pull`) must not take the old content elsewhere (security
+   * audit 2026-12-03, B-8). Missing in records made before it existed.
+   */
+  real?: string;
 }
 
 /** Something changed (or may have changed) files without a snapshot. */
@@ -202,6 +208,8 @@ export interface RestoreStep {
   expectedCurrentHash: BlobHash | null;
   /** `seq` of the records this step undoes, newest first. */
   undoes: number[];
+  /** `FileChangeRecord.real` of the newest record this step undoes, when it has one. */
+  real?: string;
   /** Other sessions that also changed this file after the target (their work is overwritten too). */
   otherSessions: string[];
 }
@@ -273,6 +281,7 @@ export function planRestore(
         expectedCurrentHash: newestPost.get(record.path) ?? null,
         undoes: [record.seq],
         otherSessions: [],
+        ...(record.real !== undefined ? { real: record.real } : {}),
       });
     } else {
       step.restoreTo = record.pre; // an older record: its `pre` is the state closer to the target

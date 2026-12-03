@@ -391,8 +391,9 @@ The engine holds the mutable parts: pending requests, the user's answers, rule s
 | MCP and extension tools with `readOnlyHint: true` and `openWorldHint: false` | allow | allow | allow | ask (hints are not trusted in plan mode or untrusted workspaces) |
 | Other MCP and extension tools; unknown tools                  | ask                                                                             | ask                                                           | allow  | deny                                           |
 | `codemode`, `tool_search`                                     | allow (their inner calls are judged one by one)                                 | same                                                          | same   | same                                           |
-| `web_search`                                                  | allow, with a per-run count limit                                               | same                                                          | allow  | allow                                          |
-| `web_fetch`                                                   | allow when the URL appeared in a user message or as a structured search result URL; otherwise ask | same | allow | same as `ask` |
+| `web_search`                                                  | allow, with a per-run count limit; ask when `piAtelier.approval.autoApproveWebSearch` is off (A-14) | same                                                          | allow  | same as `ask`                                  |
+| `web_fetch`                                                   | allow when the URL appeared in a user message or as a structured search result URL, at most 20 per run (`fetchLimit`, A-14); otherwise ask | same | allow | same as `ask` |
+| `read_mcp_resource`                                           | allow for a URI `list_mcp_resources` returned in this chat; otherwise ask (A-10) | same                                                          | allow  | ask                                            |
 
 Paths are judged by their real path (symbolic links resolved); when a link leads somewhere less allowed than the
 text path suggests, the call asks and the card shows the real path. Deny rules win in every mode, including `auto`.

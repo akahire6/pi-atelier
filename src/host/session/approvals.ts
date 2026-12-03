@@ -46,6 +46,9 @@ import type { RuleStore } from "./rules";
 import { fileRef, oneLine, type PathContext } from "./tools";
 import type { Transcript } from "./transcript";
 
+/** Pages a run may open without asking from search results and user messages (security audit A-14). */
+export const SEEN_URL_FETCHES_PER_RUN = 20;
+
 /** Arguments shown in the dock for MCP and other tools are cut here; the tool card has the full text. */
 const DOCK_ARGS_MAX_CHARS = 4 * 1024;
 
@@ -104,6 +107,8 @@ export interface ApprovalDeps {
   /** Authoritative MCP server / tool split, when the bridge's tool list has it. */
   mcpOf(name: string): { server: string; tool: string } | undefined;
   seenUrlKeys(): ReadonlySet<string>;
+  /** Resources `list_mcp_resources` returned in this session (`mcpResourceKey`). */
+  listedMcpResources?(): ReadonlySet<string>;
   /** Number of approvals waiting changed. */
   onWaitingChanged(count: number): void;
   /** A new approval is waiting for the user. */
@@ -137,6 +142,8 @@ export class Approvals {
   private readonly idByTool = new Map<ToolCallId, ApprovalId>();
   private readonly gatedCalls = new Set<ToolCallId>();
   private counter = 0;
+  /** `web_fetch` calls of seen URLs allowed without asking in this run. */
+  private seenFetches = 0;
 
   constructor(private readonly deps: ApprovalDeps) {}
 
@@ -211,6 +218,7 @@ export class Approvals {
         ...(this.deps.realPath ? { realPath: (p: string) => this.deps.realPath?.(p) } : {}),
         ...(this.deps.fs ? { fs: this.deps.fs } : {}),
         seenUrlKeys: this.deps.seenUrlKeys(),
+        ...(this.deps.listedMcpResources ? { listedMcpResources: this.deps.listedMcpResources() } : {}),
         ...(annotations ? { annotations } : {}),
         ...(mcp ? { mcp } : {}),
       },
@@ -218,13 +226,18 @@ export class Approvals {
   }
 
   private decideNow(request: ApprovalRequest): Decision {
-    const flags = this.deps.flags?.();
+    const flags = { ...(this.deps.flags?.() ?? {}), seenUrlFetchBudget: SEEN_URL_FETCHES_PER_RUN - this.seenFetches };
     return decide(request, {
       mode: this.deps.mode(),
       rules: this.rules(),
       workspaceTrusted: this.deps.workspaceTrusted(),
-      ...(flags !== undefined ? { flags } : {}),
+      flags,
     });
+  }
+
+  /** A new run: the budget of pages opened without asking starts again (audit A-14). */
+  beginRun(): void {
+    this.seenFetches = 0;
   }
 
   private previewDiff(gate: PendingGate): DiffVM | undefined {
@@ -241,6 +254,7 @@ export class Approvals {
   private answer(gate: PendingGate, request: ApprovalRequest, decision: Decision): void {
     const toolCallId = gate.request.toolCallId;
     if (decision.action === "allow") {
+      if (decision.code === "urlSeen") this.seenFetches += 1;
       if (decision.code === "readOnlyShell" || decision.code === "planReadOnlyShell") {
         this.deps.readOnlyShell?.(toolCallId);
       }
@@ -573,6 +587,9 @@ function reasonsFor(code: DecisionCode, request: ApprovalRequest, hints: ToolHin
     case "urlUnseen":
       reasons.push("modelBuiltUrl");
       break;
+    case "fetchLimit":
+      reasons.push("fetchLimit");
+      break;
     case "privateAddress":
       reasons.push("privateAddress");
       break;
@@ -617,7 +634,15 @@ function suggestedRuleVM(id: string, match: RuleMatcher, request: ApprovalReques
     case "mcpServer":
       return { id, scope: "session", tool: `mcp__${match.server}__*`, match: "any" };
     case "webDomain":
-      return { id, scope: "session", tool: request.toolName, pattern: match.domain, match: "host" };
+      return match.pathPrefix !== undefined
+        ? {
+            id,
+            scope: "session",
+            tool: request.toolName,
+            pattern: `${match.domain}${match.pathPrefix}`,
+            match: "prefix",
+          }
+        : { id, scope: "session", tool: request.toolName, pattern: match.domain, match: "host" };
     case "tool":
       return { id, scope: "session", tool: match.toolName, match: "any" };
   }

@@ -13,6 +13,7 @@ import {
   createApprovalRequest,
   type Decision,
   decide,
+  listedResourceKeys,
   type RequestContext,
   type RuleMatcher,
   readOnlyBashPaths,
@@ -689,5 +690,100 @@ describe("A-11: a line with very many operands is judged quickly", () => {
     calls = 0;
     expect(judgeLine(`cat${" a".repeat(200)}`)).toBe("allow/readOnlyShell");
     expect(calls).toBeLessThan(10);
+  });
+});
+
+describe("A-8: deny rules in auto mode see through case, interpreters, wrappers and git -c", () => {
+  const denyTouch = () => rule({ kind: "bashPrefix", prefix: "touch" }, "deny");
+
+  it("never runs what a deny rule names, unasked", () => {
+    const NBSP = String.fromCharCode(0xa0);
+    for (const command of [
+      "TOUCH m",
+      "/usr/bin/TOUCH m",
+      "Touch m",
+      "caffeinate -i touch m",
+      "script -q /dev/null touch m",
+      `awk 'BEGIN{system("touch m")}'`,
+      `perl -e 'system("touch","m")'`,
+      `python3 -c 'import os; os.system("touch m")'`,
+      `node -e 'require("child_process").execSync("touch m")'`,
+      "git -c alias.x='!touch m' x",
+      `ls${NBSP}#; touch m`,
+      "echo ${x:-a #b}; touch m",
+    ]) {
+      const d = fmt(judge(command, "auto", { rules: [denyTouch()] }));
+      expect({ command, allowed: d.startsWith("allow/") }).toEqual({ command, allowed: false });
+    }
+  });
+
+  it("controls: ordinary lines still run in auto mode, and a named command is still refused", () => {
+    expect(fmt(judge("ls -la", "auto", { rules: [denyTouch()] }))).toBe("allow/autoMode");
+    expect(fmt(judge("git status", "auto", { rules: [denyTouch()] }))).toBe("allow/autoMode");
+    expect(fmt(judge("touch m", "auto", { rules: [denyTouch()] }))).toBe("deny/denyRule");
+    // Without deny rules, auto mode is Pi's native behavior.
+    expect(fmt(judge("awk 'BEGIN{print 1}'", "auto"))).toBe("allow/autoMode");
+  });
+});
+
+describe("A-10: read_mcp_resource sends a URI to an MCP server", () => {
+  const LISTED = JSON.stringify({ resources: [{ server: "files", uri: "file:///ws/README.md", name: "readme" }] });
+  const listed = new Set(listedResourceKeys({ content: [{ type: "text", text: LISTED }] }));
+  const at = (uri: string, extra: Partial<RequestContext> = {}) =>
+    createApprovalRequest(
+      { toolCallId: "r", toolName: "read_mcp_resource", input: { server: "files", uri } },
+      { ...ctx, listedMcpResources: listed, ...extra },
+    );
+  const decideIn = (request: ReturnType<typeof at>, mode: PermissionMode, trusted = true, rules: ApprovalRule[] = []) =>
+    fmt(decide(request, { mode, rules, workspaceTrusted: trusted }));
+
+  it("a URI the server did not list asks, in every asking mode; the bridge never runs it alone", () => {
+    const request = at("file:///etc/passwd");
+    expect(decideIn(request, "ask")).toBe("ask/default");
+    expect(decideIn(request, "acceptEdits")).toBe("ask/default");
+    expect(decideIn(request, "plan")).toBe("ask/default");
+    expect(decideIn(request, "ask", false)).toBe("ask/untrustedWorkspace");
+    expect(
+      bridgeAutoAllows("readOnly", "read_mcp_resource", true, { server: "files", uri: "file:///etc/passwd" }, ctx),
+    ).toBe(false);
+  });
+
+  it("controls: a listed URI reads on its own outside plan mode; auto mode and server rules as before", () => {
+    const request = at("file:///ws/README.md");
+    expect(decideIn(request, "ask")).toBe("allow/readOnly");
+    expect(decideIn(request, "plan")).toBe("ask/default");
+    expect(decideIn(at("file:///etc/passwd"), "auto")).toBe("allow/autoMode");
+    const serverRule = rule({ kind: "mcpServer", server: "files" });
+    expect(decideIn(at("file:///etc/hosts"), "ask", true, [serverRule])).toBe("allow/allowRule");
+    expect(listedResourceKeys({ content: [{ type: "text", text: "{truncated" }] })).toEqual([]);
+  });
+});
+
+describe("C-5: a rule for a web page does not cover its subdomains or other folders", () => {
+  const fetchOf = (url: string) =>
+    createApprovalRequest({ toolCallId: "w", toolName: "web_fetch", input: { url } }, ctx);
+  const [offered] = suggestRules(fetchOf("https://docs.example.com/guide/install?x=1"), {
+    mode: "ask",
+    workspaceTrusted: true,
+  });
+  const accepted = toRule(offered?.match ?? { kind: "tool", toolName: "x" }, { id: "w", scope: "session" });
+  const decideUrl = (url: string, rules: ApprovalRule[]) =>
+    fmt(decide(fetchOf(url), { mode: "ask", rules, workspaceTrusted: true }));
+
+  it("the offered rule covers the page's folder on that host only", () => {
+    expect(offered?.match).toEqual({
+      kind: "webDomain",
+      domain: "docs.example.com",
+      exactHost: true,
+      pathPrefix: "/guide/",
+    });
+    expect(decideUrl("https://docs.example.com/guide/other", [accepted])).toBe("allow/allowRule");
+    expect(decideUrl("https://x9f3.docs.example.com/guide/?leak=SECRET", [accepted])).toBe("ask/urlUnseen");
+    expect(decideUrl("https://docs.example.com/other/?leak=SECRET", [accepted])).toBe("ask/urlUnseen");
+  });
+
+  it("control: a stored host rule keeps covering the host and its subdomains", () => {
+    const host = rule({ kind: "webDomain", domain: "docs.example.com" });
+    expect(decideUrl("https://x9f3.docs.example.com/anything", [host])).toBe("allow/allowRule");
   });
 });

@@ -456,7 +456,9 @@ describe("classifyTool", () => {
     expect(classifyTool("grep")).toBe("readOnly");
     expect(classifyTool("find")).toBe("readOnly");
     expect(classifyTool("ls")).toBe("readOnly");
-    expect(classifyTool("read_mcp_resource")).toBe("readOnly");
+    // Sends a URI to an MCP server: judged like an MCP tool that says it only reads (security audit A-10).
+    expect(classifyTool("read_mcp_resource")).toBe("mcpReadOnly");
+    expect(classifyTool("list_mcp_resources")).toBe("readOnly");
     expect(classifyTool("edit")).toBe("edit");
     expect(classifyTool("write")).toBe("edit");
     expect(classifyTool("bash")).toBe("shell");
@@ -974,9 +976,12 @@ describe("suggestRules", () => {
     ]);
   });
 
-  it("offers the domain for web_fetch, never for local addresses", () => {
+  it("offers the host and the page's folder for web_fetch, never for local addresses (security audit C-5)", () => {
     expect(matchers(req("web_fetch", { url: "https://docs.example.org/a?b=1" }))).toEqual([
-      { kind: "webDomain", domain: "docs.example.org" },
+      { kind: "webDomain", domain: "docs.example.org", exactHost: true, pathPrefix: "/" },
+    ]);
+    expect(matchers(req("web_fetch", { url: "https://docs.example.org/guide/install?b=1" }))).toEqual([
+      { kind: "webDomain", domain: "docs.example.org", exactHost: true, pathPrefix: "/guide/" },
     ]);
     expect(matchers(req("web_fetch", { url: "http://localhost:3000/" }))).toEqual([]);
   });

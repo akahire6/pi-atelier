@@ -12,6 +12,7 @@ import {
   parseCmdShim,
   parsePs1Shim,
   parseVersion,
+  pathDirectories,
   resolveCommand,
   splitPathList,
   type Version,
@@ -135,6 +136,15 @@ describe("Windows shim parsing (pure; untested on a real Windows machine)", () =
     expect(splitPathList('C:\\a;"C:\\b c";;C:\\d', "win32")).toEqual(["C:\\a", "C:\\b c", "C:\\d"]);
     expect(splitPathList("/a::/b", "darwin")).toEqual(["/a", "/b"]);
   });
+
+  it("searches absolute PATH folders only (security audit B-10)", () => {
+    expect(pathDirectories("node_modules/.bin:/usr/bin:.:bin:/opt/x", "darwin")).toEqual(["/usr/bin", "/opt/x"]);
+    expect(pathDirectories('C:\\a;.\\bin;"C:\\b c";\\\\srv\\share;D:/x;bin', "win32")).toEqual([
+      "C:\\a",
+      "C:\\b c",
+      "D:/x",
+    ]);
+  });
 });
 
 describe("locatePi", () => {
@@ -173,6 +183,19 @@ describe("locatePi", () => {
       ...rest,
     } satisfies LocatorEnvironment;
   }
+
+  posixOnly("never runs a pi found through a relative PATH entry (security audit B-10)", async () => {
+    const repo = dir("repo");
+    fakePi(dir("repo/node_modules/.bin"), "6.6.6");
+    const cwd = process.cwd();
+    process.chdir(repo);
+    try {
+      const result = await locatePi("", "1.0.0", locator({ path: ["node_modules/.bin"] }));
+      expect(result.ok).toBe(false);
+    } finally {
+      process.chdir(cwd);
+    }
+  });
 
   posixOnly("uses the setting when it is set", async () => {
     const pi = fakePi(dir("custom"), "1.2.3");

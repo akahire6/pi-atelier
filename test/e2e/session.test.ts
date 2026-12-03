@@ -302,6 +302,7 @@ async function rig(options: RigOptions = {}): Promise<Rig> {
     enterWhileStreaming: "steer",
     checkpointsEnabled: true,
     autoAllowReadOnlyShell: true,
+    autoApproveWebSearch: true,
     ...options.config,
   };
   const factory = createChatSessionFactory({

@@ -2,6 +2,7 @@
 // Everything goes through `FileOps` so tests can use an in-memory file system.
 
 import { createHash } from "node:crypto";
+import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { type BlobHash, CHECKPOINT_LIMITS } from "@shared/checkpoint";
@@ -19,6 +20,8 @@ export interface FileOps {
   isDir(abs: string): Promise<boolean>;
   /** Removes the folder only when it is empty. Resolves false when it is not (or is missing, or is not a folder). */
   removeEmptyDir(abs: string): Promise<boolean>;
+  /** Where `abs` really leads (links resolved; for a missing file, its nearest existing folder plus the rest). */
+  realPath?(abs: string): Promise<string | undefined>;
 }
 
 function isMissing(error: unknown): boolean {
@@ -59,7 +62,14 @@ export const nodeFileOps: FileOps = {
   },
   async write(abs, data) {
     await fs.mkdir(path.dirname(abs), { recursive: true });
-    await fs.writeFile(abs, data);
+    // Never through a link in the last place: a file replaced by a link since must not be written through (B-8).
+    const noFollow = process.platform === "win32" ? 0 : constants.O_NOFOLLOW;
+    const handle = await fs.open(abs, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | noFollow, 0o666);
+    try {
+      await handle.writeFile(data);
+    } finally {
+      await handle.close();
+    }
   },
   async remove(abs) {
     try {
@@ -83,6 +93,22 @@ export const nodeFileOps: FileOps = {
     } catch {
       return false;
     }
+  },
+  async realPath(abs) {
+    const rest: string[] = [];
+    let current = path.resolve(abs);
+    for (let depth = 0; depth < 256; depth++) {
+      try {
+        const real = await fs.realpath(current);
+        return rest.length === 0 ? real : path.join(real, ...[...rest].reverse());
+      } catch {
+        const parent = path.dirname(current);
+        if (parent === current) return undefined;
+        rest.push(path.basename(current));
+        current = parent;
+      }
+    }
+    return undefined;
   },
 };
 

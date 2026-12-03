@@ -649,7 +649,9 @@ export type ApprovalReason =
    * A recursive search (`grep -r`, `rg`, `git grep`, the `grep` tool) reaches files that hold secrets, or covers more
    * files than can be checked for them.
    */
-  | "searchReach";
+  | "searchReach"
+  /** This run already opened many pages without asking (security audit A-14). */
+  | "fetchLimit";
 
 export interface ApprovalVM {
   id: ApprovalId;

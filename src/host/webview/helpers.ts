@@ -65,7 +65,9 @@ export function quoteShellArg(arg: string, shell: ShellKind): string {
     case "posix":
       return `'${arg.replace(/'/g, `'\\''`)}'`;
     case "powershell":
-      return `'${arg.replace(/'/g, "''")}'`;
+      // PowerShell ends a single-quoted string at ' and at the typographic quotes U+2018 to U+201B as well; each is
+      // doubled to stay literal (security audit 2026-12-03, C-4: a folder named `x’; calc; ’` ran a command).
+      return `'${arg.replace(/['\u2018-\u201B]/g, (q) => q + q)}'`;
     case "cmd":
       // cmd.exe has no escape for a double quote inside quotes; paths cannot contain one anyway.
       return `"${arg.replace(/"/g, "")}"`;

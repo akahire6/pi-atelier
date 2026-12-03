@@ -142,6 +142,7 @@ async function rig(
     enterWhileStreaming: "steer",
     checkpointsEnabled: true,
     autoAllowReadOnlyShell: true,
+    autoApproveWebSearch: true,
     ...options.config,
   };
   const factory = createChatSessionFactory({

@@ -592,6 +592,11 @@ export interface SessionConfig {
    * not affected (user decision, 2026-12-03).
    */
   autoAllowReadOnlyShell: boolean;
+  /**
+   * `piAtelier.approval.autoApproveWebSearch` (user settings only): `web_search` runs without asking. Off: each search
+   * asks, since its query leaves the machine (security audit 2026-12-03, A-14).
+   */
+  autoApproveWebSearch: boolean;
 }
 
 /**

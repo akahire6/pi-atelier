@@ -108,6 +108,25 @@ describe("checkpoints and the bridge's allow-list (core.md §5.6)", () => {
     await h.intent({ kind: "send", text: "go", delivery: "auto" });
     expect(h.bridge.configured.at(-1)).toMatchObject({ autoAllow: "readOnly" });
   });
+
+  it("sends every read to the host while a deny rule covers a read tool (audit A-8)", async () => {
+    const h = await createHarness();
+    await h.intent({ kind: "send", text: "go", delivery: "auto" });
+    expect(h.bridge.configured.at(-1)?.roots).toEqual(["/work/app"]);
+    await h.userStorage.set(APPROVAL_RULES_KEY, [
+      {
+        id: "deny-notes",
+        scope: "user",
+        effect: "deny",
+        match: { kind: "path", glob: "**/notes/**", tools: ["read", "grep"] },
+      },
+    ]);
+    await h.intent({ kind: "send", text: "again", delivery: "auto" });
+    expect(h.bridge.configured.at(-1)?.roots).toEqual([]);
+    await h.userStorage.set(APPROVAL_RULES_KEY, []);
+    await h.intent({ kind: "send", text: "once more", delivery: "auto" });
+    expect(h.bridge.configured.at(-1)?.roots).toEqual(["/work/app"]);
+  });
 });
 
 describe("approval rules by scope", () => {

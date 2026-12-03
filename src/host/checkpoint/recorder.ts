@@ -287,6 +287,9 @@ export class CheckpointRecorder {
         toolCallId,
         ts: pending.ts,
       };
+      // Where the path really leads now: a rewind writes only while it still leads there (audit B-8).
+      const real = await this.deps.fs.realPath?.(pending.path).catch(() => undefined);
+      if (real !== undefined) record.real = real;
       if (pending.pre === null && pending.createdDirs !== undefined) record.createdDirs = pending.createdDirs;
       await this.append(record);
     });

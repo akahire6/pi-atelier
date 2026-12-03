@@ -90,6 +90,8 @@ describe("CheckpointRecorder", () => {
       path: journalPath(file),
       pre: sha256(Buffer.from("one\n")),
       postHash: sha256(Buffer.from("two\n")),
+      // Where the path really led (security audit B-8): a rewind writes only while it still leads there.
+      real: fs.realpathSync(file),
     });
     // The result is kept as well, for showing the finished change.
     expect(await store.readBlob(sha256(Buffer.from("two\n")))).toBeDefined();

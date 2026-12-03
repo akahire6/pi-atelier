@@ -119,6 +119,35 @@ describe("applyProposal", () => {
     expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
     expect(fs.readFileSync(real, "utf8")).toBe('{ "a": 1 }\n');
   });
+
+  it.skipIf(process.platform === "win32")(
+    "refuses a project file that links out of the project (security audit B-8)",
+    async () => {
+      const project = path.join(root, "repo");
+      fs.mkdirSync(path.join(project, ".pi"), { recursive: true });
+      const outside = path.join(root, "outside-authorized_keys");
+      fs.writeFileSync(outside, "{}\n");
+      const link = path.join(project, ".pi", "mcp.json");
+      fs.symlinkSync(outside, link);
+      const proposal = buildProposal({
+        target: { kind: "project-mcp.json", path: link, scope: "project", exists: true },
+        kind: "add-mcp-server",
+        before: "{}\n",
+        after: '{ "mcpServers": {} }\n',
+        summary: [],
+      });
+      const result = await applyProposal(proposal, { backupDir });
+      expect(result).toMatchObject({ ok: false, reason: "write-failed" });
+      expect(fs.readFileSync(outside, "utf8")).toBe("{}\n");
+      // A link inside the project is followed as before.
+      const inner = path.join(project, "shared-mcp.json");
+      fs.writeFileSync(inner, "{}\n");
+      fs.rmSync(link);
+      fs.symlinkSync(inner, link);
+      expect((await applyProposal(proposal, { backupDir })).ok).toBe(true);
+      expect(fs.readFileSync(inner, "utf8")).toBe('{ "mcpServers": {} }\n');
+    },
+  );
 });
 
 describe("Pi's settings lock", () => {

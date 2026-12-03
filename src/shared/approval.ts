@@ -674,12 +674,47 @@ export interface ToolAnnotations {
 
 /** Built-in tools that read files; their path decides whether they ask (`readToolPath`). */
 export const READ_PATH_TOOLS: ReadonlySet<string> = new Set(["read", "grep", "find", "ls"]);
-const READ_ONLY_TOOLS = new Set([
-  ...READ_PATH_TOOLS,
-  "list_mcp_resources",
-  "list_mcp_resource_templates",
-  "read_mcp_resource",
-]);
+const READ_ONLY_TOOLS = new Set([...READ_PATH_TOOLS, "list_mcp_resources", "list_mcp_resource_templates"]);
+export const LIST_MCP_RESOURCES_TOOL = "list_mcp_resources";
+/**
+ * Sends a URI to an MCP server, which may read anything with it (`file:///…` on a file server). Not a plain read:
+ * judged like an MCP tool that says it only reads, and only a URI the server listed runs without asking (security
+ * audit 2026-12-03, A-10).
+ */
+export const READ_MCP_RESOURCE_TOOL = "read_mcp_resource";
+
+/** Key of a resource a server listed: server and URI. */
+export function mcpResourceKey(server: string, uri: string): string {
+  return `${server}\n${uri}`;
+}
+
+/**
+ * The resources a `list_mcp_resources` result names: its text is Pi's JSON `{ resources: [{ server, uri }] }`.
+ * Accepts the tool result (`{ content }`) or its content array. Nothing when the text is cut short or not JSON.
+ */
+export function listedResourceKeys(result: unknown): string[] {
+  const content = Array.isArray(result) ? result : (result as { content?: unknown } | undefined)?.content;
+  if (!Array.isArray(content)) return [];
+  const keys: string[] = [];
+  for (const part of content) {
+    const text = (part as { type?: unknown; text?: unknown } | undefined)?.text;
+    if (typeof text !== "string") continue;
+    let payload: unknown;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      continue;
+    }
+    const resources = (payload as { resources?: unknown } | undefined)?.resources;
+    if (!Array.isArray(resources)) continue;
+    for (const item of resources) {
+      const server = (item as { server?: unknown }).server;
+      const uri = (item as { uri?: unknown }).uri;
+      if (typeof server === "string" && typeof uri === "string") keys.push(mcpResourceKey(server, uri));
+    }
+  }
+  return keys;
+}
 const EDIT_TOOLS = new Set(["edit", "write"]);
 const SHELL_TOOLS = new Set(["bash", "powershell"]);
 const ORCHESTRATOR_TOOLS = new Set(["codemode", "tool_search"]);
@@ -833,6 +868,7 @@ export function parseMcpToolName(toolName: string): { server: string; tool: stri
 }
 
 export function classifyTool(toolName: string, annotations?: ToolAnnotations): ToolClass {
+  if (toolName === READ_MCP_RESOURCE_TOOL) return "mcpReadOnly";
   if (READ_ONLY_TOOLS.has(toolName)) return "readOnly";
   if (EDIT_TOOLS.has(toolName)) return "edit";
   if (SHELL_TOOLS.has(toolName)) return "shell";
@@ -1357,6 +1393,67 @@ const SHELL_NAMES = new Set(["sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", 
 const LEADING_KEYWORDS = new Set(["!", "{", "then", "do", "else", "elif", "if", "while", "until"]);
 /** Commands that run code the line does not show. */
 const OPAQUE_COMMANDS = new Set(["source", ".", "case", "function", "coproc", "select", "trap", "alias"]);
+/**
+ * Programs that run other programs or code of their own, which a deny rule cannot see into: interpreters (an awk
+ * program can call `system()`), and wrappers whose options are not followed here (`caffeinate -i touch x`, `script
+ * -q /dev/null touch x`). A line that uses one is "unknown" to deny rules, so it asks instead of running past them
+ * (security audit 2026-12-03, A-8).
+ */
+const RUNS_OTHER_CODE = new Set([
+  "awk",
+  "gawk",
+  "mawk",
+  "nawk",
+  "perl",
+  "python",
+  "python2",
+  "python3",
+  "ruby",
+  "node",
+  "nodejs",
+  "deno",
+  "bun",
+  "php",
+  "lua",
+  "luajit",
+  "tclsh",
+  "wish",
+  "expect",
+  "osascript",
+  "Rscript",
+  "pwsh",
+  "powershell",
+  "cmd",
+  "caffeinate",
+  "script",
+  "chroot",
+  "unshare",
+  "setsid",
+  "flock",
+  "watch",
+  "ionice",
+  "taskset",
+  "chrt",
+  "numactl",
+  "firejail",
+  "proxychains",
+  "proxychains4",
+  "torsocks",
+  "unbuffer",
+  "parallel",
+  "make",
+  "gmake",
+  "just",
+  "tmux",
+  "screen",
+  "ssh",
+  "busybox",
+  "env-run",
+  "dbus-launch",
+  "systemd-run",
+  "launchctl",
+  "open",
+]);
 
 interface OptionSpec {
   /** Short flags without a value. */
@@ -1558,7 +1655,7 @@ function unwrap(input: readonly ShellWord[], depth: number, out: ShellCommands, 
     else unwrap(rest.slice(from), depth + 1, out, more);
   };
 
-  if (OPAQUE_COMMANDS.has(name)) {
+  if (OPAQUE_COMMANDS.has(name) || RUNS_OTHER_CODE.has(name) || RUNS_OTHER_CODE.has(name.toLowerCase())) {
     out.unknown = true;
     return;
   }
@@ -1601,8 +1698,13 @@ function unwrap(input: readonly ShellWord[], depth: number, out: ShellCommands, 
       return;
     case "git": {
       const at = gitSubcommandIndex(rest);
-      if (at === undefined) out.unknown = true;
-      else if (at > 0) out.commands.push({ words: [{ ...first, value: name }, ...rest.slice(at)], openEnded });
+      // `-c alias.x='!cmd'` or `--config-env` can make any subcommand run a program (audit A-8).
+      const configured = rest
+        .slice(0, at ?? rest.length)
+        .some((w) => w.value === "-c" || w.value === "--config-env" || w.value.startsWith("--config-env="));
+      if (at === undefined || configured) out.unknown = true;
+      if (at !== undefined && at > 0)
+        out.commands.push({ words: [{ ...first, value: name }, ...rest.slice(at)], openEnded });
       return;
     }
     default:
@@ -1690,7 +1792,9 @@ function matchCommandWords(command: ShellCommand, pattern: readonly string[], ex
     const word = command.words[k];
     if (word === undefined) return command.openEnded ? "unknown" : "nomatch";
     if (!isLiteral(word)) return "unknown";
-    if (word.value !== pattern[k]) return "nomatch";
+    // The command name in any case: `TOUCH` runs `touch` on a case-insensitive file system (audit A-8).
+    const same = k === 0 ? word.value.toLowerCase() === (pattern[k] ?? "").toLowerCase() : word.value === pattern[k];
+    if (!same) return "nomatch";
   }
   if (!exact) return "match";
   if (command.words.length !== pattern.length) return "nomatch";
@@ -2885,6 +2989,8 @@ export interface ApprovalRequest {
   url?: UrlInfo;
   /** MCP tools: where the call goes. */
   mcp?: { server: string; tool: string };
+  /** `read_mcp_resource`: the URI, and whether the server listed it in this session (audit A-10). */
+  resource?: { uri: string; listed: boolean };
 }
 
 export interface RequestContext extends PathContext {
@@ -2893,6 +2999,8 @@ export interface RequestContext extends PathContext {
   seenUrlKeys?: ReadonlySet<string>;
   /** Authoritative server/tool split for an MCP tool, when known. */
   mcp?: { server: string; tool: string };
+  /** `mcpResourceKey`s of the resources `list_mcp_resources` returned in this session. */
+  listedMcpResources?: ReadonlySet<string>;
 }
 
 function stringField(input: unknown, key: string): string | undefined {
@@ -2973,6 +3081,13 @@ export function createApprovalRequest(
   }
   const mcp = ctx.mcp ?? parseMcpToolName(call.toolName);
   if (mcp !== undefined && (toolClass === "mcpOther" || toolClass === "mcpReadOnly")) request.mcp = mcp;
+  if (call.toolName === READ_MCP_RESOURCE_TOOL) {
+    const server = stringField(call.input, "server") ?? "";
+    const uri = stringField(call.input, "uri") ?? "";
+    // Rules for the server cover its resources.
+    if (server !== "") request.mcp = { server, tool: call.toolName };
+    request.resource = { uri, listed: ctx.listedMcpResources?.has(mcpResourceKey(server, uri)) === true };
+  }
   return request;
 }
 
@@ -2998,8 +3113,12 @@ export type RuleMatcher =
   | { kind: "path"; glob: string; tools?: readonly PathRuleTool[] }
   | { kind: "mcpServer"; server: string }
   | { kind: "mcpTool"; server: string; tool: string }
-  /** `web_fetch` on a host or any of its subdomains. */
-  | { kind: "webDomain"; domain: string };
+  /**
+   * `web_fetch` on a host or any of its subdomains. With `exactHost`, that host only; with `pathPrefix`, only paths
+   * that start with it. What "allow" offers is the host and the folder of the page (security audit 2026-12-03, C-5:
+   * a rule for `docs.example.com` let `x9f3.docs.example.com/?leak=…` through).
+   */
+  | { kind: "webDomain"; domain: string; exactHost?: boolean; pathPrefix?: string };
 
 export interface ApprovalRule {
   id: string;
@@ -3020,6 +3139,12 @@ export interface ApprovalFlags {
   readOnlyShell?: boolean;
   /** `web_search` runs without asking. Default true. */
   autoApproveWebSearch?: boolean;
+  /**
+   * How many more `web_fetch` calls of URLs seen in search results or user messages may run without asking in this
+   * run. Undefined: no limit. Choosing which listed pages to open can carry information out a few bits at a time,
+   * so a run gets a budget (security audit 2026-12-03, A-14).
+   */
+  seenUrlFetchBudget?: number;
   /**
    * `web_fetch` to local or private addresses: refuse, ask every time (in every mode), or treat like
    * any other address. Default "never".
@@ -3057,6 +3182,8 @@ export type DecisionCode =
   | "webSearch"
   | "urlSeen"
   | "urlUnseen"
+  /** This run already opened many pages without asking (`ApprovalFlags.seenUrlFetchBudget`). */
+  | "fetchLimit"
   | "privateAddress"
   | "invalidRequest"
   /** A Windows network or device path outside the workspace folders (audit B-1). */
@@ -3149,7 +3276,33 @@ export function matchRule(rule: ApprovalRule, request: ApprovalRequest): boolean
     case "mcpTool":
       return request.mcp !== undefined && request.mcp.server === m.server && request.mcp.tool === m.tool;
     case "webDomain":
-      return request.toolClass === "webFetch" && request.url !== undefined && domainMatches(m.domain, request.url.host);
+      return request.toolClass === "webFetch" && request.url !== undefined && webRuleMatches(m, request.url);
+  }
+}
+
+function webRuleMatches(m: Extract<RuleMatcher, { kind: "webDomain" }>, url: UrlInfo): boolean {
+  if (
+    m.exactHost === true ? url.host.toLowerCase() !== m.domain.trim().toLowerCase() : !domainMatches(m.domain, url.host)
+  ) {
+    return false;
+  }
+  if (m.pathPrefix === undefined) return true;
+  let path: string;
+  try {
+    path = new URL(url.href).pathname;
+  } catch {
+    return false;
+  }
+  return path.startsWith(m.pathPrefix);
+}
+
+/** The folder of a URL's path, for a page rule: `/guide/install` gives `/guide/`. */
+function pageFolder(href: string): string {
+  try {
+    const path = new URL(href).pathname;
+    return path.slice(0, path.lastIndexOf("/") + 1) || "/";
+  } catch {
+    return "/";
   }
 }
 
@@ -3269,6 +3422,15 @@ function decideAfterDenyRules(
     return matched.length > 0 ? allow("allowRule", matched) : ask(problem);
   }
   if (cls === "readOnly" && READ_ONLY_TOOLS.has(request.toolName)) return allow("readOnly");
+  // A URI sent to an MCP server: like a tool that says it only reads, and only for a URI the server listed.
+  if (request.toolName === READ_MCP_RESOURCE_TOOL) {
+    if (trustedAuto) return allow("autoMode");
+    if (!policy.workspaceTrusted) return ask("untrustedWorkspace");
+    if (policy.mode === "plan") return ask("default");
+    const matched = matching();
+    if (matched.length > 0) return allow("allowRule", matched);
+    return request.resource?.listed === true ? allow("readOnly") : ask("default");
+  }
   // Read-only by hints only (MCP and extension tools): the hints are not verified, so they never decide in plan
   // mode or in an untrusted workspace.
   if (cls === "readOnly" || cls === "mcpReadOnly") {
@@ -3322,7 +3484,10 @@ function decideAfterDenyRules(
       return matched.length > 0 ? allow("allowRule", matched) : ask("default");
     }
     case "webFetch": {
-      if (request.url?.seen === true) return allow("urlSeen");
+      if (request.url?.seen === true) {
+        const budget = flags.seenUrlFetchBudget;
+        return budget !== undefined && budget <= 0 ? ask("fetchLimit") : allow("urlSeen");
+      }
       const matched = matching();
       return matched.length > 0 ? allow("allowRule", matched) : ask("urlUnseen");
     }
@@ -3498,7 +3663,13 @@ export function describeMatcher(match: RuleMatcher): RuleDescription {
         text: `MCP tool ${match.server} › ${match.tool}`,
       };
     case "webDomain":
-      return { key: "rule.webDomain", params: { domain: match.domain }, text: `fetching pages from ${match.domain}` };
+      return match.exactHost === true || match.pathPrefix !== undefined
+        ? {
+            key: "rule.webDomain",
+            params: { domain: `${match.domain}${match.pathPrefix ?? ""}` },
+            text: `fetching pages under ${match.domain}${match.pathPrefix ?? "/"}`,
+          }
+        : { key: "rule.webDomain", params: { domain: match.domain }, text: `fetching pages from ${match.domain}` };
   }
 }
 
@@ -3644,7 +3815,12 @@ export function suggestRules(
       break;
     case "webFetch":
       if (request.url !== undefined && !request.url.privateAddress) {
-        matchers.push({ kind: "webDomain", domain: request.url.host });
+        matchers.push({
+          kind: "webDomain",
+          domain: request.url.host,
+          exactHost: true,
+          pathPrefix: pageFolder(request.url.href),
+        });
       }
       break;
     case "unknown":

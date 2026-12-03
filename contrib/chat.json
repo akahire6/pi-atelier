@@ -355,12 +355,19 @@
             "markdownDescription": "%chat.config.autoAllowReadOnlyShell%",
             "order": 3
           },
+          "piAtelier.approval.autoApproveWebSearch": {
+            "type": "boolean",
+            "scope": "application",
+            "default": true,
+            "markdownDescription": "%chat.config.autoApproveWebSearch%",
+            "order": 4
+          },
           "piAtelier.checkpoints.enabled": {
             "type": "boolean",
             "scope": "application",
             "default": true,
             "markdownDescription": "%chat.config.checkpointsEnabled%",
-            "order": 4
+            "order": 5
           }
         }
       },

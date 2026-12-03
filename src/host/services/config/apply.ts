@@ -186,6 +186,16 @@ export async function applyProposal(proposal: ConfigProposal, options: ApplyOpti
       : { ok: false, proposalId: proposal.id, reason, message };
   const now = options.now ?? Date.now;
   const target = await realTarget(proposal.target.path);
+  // A project's file is the repository's: a link out of the project would make the write land elsewhere, after a
+  // diff that named the project file (security audit 2026-12-03, B-8). The user's own files may be links (dotfiles).
+  if (proposal.target.scope === "project") {
+    const project = path.dirname(path.dirname(proposal.target.path));
+    const realProject = await realTarget(project);
+    const inside = path.relative(realProject, target);
+    if (inside.startsWith("..") || path.isAbsolute(inside)) {
+      return fail("write-failed", `${proposal.target.path} is a link to ${target}, outside the project`);
+    }
+  }
 
   let current: ConfigFileSnapshot;
   try {
