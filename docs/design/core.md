@@ -270,13 +270,15 @@ The bridge decides locally whether a call needs the host at all. This is the onl
 
 | `autoAllow`          | The bridge allows without asking                                                                                                                      | Used when                                                                                                                                    |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `readOnly` (default) | `read`, `grep`, `find`, `ls`, `codemode`, `tool_search`, the MCP resource tools, and any tool whose hints say `readOnly === true` and not `openWorld` | Modes `ask`, `acceptEdits`, `plan`                                                                                                           |
+| `readOnly` (default) | `read`, `grep`, `find`, `ls` whose real path stays inside the configured `roots` (the workspace folders) and matches no secret glob, `codemode`, `tool_search` | Modes `ask`, `acceptEdits`, `plan`; and `auto` while any deny rule exists (the host enforces deny rules, so every other call must reach it) |
 | `nonWrites`          | Everything except `edit` and `write`                                                                                                                  | Mode `auto` with checkpoints on: edits still round-trip so the host can snapshot the file, and the host answers `allow` at once (about 1 ms) |
-| `all`                | Everything                                                                                                                                            | Mode `auto` with checkpoints off                                                                                                             |
+| `all`                | Everything                                                                                                                                            | Mode `auto` with checkpoints off and no deny rule                                                                                            |
 
 The default applies until the host sends a `config` op, so a host that never configures the bridge gets
-the most restrictive behavior. Tools with an open-world hint (web search, web fetch, most MCP tools) always
-go to the host in `readOnly`, where the approval engine decides (often instantly).
+the most restrictive behavior. Tool hints never let a call through in the bridge: only the host knows the mode and
+workspace trust, so MCP and extension tools always go to the host, where the approval engine decides (often
+instantly). Missed-gate detection on the host uses the `autoAllow` the host configured, never the value a hello
+reports.
 
 `codemode` and `tool_search` pass because the calls they make are gated individually, with `parentToolCallId` set.
 
@@ -380,13 +382,18 @@ The engine holds the mutable parts: pending requests, the user's answers, rule s
 
 | Tool class                                                    | `ask` (default)                                                                 | `acceptEdits`                                                 | `auto` | `plan`                                         |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------ | ---------------------------------------------- |
-| `read`, `grep`, `find`, `ls`, MCP tools with `readOnly`       | allow                                                                           | allow                                                         | allow  | allow                                          |
+| `read`, `grep`, `find`, `ls` inside the workspace (or Pi's own skills, prompts, themes and docs, `readRoots`) | allow | allow | allow | allow |
+| `read`, `grep`, `find`, `ls` outside the workspace, or of a secret path (`~/.ssh`, `~/.aws`, `.env*`, keys, `auth.json` …) | ask | ask | allow | ask |
 | `edit`, `write`                                               | ask, with a diff                                                                | allow (ask when outside the workspace or on a protected path) | allow  | deny                                           |
-| `bash`, `powershell`                                          | ask                                                                             | ask                                                           | allow  | allow only commands on the read-only allowlist |
-| MCP and extension tools that are not read-only; unknown tools | ask                                                                             | ask                                                           | allow  | deny                                           |
+| `bash`, `powershell`                                          | ask                                                                             | ask                                                           | allow  | allow only commands whose every argument is on the read-only allow-list (otherwise deny) |
+| MCP and extension tools with `readOnlyHint: true` and `openWorldHint: false` | allow | allow | allow | ask (hints are not trusted in plan mode or untrusted workspaces) |
+| Other MCP and extension tools; unknown tools                  | ask                                                                             | ask                                                           | allow  | deny                                           |
 | `codemode`, `tool_search`                                     | allow (their inner calls are judged one by one)                                 | same                                                          | same   | same                                           |
 | `web_search`                                                  | allow, with a per-run count limit                                               | same                                                          | allow  | allow                                          |
-| `web_fetch`                                                   | allow when the URL appeared in a user message or a search result; otherwise ask | same                                                          | allow  | same as `ask`                                  |
+| `web_fetch`                                                   | allow when the URL appeared in a user message or as a structured search result URL; otherwise ask | same | allow | same as `ask` |
+
+Paths are judged by their real path (symbolic links resolved); when a link leads somewhere less allowed than the
+text path suggests, the call asks and the card shows the real path. Deny rules win in every mode, including `auto`.
 
 `auto` is Pi's native behavior. In an untrusted workspace only `ask` and `plan` are available.
 

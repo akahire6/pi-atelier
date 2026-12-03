@@ -141,18 +141,22 @@ picker as well.
 The mode decides what Pi may do without asking. Choose it from the pill at the bottom left of the chat, press
 **Shift+Tab** in the chat, or run **Pi Atelier: Set Approval Mode…**. New chats use `piAtelier.approval.defaultMode`.
 
-| Mode                 | Reads | Edits in the workspace | Shell commands and other tools |
-| -------------------- | ----- | ---------------------- | ------------------------------ |
-| **Ask** (default)    | run   | ask, with a diff       | ask                            |
-| **Auto-edit**        | run   | run                    | ask                            |
-| **Auto (Pi native)** | run   | run                    | run                            |
-| **Plan**             | run   | refused                | read-only commands only        |
+| Mode                 | Reads in the workspace | Edits in the workspace | Shell commands and other tools |
+| -------------------- | ---------------------- | ---------------------- | ------------------------------ |
+| **Ask** (default)    | run                    | ask, with a diff       | ask                            |
+| **Auto-edit**        | run                    | run                    | ask                            |
+| **Auto (Pi native)** | run                    | run                    | run                            |
+| **Plan**             | run                    | refused                | read-only commands only        |
 
 - **Auto** is how Pi behaves in its terminal. The first switch to it asks once.
 - **Plan** has Pi explore and propose a plan without changing anything. When the plan is ready, run it in Ask or
   Auto-edit, ask for a revision, or keep planning. The instruction Pi receives for plan mode is shown in the chat.
-- Edits outside the workspace and on protected paths always ask, even in Auto-edit. `web_fetch` asks before it opens
-  a URL the model made up (one that did not come from you, a search result or a fetched page).
+- Edits outside the workspace and on protected paths always ask, even in Auto-edit. Reads (`read`, `grep`, `find`,
+  `ls`) outside the workspace or of secret files (`~/.ssh`, `~/.aws`, `.env*`, keys, Pi's `auth.json` …) ask in Ask,
+  Auto-edit and Plan; Pi's own skills, prompt templates and docs are read without asking. Paths are judged by where
+  symbolic links really lead.
+- `web_fetch` asks before it opens a URL the model made up (one that did not come from you or a search result), and
+  it does not follow redirects to another site on its own.
 - In an untrusted workspace (Restricted Mode) only Ask and Plan are available.
 
 When Pi wants to change a file, the **approval dock** above the input shows the diff that Pi's own edit tool

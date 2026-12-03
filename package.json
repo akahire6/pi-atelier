@@ -375,6 +375,11 @@
         "icon": "$(target)"
       },
       {
+        "command": "piAtelier.openWalkthrough",
+        "title": "%walkthrough.command.open%",
+        "category": "%chat.category%"
+      },
+      {
         "command": "piAtelier.setWebSearchKey",
         "title": "%web.command.setWebSearchKey%",
         "category": "%web.category%",

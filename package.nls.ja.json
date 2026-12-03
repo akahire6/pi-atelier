@@ -117,6 +117,7 @@
   "walkthrough.chooseMode.description": "Pi に確認なしで任せる範囲を決めます。確認あり / 編集のみ自動 / 全自動(Pi 本来) / プラン の 4 つから選べ、チャットでは Shift+Tab で切り替えられます。\n[モードを選ぶ](command:piAtelier.setMode)",
   "walkthrough.chooseMode.media": "media/walkthrough/ja/choose-mode.md",
   "walkthrough.chooseMode.title": "承認モードを選ぶ",
+  "walkthrough.command.open": "はじめにのウォークスルーを開く",
   "walkthrough.description": "Pi のインストールとモデルの接続を済ませ、承認・Web 検索・MCP・セッション・巻き戻しの使い方を確認します。",
   "walkthrough.installPi.description": "Pi Atelier は Pi コーディングエージェントのためのチャット画面です。Pi 本体(1.0.2 以降)は別途インストールしてください。\n[Pi のインストール方法を開く](https://pi.dev)\nPi を特殊な場所に入れた場合は、そのパスを設定します。\n[Pi のパスを設定](command:workbench.action.openSettings?%5B%22piAtelier.pi.path%22%5D)",
   "walkthrough.installPi.media": "media/walkthrough/ja/install-pi.md",

@@ -117,6 +117,7 @@
   "walkthrough.chooseMode.description": "Decide how much Pi may do without asking: Ask, Auto-edit, Auto (Pi native) or Plan. Shift+Tab in the chat switches modes.\n[Choose a Mode](command:piAtelier.setMode)",
   "walkthrough.chooseMode.media": "media/walkthrough/en/choose-mode.md",
   "walkthrough.chooseMode.title": "Choose an approval mode",
+  "walkthrough.command.open": "Open the Get Started Walkthrough",
   "walkthrough.description": "Install Pi, connect a model, and learn how approvals, web search, MCP, sessions and rewind work.",
   "walkthrough.installPi.description": "Pi Atelier is a chat window for the Pi coding agent, which you install separately (Pi 1.0.2 or newer).\n[Open the Pi Install Guide](https://pi.dev)\nPi installed somewhere unusual? Point Pi Atelier at it.\n[Set the Path of Pi](command:workbench.action.openSettings?%5B%22piAtelier.pi.path%22%5D)",
   "walkthrough.installPi.media": "media/walkthrough/en/install-pi.md",

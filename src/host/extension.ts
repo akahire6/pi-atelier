@@ -154,10 +154,32 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     },
     getPiEnvironment: async () => (await piCli())?.env ?? process.env,
     // Every consented write (models.json, settings.json and, through the same consent flow, mcp.json).
-    onConfigApplied: (proposal) => applyFollowUps(proposal.followUp),
+    onConfigApplied: (proposal) => {
+      applyFollowUps(proposal.followUp);
+      void refreshModelConfigured();
+    },
     // `Detect Local Model Servers` shows its results in the settings view.
     showDetection: async () => (await detectInSettings?.()) ?? 0,
   });
+  // `piAtelier.modelConfigured` completes the walkthrough's model step once models.json has a model.
+  const refreshModelConfigured = async (): Promise<void> => {
+    try {
+      const { models: configured } = await models.api.configured();
+      await vscode.commands.executeCommand("setContext", `${NS}.modelConfigured`, configured.length > 0);
+    } catch (error) {
+      log.debug("reading models.json for the walkthrough failed", error);
+    }
+  };
+  void refreshModelConfigured();
+  context.subscriptions.push(
+    vscode.commands.registerCommand(`${NS}.openWalkthrough`, () =>
+      vscode.commands.executeCommand(
+        "workbench.action.openWalkthrough",
+        `${context.extension.id}#${NS}.gettingStarted`,
+        false,
+      ),
+    ),
+  );
   const web = activateWebServices(context, { logger: log });
   const mcp = activateMcpServices(context, {
     logger: log,

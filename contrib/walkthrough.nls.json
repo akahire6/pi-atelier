@@ -18,5 +18,6 @@
   "walkthrough.webAndMcp.media": "media/walkthrough/en/web-and-mcp.md",
   "walkthrough.sessionsAndRewind.title": "Sessions, the session tree and rewind",
   "walkthrough.sessionsAndRewind.description": "Every chat is a Pi session that the Pi CLI can continue. Branch from any message, and rewind files the agent changed.\n[Show Sessions](command:piAtelier.sessions.focus)",
-  "walkthrough.sessionsAndRewind.media": "media/walkthrough/en/sessions-and-rewind.md"
+  "walkthrough.sessionsAndRewind.media": "media/walkthrough/en/sessions-and-rewind.md",
+  "walkthrough.command.open": "Open the Get Started Walkthrough"
 }

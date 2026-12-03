@@ -6,7 +6,14 @@ import * as vscode from "vscode";
 import type { PiAtelierTestApi } from "../../src/host/testApi";
 import { type MockOpenAIServer, startMockOpenAIServer } from "../mocks/openai-server";
 
-export const EXTENSION_ID = "pi-atelier-dev.pi-atelier";
+/** `<publisher>.<name>` read from package.json, so replacing the publisher placeholder needs no change here. */
+export const EXTENSION_ID = (() => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "../../package.json"), "utf8")) as {
+    publisher: string;
+    name: string;
+  };
+  return `${pkg.publisher}.${pkg.name}`;
+})();
 
 export interface RunLayout {
   root: string;

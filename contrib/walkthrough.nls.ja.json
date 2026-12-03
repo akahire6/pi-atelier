@@ -18,5 +18,6 @@
   "walkthrough.webAndMcp.media": "media/walkthrough/ja/web-and-mcp.md",
   "walkthrough.sessionsAndRewind.title": "セッション、セッションツリー、巻き戻し",
   "walkthrough.sessionsAndRewind.description": "チャットはそれぞれ Pi のセッションで、Pi CLI からもそのまま続きができます。どのメッセージからでも分岐でき、エージェントが変更したファイルは巻き戻せます。\n[セッションを表示](command:piAtelier.sessions.focus)",
-  "walkthrough.sessionsAndRewind.media": "media/walkthrough/ja/sessions-and-rewind.md"
+  "walkthrough.sessionsAndRewind.media": "media/walkthrough/ja/sessions-and-rewind.md",
+  "walkthrough.command.open": "はじめにのウォークスルーを開く"
 }

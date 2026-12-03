@@ -10,21 +10,27 @@
             "id": "installPi",
             "title": "%walkthrough.installPi.title%",
             "description": "%walkthrough.installPi.description%",
-            "media": { "markdown": "%walkthrough.installPi.media%" },
+            "media": {
+              "markdown": "%walkthrough.installPi.media%"
+            },
             "completionEvents": ["onContext:piAtelier.piFound"]
           },
           {
             "id": "setUpModel",
             "title": "%walkthrough.setUpModel.title%",
             "description": "%walkthrough.setUpModel.description%",
-            "media": { "markdown": "%walkthrough.setUpModel.media%" },
+            "media": {
+              "markdown": "%walkthrough.setUpModel.media%"
+            },
             "completionEvents": ["onContext:piAtelier.modelConfigured", "onCommand:piAtelier.detectLocalServers"]
           },
           {
             "id": "openChat",
             "title": "%walkthrough.openChat.title%",
             "description": "%walkthrough.openChat.description%",
-            "media": { "markdown": "%walkthrough.openChat.media%" },
+            "media": {
+              "markdown": "%walkthrough.openChat.media%"
+            },
             "completionEvents": [
               "onView:piAtelier.chat",
               "onView:piAtelier.chatPrimary",
@@ -35,7 +41,9 @@
             "id": "chooseMode",
             "title": "%walkthrough.chooseMode.title%",
             "description": "%walkthrough.chooseMode.description%",
-            "media": { "markdown": "%walkthrough.chooseMode.media%" },
+            "media": {
+              "markdown": "%walkthrough.chooseMode.media%"
+            },
             "completionEvents": [
               "onCommand:piAtelier.setMode",
               "onCommand:piAtelier.cycleMode",
@@ -46,7 +54,9 @@
             "id": "webAndMcp",
             "title": "%walkthrough.webAndMcp.title%",
             "description": "%walkthrough.webAndMcp.description%",
-            "media": { "markdown": "%walkthrough.webAndMcp.media%" },
+            "media": {
+              "markdown": "%walkthrough.webAndMcp.media%"
+            },
             "completionEvents": [
               "onCommand:piAtelier.setWebSearchKey",
               "onCommand:piAtelier.manageMcp",
@@ -58,10 +68,19 @@
             "id": "sessionsAndRewind",
             "title": "%walkthrough.sessionsAndRewind.title%",
             "description": "%walkthrough.sessionsAndRewind.description%",
-            "media": { "markdown": "%walkthrough.sessionsAndRewind.media%" },
+            "media": {
+              "markdown": "%walkthrough.sessionsAndRewind.media%"
+            },
             "completionEvents": ["onView:piAtelier.sessions", "onView:piAtelier.tree"]
           }
         ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "piAtelier.openWalkthrough",
+        "title": "%walkthrough.command.open%",
+        "category": "%chat.category%"
       }
     ]
   },

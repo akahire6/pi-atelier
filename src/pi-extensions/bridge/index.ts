@@ -1,7 +1,8 @@
 // Pi Atelier bridge: runs inside the Pi process (`pi --mode rpc -e bridge.mjs`) and talks to the VS Code
 // host over Pi's extension-UI channel (docs/design/core.md section 4, src/shared/protocol/bridge.ts).
 //
-//   factory          read and remove PIA_BRIDGE_TOKEN / PIA_PROJECT_TRUST (kept on globalThis for reload)
+//   factory          take the bridge token from the one-time secrets file (PIA_SECRETS_FILE, read and deleted at
+//                    load; see ../common/secretsFile.ts) and PIA_PROJECT_TRUST; kept on globalThis for reload
 //   project_trust    answer from the host's decision
 //   session_start    hello (versions, session, capabilities, tools, config)
 //   tool_call        the approval gate (gate.ts), with exact edit/write previews (preview.ts)
