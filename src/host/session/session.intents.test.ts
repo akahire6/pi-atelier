@@ -450,7 +450,8 @@ describe("model, thinking and other intents", () => {
     expect(await h.intent({ kind: "slash.run", name: "copy" })).toEqual({ ok: true, data: null });
     expect(h.actions.calls).toContainEqual({ name: "copyToClipboard", args: ["the answer"] });
     expect(await h.intent({ kind: "slash.run", name: "export" })).toEqual({ ok: true, data: null });
-    expect(h.actions.calls).toContainEqual({ name: "openFile", args: ["/tmp/session.html", undefined] });
+    // Pi writes the export in the chat's folder and answers with that (relative) path (audit B-14).
+    expect(h.actions.calls).toContainEqual({ name: "openFile", args: ["/work/app/pi-session-abc.html", undefined] });
     expect(await h.intent({ kind: "slash.run", name: "tree" })).toEqual({ ok: true, data: null });
     expect(h.actions.calls.at(-1)).toEqual({ name: "focusSessionTree", args: [] });
     expect(h.snap.commands.find((c) => c.name === "tree")).toMatchObject({ source: "builtin", supported: true });

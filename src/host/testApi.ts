@@ -107,8 +107,16 @@ function mapValues(value: unknown): SurfaceLike[] {
   return value instanceof Map ? ([...value.values()] as SurfaceLike[]) : [];
 }
 
-/** Returns a builder when PIA_TEST_API is "1", otherwise undefined. Call it right after the logger is created. */
+/** `false` in the published build (esbuild `define` with `--production`); undefined in tests and dev builds. */
+declare const PIA_TEST_HOOKS: boolean | undefined;
+
+/**
+ * Returns a builder when PIA_TEST_API is "1", otherwise undefined. Call it right after the logger is created. The
+ * published build has no test API at all: the check below is constant there and the rest is removed (security
+ * audit 2026-12-03, C-7).
+ */
 export function createTestApi(logger: Logger): TestApiBuilder | undefined {
+  if (!(typeof PIA_TEST_HOOKS === "undefined" || PIA_TEST_HOOKS)) return undefined;
   if (process.env[TEST_API_ENV] !== "1") return undefined;
 
   const lines: TestLogLine[] = [];

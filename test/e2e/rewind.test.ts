@@ -143,6 +143,8 @@ async function rig(
     checkpointsEnabled: true,
     autoAllowReadOnlyShell: true,
     autoApproveWebSearch: true,
+    webLocalFetch: "never",
+    webAllowedDomains: [],
     ...options.config,
   };
   const factory = createChatSessionFactory({

@@ -1,5 +1,7 @@
 // Conversation intents: send, stop, user shell commands, compaction, built-in slash commands.
 
+import nodePath from "node:path";
+import { mayTouchDisk } from "@shared/approval";
 import { PERMISSION_MODES, type PermissionMode } from "@shared/protocol/common";
 import { sendWithAttachments } from "./attachments";
 import { done, fail, type HandlerTable, withConnection } from "./context";
@@ -70,7 +72,10 @@ export const conversationHandlers = {
       case "export":
         return withConnection(ctx, async (connection) => {
           const { path } = await connection.request("export_html", {});
-          await ctx.deps.actions.openFile(path);
+          // Pi writes `pi-session-….html` in its working directory and answers with that path, often relative.
+          const target = exportedFile(path, ctx.cwd);
+          if (target === undefined) return fail("failed", "Pi reported an unexpected export path");
+          await ctx.deps.actions.openFile(target);
           return done();
         });
       case "tree": {
@@ -85,3 +90,15 @@ export const conversationHandlers = {
     }
   },
 } satisfies Partial<HandlerTable>;
+
+/**
+ * The file Pi's `export_html` wrote, checked before it is opened (security audit 2026-12-03, B-14): an `.html` file
+ * inside the chat's working directory, on a local disk. Undefined for anything else.
+ */
+export function exportedFile(value: unknown, cwd: string): string | undefined {
+  if (typeof value !== "string" || !/\.html?$/i.test(value)) return undefined;
+  const absolute = nodePath.resolve(cwd, value);
+  const inside = nodePath.relative(nodePath.resolve(cwd), absolute);
+  if (inside === "" || inside.startsWith("..") || nodePath.isAbsolute(inside)) return undefined;
+  return mayTouchDisk(absolute, { workspaceFolders: [cwd] }) ? absolute : undefined;
+}

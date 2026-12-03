@@ -597,6 +597,13 @@ export interface SessionConfig {
    * asks, since its query leaves the machine (security audit 2026-12-03, A-14).
    */
   autoApproveWebSearch: boolean;
+  /**
+   * `piAtelier.web.allowLocalFetch`: `web_fetch` to local and private addresses (the policy's `localFetch`). While it
+   * is "ask", Auto mode sends every call to the host so that such a fetch can ask (security audit C-3).
+   */
+  webLocalFetch: "never" | "ask" | "always";
+  /** `piAtelier.web.allowedDomains`: hosts (and their subdomains) `web_fetch` opens without asking. */
+  webAllowedDomains: string[];
 }
 
 /**

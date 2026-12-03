@@ -13,6 +13,7 @@ import {
   mergeEnvironment,
   PiLaunchError,
   redactArgs,
+  redactSecrets,
 } from "./launcher";
 
 const posixOnly = it.skipIf(process.platform === "win32");
@@ -64,6 +65,17 @@ describe("buildPiArgs", () => {
 
   it("passes everything after a literal -- through", () => {
     expect(filterExtraArgs(["--verbose", "--", "--mode", "x"])).toEqual(["--verbose", "--", "--mode", "x"]);
+  });
+
+  it("masks any credential option and credentials in logged text (security audit B-13)", () => {
+    expect(
+      redactArgs(["--auth-token", "t-1", "--password=p", "--client-secret", "s", "--session", "/s.jsonl"]),
+    ).toEqual(["--auth-token", "***", "--password=***", "--client-secret", "***", "--session", "/s.jsonl"]);
+    const log = redactSecrets(
+      'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abc.def token=abcd1234 {"access_token": "xyz98765"} https://user:pa55@host/x',
+    );
+    for (const secret of ["eyJhbGciOiJIUzI1NiJ9", "abcd1234", "xyz98765", "pa55"]) expect(log).not.toContain(secret);
+    expect(redactSecrets("Signed in to docs as alice")).toBe("Signed in to docs as alice");
   });
 
   it("masks secrets in logged arguments", () => {

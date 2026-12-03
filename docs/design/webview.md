@@ -523,6 +523,8 @@ script-src 'nonce-<nonce>' <cspSource>;
 style-src <cspSource> 'unsafe-inline';
 font-src <cspSource>;
 img-src <cspSource> data: blob:;
+base-uri 'none';
+form-action 'none';
 ```
 
 - `'unsafe-inline'` for styles is needed by KaTeX and by inline `style` positioning. No inline scripts, no inline

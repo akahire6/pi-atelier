@@ -100,6 +100,19 @@ const kb = (n) => `${(n / 1024).toFixed(1)} KiB`;
 console.log(`${path.basename(vsix)}: ${kb(size)} (${entries.length} entries, budget ${kb(BUDGET_BYTES)})`);
 if (size > BUDGET_BYTES) problems.push(`size ${kb(size)} exceeds budget ${kb(BUDGET_BYTES)}`);
 
+// The published build has no test hooks (security audit 2026-12-03, C-7): `npm run package` builds with
+// `--production`, which compiles the integration-test API out.
+try {
+  const host = execFileSync("unzip", ["-p", vsix, "extension/dist/extension.js"], {
+    encoding: "utf8",
+    maxBuffer: 64 << 20,
+  });
+  if (host.includes("PIA_TEST_API"))
+    problems.push("dist/extension.js still holds the test API (build with --production)");
+} catch {
+  problems.push("cannot read extension/dist/extension.js from the VSIX");
+}
+
 if (problems.length > 0) {
   console.error(problems.join("\n"));
   process.exit(1);

@@ -102,6 +102,8 @@ export interface ApprovalDeps {
   flags?(): ApprovalFlags;
   /** Session, workspace and user rules. */
   rules: RuleStore;
+  /** Allow rules that settings stand for (`piAtelier.web.allowedDomains`). Not stored, not removable here. */
+  settingRules?(): ApprovalRule[];
   /** Tool annotations announced by the bridge's hello / tools event. */
   toolHints(name: string): ToolHints | undefined;
   /** Authoritative MCP server / tool split, when the bridge's tool list has it. */
@@ -157,7 +159,7 @@ export class Approvals {
   }
 
   rules(): ApprovalRule[] {
-    return this.deps.rules.all();
+    return [...this.deps.rules.all(), ...(this.deps.settingRules?.() ?? [])];
   }
 
   // ---------------------------------------------------------------------------------------------

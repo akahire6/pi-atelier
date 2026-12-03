@@ -69,6 +69,13 @@ export interface PiCliEnvironment {
   env: NodeJS.ProcessEnv;
 }
 
+/** Most characters of output kept per stream of a `pi` command (the end, where errors are). */
+export const MAX_OUTPUT_CHARS = 1024 * 1024;
+
+function keepTail(text: string): string {
+  return text.length > MAX_OUTPUT_CHARS ? text.slice(text.length - MAX_OUTPUT_CHARS) : text;
+}
+
 /**
  * `McpPiCli` over `runPi`. Line streaming (`onLine`, needed to catch the sign-in URL while `pi mcp login`
  * waits) is not offered by piCli.ts, so that case uses `spawnWithLines` below.
@@ -144,13 +151,15 @@ export function spawnWithLines(
       timedOut = true;
       kill();
     }, options.timeoutMs ?? 30_000);
+    // A process that prints without end must not fill the extension host's memory: each stream keeps its last
+    // MAX_OUTPUT_CHARS, and one unfinished line at most that much (security audit 2026-12-03, B-15).
     const onData = (stream: "stdout" | "stderr") => (chunk: Buffer) => {
       const text = chunk.toString("utf8");
-      if (stream === "stdout") stdout += text;
-      else stderr += text;
+      if (stream === "stdout") stdout = keepTail(stdout + text);
+      else stderr = keepTail(stderr + text);
       const lines = (pending[stream] + text).split(/\r?\n/);
-      pending[stream] = lines.pop() ?? "";
-      for (const line of lines) options.onLine?.(line, stream);
+      pending[stream] = keepTail(lines.pop() ?? "");
+      for (const line of lines) options.onLine?.(line.length > MAX_OUTPUT_CHARS ? keepTail(line) : line, stream);
     };
     child.stdout?.on("data", onData("stdout"));
     child.stderr?.on("data", onData("stderr"));

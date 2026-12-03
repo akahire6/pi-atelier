@@ -74,6 +74,7 @@
             "items": { "type": "string" },
             "uniqueItems": true,
             "default": [],
+            "scope": "application",
             "markdownDescription": "%web.config.allowedDomains%",
             "order": 6
           }

@@ -120,6 +120,8 @@ async function rig(sandboxOptions: Omit<PiSandboxOptions, "baseUrl"> = {}): Prom
     checkpointsEnabled: true,
     autoAllowReadOnlyShell: true,
     autoApproveWebSearch: true,
+    webLocalFetch: "never",
+    webAllowedDomains: [],
   };
   const session = createChatSessionFactory({
     launcher,

@@ -65,6 +65,9 @@ function httpBase(value: unknown): string | undefined {
   }
 }
 
+/** `false` in the published build (esbuild `define` with `--production`); undefined in tests and dev builds. */
+declare const PIA_TEST_HOOKS: boolean | undefined;
+
 function parseExtras(raw: string | undefined): Pick<WebEnvironment, "enabled" | "endpoints"> {
   const extras: Pick<WebEnvironment, "enabled" | "endpoints"> = { enabled: true, endpoints: {} };
   if (!raw) return extras;
@@ -77,6 +80,8 @@ function parseExtras(raw: string | undefined): Pick<WebEnvironment, "enabled" | 
   if (typeof parsed !== "object" || parsed === null) return extras;
   const obj = parsed as Record<string, unknown>;
   if (obj.enabled === false) extras.enabled = false;
+  // Base URL overrides exist for the tests' fake servers; the published build has none (security audit C-7).
+  if (!(typeof PIA_TEST_HOOKS === "undefined" || PIA_TEST_HOOKS)) return extras;
   const endpoints = obj.endpoints;
   if (typeof endpoints === "object" && endpoints !== null) {
     for (const id of KEYED_PROVIDERS) {

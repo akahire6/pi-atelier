@@ -214,7 +214,7 @@ export class FakeConnection implements PiConnection {
       case "get_last_assistant_text":
         return { text: null };
       case "export_html":
-        return { path: "/tmp/session.html" };
+        return { path: "pi-session-abc.html" };
       default:
         return undefined;
     }
@@ -587,6 +587,8 @@ export function fakeDeps(options: DepsOptions = {}) {
     checkpointsEnabled: true,
     autoAllowReadOnlyShell: true,
     autoApproveWebSearch: true,
+    webLocalFetch: "never",
+    webAllowedDomains: [],
     ...options.config,
   };
   const trusted = options.trusted;

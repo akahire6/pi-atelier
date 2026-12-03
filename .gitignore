@@ -9,3 +9,13 @@ playwright-report/
 test-results/
 *.tsbuildinfo
 .DS_Store
+# Secrets never belong in the repository (security audit 2026-12-03, C-9).
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*

@@ -120,6 +120,10 @@ export function buildCsp(cspSource: string, nonce: string): string {
     `style-src ${cspSource} 'unsafe-inline'`,
     `font-src ${cspSource}`,
     `img-src ${cspSource} data: blob:`,
+    // `default-src` does not cover these: no <base> may redirect relative URLs, no form may post anywhere
+    // (security audit 2026-12-03, C-8).
+    "base-uri 'none'",
+    "form-action 'none'",
   ]
     .map((directive) => `${directive};`)
     .join(" ");

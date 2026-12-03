@@ -78,7 +78,7 @@ function initText(html: string): string {
 describe("buildCsp", () => {
   it("is exactly the policy of webview.md section 16", () => {
     expect(buildCsp(CSP_SOURCE, NONCE)).toBe(
-      `default-src 'none'; script-src 'nonce-${NONCE}' ${CSP_SOURCE}; style-src ${CSP_SOURCE} 'unsafe-inline'; font-src ${CSP_SOURCE}; img-src ${CSP_SOURCE} data: blob:;`,
+      `default-src 'none'; script-src 'nonce-${NONCE}' ${CSP_SOURCE}; style-src ${CSP_SOURCE} 'unsafe-inline'; font-src ${CSP_SOURCE}; img-src ${CSP_SOURCE} data: blob:; base-uri 'none'; form-action 'none';`,
     );
   });
 

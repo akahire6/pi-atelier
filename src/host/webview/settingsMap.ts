@@ -6,6 +6,7 @@ import { PERMISSION_MODES, type PermissionMode } from "@shared/protocol/common";
 import type { UiPrefKey } from "@shared/protocol/intents";
 import { DEFAULT_UI_CONFIG, type UiConfig } from "@shared/protocol/messages";
 import type { PiSettings, SessionConfig } from "../ports";
+import { readWebSettings } from "../services/web/settings";
 
 /** Reads one key below `piAtelier.` (for example `chat.density`). Returns undefined when unset. */
 export type ConfigGet = (key: string) => unknown;
@@ -126,6 +127,9 @@ export function readSessionConfig(get: ConfigGet, getUserOnly: ConfigGet, truste
     // An approval switch: read like the mode (the setting is application-scoped as well).
     autoAllowReadOnlyShell: bool(read(CONFIG_KEYS.autoAllowReadOnlyShell), true),
     autoApproveWebSearch: bool(read(CONFIG_KEYS.autoApproveWebSearch), true),
+    // What may be fetched without asking: never widened by a workspace (application / machine scope, C-3).
+    webLocalFetch: readWebSettings(get, getUserOnly).allowLocalFetch,
+    webAllowedDomains: readWebSettings(get, getUserOnly).allowedDomains,
   };
 }
 

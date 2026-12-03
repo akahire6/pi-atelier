@@ -339,3 +339,35 @@ describe("web search and the pages it lists (2026-12-03 audit A-14)", () => {
     expect(h.bridge.gate({ toolCallId: "g1", tool: "web_fetch", input: { url: urls[0] } }).reply0?.d).toBe("allow");
   });
 });
+
+describe("web settings reach the approval policy (2026-12-03 audit C-3)", () => {
+  it('allowLocalFetch "ask" asks for a local address in Auto mode too, and keeps Auto mode\'s calls gated', async () => {
+    const h = await createHarness({ config: { webLocalFetch: "ask" } });
+    await h.intent({ kind: "mode.set", mode: "auto" });
+    expect(h.bridge.configured.at(-1)).toMatchObject({ autoAllow: "readOnly" });
+    await oneCall(h, "f1", "web_fetch", { url: "http://127.0.0.1:8080/admin" });
+    const gate = h.bridge.gate({ toolCallId: "f1", tool: "web_fetch", input: { url: "http://127.0.0.1:8080/admin" } });
+    expect(gate.reply0).toBeUndefined();
+    expect(h.snap.approvals.at(-1)?.reasons).toEqual(["privateAddress"]);
+    // "never" refuses, as before.
+    const never = await createHarness({ config: { webLocalFetch: "never" } });
+    await oneCall(never, "f1", "web_fetch", { url: "http://127.0.0.1:8080/admin" });
+    expect(
+      never.bridge.gate({ toolCallId: "f1", tool: "web_fetch", input: { url: "http://127.0.0.1:8080/admin" } }).reply0
+        ?.d,
+    ).toBe("deny");
+  });
+
+  it("allowedDomains lets web_fetch open those hosts without asking, as documented", async () => {
+    const h = await createHarness({ config: { webAllowedDomains: ["docs.example.org"] } });
+    await oneCall(h, "f1", "web_fetch", { url: "https://api.docs.example.org/v1/page" });
+    expect(
+      h.bridge.gate({ toolCallId: "f1", tool: "web_fetch", input: { url: "https://api.docs.example.org/v1/page" } })
+        .reply0?.d,
+    ).toBe("allow");
+    await oneCall(h, "f2", "web_fetch", { url: "https://other.example/page" });
+    expect(
+      h.bridge.gate({ toolCallId: "f2", tool: "web_fetch", input: { url: "https://other.example/page" } }).reply0,
+    ).toBeUndefined();
+  });
+});

@@ -17,6 +17,9 @@ const common = {
   logLevel: "info",
   metafile: true,
   alias: { "@shared": path.join(root, "src/shared") },
+  // Test hooks (the integration-test API, web endpoint overrides) are compiled out of the published build
+  // (security audit 2026-12-03, C-7).
+  define: { PIA_TEST_HOOKS: production ? "false" : "true" },
 };
 
 /** Extension host: CommonJS, runs inside VS Code's extension host (Node 20+). */

@@ -92,6 +92,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   are looked up only in absolute PATH folders, never through a relative entry such as `node_modules/.bin`.
 - Release workflow: no persisted checkout token, no npm cache or install scripts, the Open VSX token only in the
   environment; Dependabot keeps the actions current.
+- `piAtelier.web.allowedDomains` now does what it says (pages on those domains are fetched without asking) and is
+  read from your user settings only; `piAtelier.web.allowLocalFetch: "ask"` asks in Auto mode too.
+- The published build no longer contains the integration-test API or the web tools' endpoint overrides; the webview
+  policy adds `base-uri 'none'` and `form-action 'none'`; logs hide any credential option and tokens in sign-in
+  output; `/export` opens only the `.html` file Pi wrote in the chat's folder; a `pi` command's output is capped;
+  `.gitignore` lists `.env*`, keys and certificates.
 - Glob patterns are matched without backtracking. A `.gitignore` line or a `files.exclude` entry such as
   `**a**a…**b` in a repository froze the extension host when you typed `@` (seconds per file name), and so could an
   MCP `toolExposure` pattern; the same matcher now serves the `@` search, the approval rules and secret globs, MCP

@@ -181,6 +181,8 @@ async function rig(): Promise<Rig> {
       checkpointsEnabled: true,
       autoAllowReadOnlyShell: true,
       autoApproveWebSearch: true,
+      webLocalFetch: "never",
+      webAllowedDomains: [],
     }),
     isWorkspaceTrusted: () => true,
     workspaceFolders: () => [sandbox.cwd],

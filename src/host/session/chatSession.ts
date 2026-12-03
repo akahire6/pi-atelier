@@ -278,7 +278,17 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       flags: () => ({
         readOnlyShell: this.deps.getConfig().autoAllowReadOnlyShell !== false,
         autoApproveWebSearch: this.deps.getConfig().autoApproveWebSearch !== false,
+        // The web setting decides local fetches for gated calls too (security audit C-3).
+        localFetch: this.deps.getConfig().webLocalFetch ?? "never",
       }),
+      // `piAtelier.web.allowedDomains` as user allow rules: what the setting has always promised (C-3).
+      settingRules: () =>
+        (this.deps.getConfig().webAllowedDomains ?? []).map((domain) => ({
+          id: `setting:web.allowedDomains:${domain}`,
+          scope: "user" as const,
+          effect: "allow" as const,
+          match: { kind: "webDomain" as const, domain },
+        })),
       rules: this.rules,
       toolHints: (name) => this.tools.get(name)?.hints,
       mcpOf: (name) => mcpOf(this.tools.get(name)),
@@ -1540,6 +1550,8 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   /** core.md §5.6: while checkpoints are on, edits round-trip through the gate even in auto mode. */
   private desiredAutoAllow(): BridgeAutoAllow {
     if (this.store.current.mode !== "auto") return "readOnly";
+    // A local fetch must be able to ask: every call reaches the host while the setting says "ask" (audit C-3).
+    if (this.deps.getConfig().webLocalFetch === "ask") return "readOnly";
     // Deny rules are enforced by the host, so while any exists every non-read call must reach the gate.
     if (this.approvals.rules().some((rule) => rule.effect === "deny")) return "readOnly";
     return this.deps.getConfig().checkpointsEnabled ? "nonWrites" : "all";

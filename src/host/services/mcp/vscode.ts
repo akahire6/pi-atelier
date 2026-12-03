@@ -24,6 +24,7 @@ import type { ApplyResult, ConfigProposal } from "@shared/proposals";
 import type { McpImportCandidate, McpServerVM, McpTab } from "@shared/protocol/settings";
 import * as vscode from "vscode";
 import { showErrorMessage, showInformationMessage, showWarningMessage, withProgress } from "../../notifications";
+import { redactSecrets } from "../../pi/launcher";
 import type { Logger } from "../../ports";
 import { parsePastedServers, splitCommandLine } from "./drafts";
 import type { McpProposalError, ProposalOutcome } from "./edits";
@@ -1240,7 +1241,7 @@ class McpUi {
       void this.service.refreshStatus();
     } else {
       void showErrorMessage(vscode.l10n.t("Sign-in to {0} failed. The Pi Atelier log has the details.", name));
-      this.deps.logger.warn(`mcp: sign-in output: ${outcome.message}`);
+      this.deps.logger.warn(`mcp: sign-in output: ${redactSecrets(outcome.message)}`);
     }
   }
 

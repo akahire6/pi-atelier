@@ -108,6 +108,8 @@ describe("readSessionConfig", () => {
       checkpointsEnabled: true,
       autoAllowReadOnlyShell: true,
       autoApproveWebSearch: true,
+      webLocalFetch: "never",
+      webAllowedDomains: [],
     });
     expect(
       readSessionConfig(from({ "chat.enterWhileStreaming": "followUp", "checkpoints.enabled": false }), user, true),
@@ -150,6 +152,8 @@ describe("readSessionConfig", () => {
       checkpointsEnabled: true,
       autoAllowReadOnlyShell: true,
       autoApproveWebSearch: true,
+      webLocalFetch: "never",
+      webAllowedDomains: [],
     });
     expect(readSessionConfig(from({ "chat.enterWhileStreaming": "later" }), from({}), true).enterWhileStreaming).toBe(
       "steer",
