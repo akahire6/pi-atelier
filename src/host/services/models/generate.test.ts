@@ -1,4 +1,4 @@
-import { classifyServer, type DetectedModel, type ServerProbe } from "@shared/models";
+import { API_KEY_REF_REQUIRED, classifyServer, type DetectedModel, type ServerProbe } from "@shared/models";
 import { describe, expect, it } from "vitest";
 import type { ConfigFileSnapshot } from "../config/apply";
 import { parseConfigText, sha256 } from "../config/jsoncEdit";
@@ -214,6 +214,40 @@ describe("proposeAddModels", () => {
     });
     expect(result.providerId).toBe("vllm-gpu-box-8000");
     expect(JSON.parse(result.proposal?.after ?? "{}").providers["vllm-gpu-box-8000"].apiKey).toBe("$GPU_BOX_KEY");
+  });
+
+  it("refuses a new provider for a server that needs a key unless it says how Pi gets the key", () => {
+    const input = {
+      file: snapshot(undefined),
+      kind: "llamacpp" as const,
+      origin: "http://127.0.0.1:8001",
+      models: [{ id: "m", vision: false, reasoning: { mode: "none" as const }, contextWindow: 131_072 }],
+      keyRequired: true,
+    };
+    // Before, the entry got the placeholder `none` and every chat request failed with 401.
+    for (const apiKeyRef of [undefined, "", "  "]) {
+      const refused = proposeAddModels({ ...input, ...(apiKeyRef === undefined ? {} : { apiKeyRef }) });
+      expect(refused.proposal).toBeUndefined();
+      expect(refused.error).toEqual({ code: "invalid-input", message: API_KEY_REF_REQUIRED });
+    }
+    const added = proposeAddModels({ ...input, apiKeyRef: "!cat ~/keys/strata.txt" });
+    expect(added.error).toBeUndefined();
+    expect(JSON.parse(added.proposal?.after ?? "{}").providers["llamacpp-8001"].apiKey).toBe("!cat ~/keys/strata.txt");
+  });
+
+  it("adds models to a provider that already points at a keyed server without asking for its key again", () => {
+    const text =
+      '{ "providers": { "gpu": { "baseUrl": "http://127.0.0.1:8001/v1", "apiKey": "$GPU", "models": [] } } }';
+    const result = proposeAddModels({
+      file: snapshot(text),
+      kind: "llamacpp",
+      origin: "http://127.0.0.1:8001",
+      models: [{ id: "m", vision: false, reasoning: { mode: "none" }, contextWindow: 131_072 }],
+      keyRequired: true,
+    });
+    expect(result.error).toBeUndefined();
+    expect(result).toMatchObject({ providerId: "gpu", existingProvider: true });
+    expect(JSON.parse(result.proposal?.after ?? "{}").providers.gpu.apiKey).toBe("$GPU");
   });
 
   it("refuses a models.json with block comments", () => {

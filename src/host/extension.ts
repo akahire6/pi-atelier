@@ -146,6 +146,8 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     forEachSession((session) => session.applyConfigChange(strongest));
   };
   const piCli = () => launcher.cliEnvironment();
+  /** The MCP variables a Pi launch gets (set once the MCP service exists): a `$NAME` model key may use one. */
+  let launchVariables: (() => Promise<Record<string, string>>) | undefined;
 
   const models = activateModelServices(context, {
     logger: log,
@@ -154,6 +156,8 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
       return cli ? { command: cli.command, prefixArgs: cli.prefixArgs } : undefined;
     },
     getPiEnvironment: async () => (await piCli())?.env ?? process.env,
+    // `mcp` is created below (it uses this service's consent); checks run only after activation.
+    getLaunchVariables: async () => (launchVariables ? launchVariables() : {}),
     // Every consented write (models.json, settings.json and, through the same consent flow, mcp.json).
     onConfigApplied: (proposal) => {
       applyFollowUps(proposal.followUp);
@@ -194,6 +198,7 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     // `Manage MCP Servers` opens the settings view's MCP tab (the QuickPick is `piAtelier.manageMcpQuick`).
     openSettings: () => settingsPanel?.open("mcp"),
   });
+  launchVariables = () => mcp.api.getLaunchEnv();
   context.subscriptions.push(
     ...models.disposables,
     ...web.disposables,

@@ -5,6 +5,8 @@
 //     commands   piAtelier.detectLocalServers   scan, with the results in the settings view's Models tab (`showDetection`;
 //                                               without it: QuickPick of detected servers → models → proposal → consent)
 //                piAtelier.checkModelHealth     light check, then (on request) the deep check and its suggestions
+//     checks     use the key Pi sends: the models.json `apiKey`, resolved as Pi does (`$NAME` from Pi's environment,
+//                `!command` run on the check, ./keyCommand). The key stored for an endpoint serves detection only.
 //     api        detect / probe / keys / proposals / consent / health / tuning / guardLaunchEnv — for the settings
 //                view and the chat sessions
 //
@@ -14,6 +16,7 @@
 import path from "node:path";
 import { NS } from "@shared/identity";
 import {
+  API_KEY_REF_REQUIRED,
   type CompactionTuning,
   type ConfiguredModel,
   endpointKey,
@@ -21,6 +24,7 @@ import {
   type ModelDeepCheck,
   type ModelHealth,
   type ModelKey,
+  type ModelKeyProblem,
   type ModelsJson,
   type ModelsJsonModel,
   type ModelsJsonProvider,
@@ -53,6 +57,7 @@ import {
 } from "./generate";
 import { guardLaunchEnv, readGuardSettings } from "./guardEnv";
 import { type DeepCheckTarget, deepCheck, type HealthTarget, lightCheck, resolveApiKey } from "./health";
+import { runKeyCommand } from "./keyCommand";
 import { proposeCompactionOverride, tuningCandidates } from "./tuning";
 
 export const MODEL_COMMANDS = {
@@ -72,6 +77,11 @@ export interface ModelServicesDeps {
    * and resolves `$NAME` keys. Default: `process.env` with `piAtelier.pi.env` on top.
    */
   getPiEnvironment?(): Promise<NodeJS.ProcessEnv>;
+  /**
+   * Variables the extension adds to a Pi launch that a `$NAME` key may refer to (MCP variables from SecretStorage).
+   * Pi's own environment wins over them, as at launch.
+   */
+  getLaunchVariables?(): Promise<Record<string, string>>;
   /** The model of the focused chat, offered first by "Check Model Health". */
   getActiveModel?(): ModelKey | undefined;
   /**
@@ -277,9 +287,15 @@ export function activateModelServices(
     return result;
   };
 
+  /** The environment a Pi session resolves `$NAME` keys in. */
+  const sessionEnv = async (): Promise<NodeJS.ProcessEnv> => ({
+    ...((await deps.getLaunchVariables?.()) ?? {}),
+    ...(await piEnv()),
+  });
+
   const healthTarget = async (
     key: ModelKey,
-  ): Promise<{ target: DeepCheckTarget; model: ConfiguredModel } | undefined> => {
+  ): Promise<{ target: DeepCheckTarget; model: ConfiguredModel; keyProblem?: ModelKeyProblem } | undefined> => {
     const { json } = await readModels();
     if (!json) return undefined;
     const model = listConfiguredModels(json).find((m) => m.key === key);
@@ -289,8 +305,21 @@ export function activateModelServices(
     const raw = (provider.models ?? []).find((m) => isRecord(m) && m.id === split.modelId) as
       | ModelsJsonModel
       | undefined;
-    await loadKeys([model.baseUrl]);
-    const apiKey = keyFor(model.baseUrl) ?? resolveApiKey(provider.apiKey, await piEnv());
+    // The key Pi sends, never the one stored for detection: a check must fail where the chat would.
+    const env = await sessionEnv();
+    const resolved = await resolveApiKey(
+      typeof provider.apiKey === "string" ? provider.apiKey : undefined,
+      env,
+      async (command) => {
+        const result = await runKeyCommand(command, { env });
+        if (result.ok) return result.value;
+        log.warn(
+          `[models] the apiKey command of provider ${split.providerId} failed: ${result.failure}${result.code !== undefined ? ` (exit code ${result.code})` : ""}`,
+        );
+        return undefined;
+      },
+    );
+    const apiKey = resolved.ok ? resolved.key : undefined;
     const compat: OpenAiCompat = { ...(provider.compat ?? {}), ...(raw?.compat ?? {}) };
     const target: DeepCheckTarget = {
       baseUrl: model.baseUrl,
@@ -301,7 +330,7 @@ export function activateModelServices(
     if (apiKey) target.apiKey = apiKey;
     if (model.contextWindow !== undefined) target.configuredContextWindow = model.contextWindow;
     if (raw?.thinkingLevelMap) target.thinkingLevelMap = raw.thinkingLevelMap;
-    return { target, model };
+    return resolved.ok ? { target, model } : { target, model, keyProblem: resolved.problem };
   };
 
   const api: ModelServicesApi = {
@@ -353,6 +382,7 @@ export function activateModelServices(
         ...(request.contextWindows ? { contextWindows: request.contextWindows } : {}),
         ...(request.providerId ? { providerId: request.providerId } : {}),
         ...(request.apiKeyRef ? { apiKeyRef: request.apiKeyRef } : {}),
+        keyRequired: fresh.hasKey,
       });
     },
     proposeEdit: async (key, changes) => proposeModelEdit({ file: (await readModels()).file, modelKey: key, changes }),
@@ -388,6 +418,10 @@ export function activateModelServices(
     checkHealth: async (key) => {
       const found = await healthTarget(key);
       if (!found) return { state: "unknown" };
+      if (found.keyProblem) {
+        log.info(`[models] health of ${key}: Pi cannot get its API key (${keyProblemLog(found.keyProblem)})`);
+        return { state: "auth-failed", checkedAt: Date.now(), key: found.keyProblem };
+      }
       const health = await lightCheck(found.target as HealthTarget);
       log.info(`[models] health of ${key}: ${health.state}`);
       return health;
@@ -395,8 +429,24 @@ export function activateModelServices(
     deepCheck: async (key) => {
       const found = await healthTarget(key);
       if (!found) return { checkedAt: Date.now(), ok: false, error: "model not found in models.json", suggestions: [] };
+      if (found.keyProblem) {
+        log.info(
+          `[models] deep check of ${key} skipped: Pi cannot get its API key (${keyProblemLog(found.keyProblem)})`,
+        );
+        const result: ModelDeepCheck = {
+          checkedAt: Date.now(),
+          ok: false,
+          error: keyProblemText(found.keyProblem),
+          suggestions: [],
+        };
+        deepChecks.set(key, result);
+        return result;
+      }
       log.info(`[models] deep check of ${key} (two short requests to the model)`);
       const result = await deepCheck(found.target);
+      if (!result.ok && result.error !== undefined && /^HTTP 40[13]:/.test(result.error)) {
+        result.error = `${refusedKeyText()} ${result.error}`;
+      }
       deepChecks.set(key, result);
       log.info(
         `[models] deep check of ${key}: ${result.ok ? "ok" : "problems"}; suggestions: ${result.suggestions.map((s) => s.field).join(", ") || "none"}`,
@@ -450,6 +500,26 @@ function describeKind(kind: string | undefined): string {
   }
 }
 
+/** A 401 / 403 to the key Pi sends. Same text as the settings view's (src/webview/settings/labels.ts). */
+function refusedKeyText(): string {
+  return vscode.l10n.t("The server refused the API key that Pi sends (apiKey in models.json).");
+}
+
+/** Why Pi cannot get its key. Same texts as the settings view's (src/webview/settings/labels.ts). */
+function keyProblemText(problem: ModelKeyProblem): string {
+  return problem.kind === "env-unset"
+    ? vscode.l10n.t(
+        "Pi cannot get the API key: {0} is not set in Pi's environment.",
+        problem.names.map((name) => `$${name}`).join(", "),
+      )
+    : vscode.l10n.t("Pi cannot get the API key: the apiKey command in models.json failed.");
+}
+
+/** For the log: names only, never a value or the command. */
+function keyProblemLog(problem: ModelKeyProblem): string {
+  return problem.kind === "env-unset" ? `not set: ${problem.names.join(", ")}` : "the apiKey command failed";
+}
+
 function errorText(error: { code: string; message?: string } | undefined): string {
   if (!error) return "";
   switch (error.code) {
@@ -460,7 +530,9 @@ function errorText(error: { code: string; message?: string } | undefined): strin
     case "no-change":
       return vscode.l10n.t("Nothing needs to change.");
     default:
-      return error.message ?? error.code;
+      return error.message === API_KEY_REF_REQUIRED
+        ? vscode.l10n.t("Enter how Pi gets the API key ($NAME or !command).")
+        : (error.message ?? error.code);
   }
 }
 
@@ -593,8 +665,9 @@ async function addFromEndpoint(api: ModelServicesApi, endpoint: EndpointVM, log:
     contextWindows[model.id] = Number(answer.trim());
   }
 
+  // Models added to a provider that already points at this server keep that provider's key.
   let apiKeyRef: string | undefined;
-  if (endpoint.hasKey) {
+  if (endpoint.hasKey && endpoint.existingProviderIds.length === 0) {
     apiKeyRef = await askKeyReference(endpoint.origin);
     if (apiKeyRef === undefined) return;
   }
@@ -738,7 +811,7 @@ async function runHealthCommand(api: ModelServicesApi, preferred: ModelKey | und
       void showInformationMessage(vscode.l10n.t("{0}: the server is still loading the model.", modelKey));
       return;
     case "auth-failed":
-      void showWarningMessage(vscode.l10n.t("{0}: the server refused the API key.", modelKey));
+      void showWarningMessage(`${modelKey}: ${health.key ? keyProblemText(health.key) : refusedKeyText()}`);
       return;
     case "unreachable":
       void showWarningMessage(

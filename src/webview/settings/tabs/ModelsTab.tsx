@@ -237,6 +237,10 @@ function AddModelsForm({ endpoint, onDone }: { endpoint: EndpointVM; onDone(): v
   const [keyRef, setKeyRef] = useState("");
   const [missing, setMissing] = useState<string[]>([]);
   const keyRefId = useId();
+  const keyHintId = useId();
+  // The server needs a key and the models go to a new provider: say how Pi gets it, or Pi sends a placeholder that
+  // the server refuses. A provider that already points at the server keeps its own key.
+  const askKey = endpoint.hasKey && endpoint.existingProviderIds.length === 0;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -253,6 +257,10 @@ function AddModelsForm({ endpoint, onDone }: { endpoint: EndpointVM; onDone(): v
       contextWindows[model.id] = value;
     }
     const ref = keyRef.trim();
+    if (askKey && ref === "") {
+      client.actions.notify("error", l10n.t("Enter how Pi gets the API key ($NAME or !command)."));
+      return;
+    }
     if (ref !== "" && !KEY_REF.test(ref)) {
       client.actions.notify("error", l10n.t("Enter $NAME (an environment variable) or !command."));
       return;
@@ -262,7 +270,7 @@ function AddModelsForm({ endpoint, onDone }: { endpoint: EndpointVM; onDone(): v
         origin: endpoint.origin,
         modelIds: selected,
         ...(Object.keys(contextWindows).length > 0 ? { contextWindows } : {}),
-        ...(ref !== "" ? { apiKeyRef: ref } : {}),
+        ...(askKey && ref !== "" ? { apiKeyRef: ref } : {}),
       }),
     );
     if (!reply) return;
@@ -336,19 +344,22 @@ function AddModelsForm({ endpoint, onDone }: { endpoint: EndpointVM; onDone(): v
           "The context length is the one the server runs with now, never its trained maximum. Enter it where the server does not report it.",
         )}
       </p>
-      {endpoint.hasKey && (
+      {askKey && (
         <div className="pia-settings__field">
-          <label htmlFor={keyRefId}>{l10n.t("How Pi gets the API key")}</label>
+          <label htmlFor={keyRefId}>{l10n.t("How Pi gets the API key (required)")}</label>
           <TextInput
             id={keyRefId}
+            required
+            aria-required="true"
+            aria-describedby={keyHintId}
             spellCheck={false}
             placeholder="$LOCAL_LLM_API_KEY"
             value={keyRef}
             onChange={(event) => setKeyRef(event.currentTarget.value)}
           />
-          <span className="pia-settings__hint pia-prose">
+          <span id={keyHintId} className="pia-settings__hint pia-prose">
             {l10n.t(
-              "The key you stored is used only by this view. Pi reads models.json, so give it an environment variable ($NAME) or a command that prints the key (!command).",
+              "The key you stored is used only by this view. Pi reads models.json, so give it an environment variable ($NAME) or a command that prints the key (!command), for example !cat ~/keys/server.txt.",
             )}
           </span>
         </div>

@@ -105,6 +105,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Judging a shell command takes bounded time: a read-only line of more than 16 KiB or more than 256 paths asks
   instead of being checked path by path (100 000 operands took about 20 seconds of the extension host).
 
+### Fixed
+
+- Adding models from a server that needs an API key to a new `models.json` provider no longer works without saying
+  how Pi gets the key (`$NAME` or `!command`). Before, an empty field wrote the placeholder `apiKey: "none"`, and
+  every chat request failed with `401` while the Models tab said the model was fine.
+- **Test** and **Deep check** in the Models tab (and **Check Model Health**) send the key Pi sends: the `apiKey` of
+  `models.json`, with `$NAME` from Pi's environment and a `!command` run on the check, as Pi does. Before, they used
+  the key stored for detection, so they passed while Pi was refused. They now say whether the server refused Pi's
+  key or Pi cannot get one (a variable that is not set, a command that failed).
+
 ### Changed
 
 - **New Session** (the `+` button of the side bar chat, of a chat tab and of the Sessions view, and Ctrl+N / Cmd+N)

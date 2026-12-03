@@ -16,6 +16,7 @@
 
 import { defaultMaxTokens } from "@shared/budget";
 import {
+  API_KEY_REF_REQUIRED,
   type CompatSuggestion,
   type ConfiguredModel,
   type DetectedModel,
@@ -142,6 +143,11 @@ export interface ProposeAddInput {
   providerId?: string;
   /** `$NAME`, `!command` or (only if the user insists) a literal, for servers that need a key. */
   apiKeyRef?: string;
+  /**
+   * The server needs a key (one is stored for it). A new provider then needs `apiKeyRef`: without it the entry
+   * would get the placeholder key, which the server refuses. Models added to an existing provider use its key.
+   */
+  keyRequired?: boolean;
   now?: number;
 }
 
@@ -245,6 +251,10 @@ export function proposeAddModels(input: ProposeAddInput): ProposeAddResult {
   const providerId = uniqueProviderId(json, input.providerId ?? generated.providerId);
   const result: ProposeAddResult = { ...base, providerId, existingProvider: false, alreadyConfigured: [] };
   if (models.length === 0) return result;
+  if (input.keyRequired && !input.apiKeyRef?.trim()) {
+    result.error = { code: "invalid-input", message: API_KEY_REF_REQUIRED };
+    return result;
+  }
   const summary: ProposalSummaryItem[] = [
     { code: "provider-added", params: { providerId } },
     ...models.map(

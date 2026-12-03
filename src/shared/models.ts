@@ -823,11 +823,24 @@ export type ModelHealth =
   | { state: "unreachable"; checkedAt: number }
   /** The server answered but is still loading the model (llama.cpp `/health` 503). */
   | { state: "loading"; checkedAt: number }
-  | { state: "auth-failed"; checkedAt: number }
+  /**
+   * The server refused the key Pi sends (the models.json `apiKey`), or, with `key`, Pi cannot get that key at all
+   * (Pi then does not offer the model).
+   */
+  | { state: "auth-failed"; checkedAt: number; key?: ModelKeyProblem }
   /** The server runs a different context length than models.json declares. */
   | { state: "ctx-drift"; checkedAt: number; configured: number; actual: number };
 
 export type ModelHealthState = ModelHealth["state"];
+
+/**
+ * Error detail (`invalid-input`) of adding models from a server that needs a key to a new provider without saying
+ * how Pi gets the key (`$NAME` or `!command`): the entry would get a placeholder key that the server refuses.
+ */
+export const API_KEY_REF_REQUIRED = "api-key-ref-required";
+
+/** Why Pi cannot resolve a models.json `apiKey`: variables missing from its environment, or a failed `!command`. */
+export type ModelKeyProblem = { kind: "env-unset"; names: string[] } | { kind: "command-failed" };
 
 /** True when the configured context window no longer matches what the server reports. */
 export function hasContextDrift(configured: number | undefined, actual: number | undefined): boolean {

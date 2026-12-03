@@ -140,7 +140,8 @@ The LM Studio and vLLM shapes come from documentation, not from a live server **
 llama.cpp's upstream default port is 9931 in current builds and 8080 in older ones and in forks.
 
 **Endpoints that need a key**: the user enters the key in the UI, it goes to SecretStorage, and the probe
-is repeated with `Authorization: Bearer …`. Keys are masked in logs.
+is repeated with `Authorization: Bearer …`. Keys are masked in logs. That stored key serves detection only: it
+never reaches Pi, and the health checks (3.5) do not use it.
 
 ### 3.2 From a detected model to a `models.json` entry
 
@@ -153,7 +154,10 @@ Implemented by `generateProviderEntry`. The rules:
 - **`baseUrl`**: `{origin}/v1`. **`api`**: `openai-completions`.
 - **`apiKey`**: a placeholder for keyless servers (`none`, `ollama`, `lm-studio`) because Pi lists a model
   only when a key resolves (`node_modules/@earendil-works/pi-coding-agent/docs/models.md`). For keyed
-  servers, a reference (`$NAME` or `!command`), not the key itself, unless the user insists.
+  servers, a reference (`$NAME` or `!command`), not the key itself, unless the user insists. A **new** provider
+  for a server that needs a key (one is stored for it) is refused without a reference (`API_KEY_REF_REQUIRED`):
+  the placeholder would be sent and refused with 401 on every chat request. Models added to a provider that already
+  points at the server keep that provider's `apiKey`.
 - **`contextWindow`**, in order of precedence: a value the user typed → the runtime value → the loaded
   instance value. **The trained maximum is never used silently** (one real server reports `n_ctx` 65536
   and `n_ctx_train` 1048576). A model without a usable value is reported in `missingContextWindow` and the
@@ -240,10 +244,19 @@ second path. That changes no file.
 | `ok`          | reachable                                                              |
 | `unreachable` | no answer; for tunneled endpoints suggest checking the tunnel          |
 | `loading`     | the server answered but is still loading the model                     |
-| `auth-failed` | 401 / 403                                                              |
+| `auth-failed` | 401 / 403 to the key Pi sends; with `key`, Pi cannot get that key at all |
 | `ctx-drift`   | the server runs a different context length than `models.json` declares |
 
 A server that is down never blocks the chat input; it shows a banner.
+
+**Which key**: both checks send the key Pi sends, never the one stored for detection (3.1), so they fail where the
+chat would. The models.json `apiKey` is resolved as Pi resolves it (`resolve-config-value.js`): `$NAME` and
+`${NAME}` from the environment of a Pi session (Pi's environment plus the MCP variables of a launch, Pi's own values
+first), `$$` and `$!` escapes, anything else literal; a `!command` runs through the default shell with stdin
+closed, at most 10 s, output trimmed (`keyCommand.ts`), in the home folder rather than the chat's folder so that no
+workspace file takes part, and only on a check the user asked for. A missing variable or a failed command gives
+`auth-failed` with `key` (`env-unset` with the names, or `command-failed`) without contacting the server. Neither
+the key nor the command's output is logged.
 
 **Deep check** (manual only; it uses the GPU): one streamed completion with `max_tokens: 32` and one tool
 call. It records time to first token, tokens per second, whether `usage` arrived, the `finish_reason`,
@@ -647,7 +660,8 @@ Suggested shape; logic stays free of `vscode` so it can be unit tested.
 | `src/host/services/secrets.ts`            | SecretStorage wrapper: web keys, endpoint keys, MCP variables; builds the child-process environment                            |
 | `src/host/services/config/jsoncEdit.ts`   | Minimal edits, format detection, hashing, temp + rename, backups, proposal construction                                        |
 | `src/host/services/models/probe.ts`       | HTTP probes with limits; returns `ServerProbe` for `classifyServer`                                                            |
-| `src/host/services/models/health.ts`      | Light and deep checks                                                                                                          |
+| `src/host/services/models/health.ts`      | Light and deep checks; resolves the key Pi sends                                                                               |
+| `src/host/services/models/keyCommand.ts`  | Runs a models.json `!command` key for a check, as Pi runs it (3.5)                                                             |
 | `src/host/services/models/tuning.ts`      | Compaction tuning proposals                                                                                                    |
 | `src/host/services/mcp/*.ts`              | File reading, validation, status, import scanning, sign-in, proposals                                                          |
 | `src/host/services/settingsController.ts` | Builds `SettingsSnapshot`, handles settings intents                                                                            |

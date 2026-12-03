@@ -8,7 +8,14 @@ import type {
   McpImportSkipReason,
   McpImportWarningCode,
 } from "@shared/mcp";
-import type { CompatSuggestion, ModelHealth, ModelWarningCode, ServerKind } from "@shared/models";
+import {
+  API_KEY_REF_REQUIRED,
+  type CompatSuggestion,
+  type ModelHealth,
+  type ModelKeyProblem,
+  type ModelWarningCode,
+  type ServerKind,
+} from "@shared/models";
 import type { ApplyResult, ProposalSummaryItem } from "@shared/proposals";
 import type { PermissionMode } from "@shared/protocol/common";
 import type { EndpointVM, PermissionRuleScope, SettingsError } from "@shared/protocol/settings";
@@ -26,7 +33,9 @@ export function settingsErrorText(code: SettingsError["code"] | "disposed", deta
     case "not-found":
       return l10n.t("That item no longer exists.");
     case "invalid-input":
-      return detail === "no-change" ? l10n.t("Nothing to change.") : l10n.t("The value is not valid.");
+      if (detail === "no-change") return l10n.t("Nothing to change.");
+      if (detail === API_KEY_REF_REQUIRED) return l10n.t("Enter how Pi gets the API key ($NAME or !command).");
+      return l10n.t("The value is not valid.");
     case "read-only":
       return l10n.t("This cannot be changed here.");
     case "busy":
@@ -182,13 +191,28 @@ export function healthText(health: ModelHealth, integer: (value: number) => stri
     case "loading":
       return l10n.t("The server is still loading the model.");
     case "auth-failed":
-      return l10n.t("The server refused the API key.");
+      return health.key
+        ? keyProblemText(health.key)
+        : l10n.t("The server refused the API key that Pi sends (apiKey in models.json).");
     case "ctx-drift":
       return l10n.t(
         "The server runs a {0}-token context, but models.json declares {1}.",
         health.actual,
         health.configured,
       );
+  }
+}
+
+/** Why Pi cannot get its key. Same texts as the host's (src/host/services/models/vscode.ts). */
+export function keyProblemText(problem: ModelKeyProblem): string {
+  switch (problem.kind) {
+    case "env-unset":
+      return l10n.t(
+        "Pi cannot get the API key: {0} is not set in Pi's environment.",
+        problem.names.map((name) => `$${name}`).join(", "),
+      );
+    case "command-failed":
+      return l10n.t("Pi cannot get the API key: the apiKey command in models.json failed.");
   }
 }
 

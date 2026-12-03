@@ -190,13 +190,48 @@ describe("helpers", () => {
     expect(effectiveCompat(LLAMA_COMPAT)).toMatchObject({ supportsStore: false, maxTokensField: "max_tokens" });
   });
 
-  it("resolves keys without running commands", () => {
-    const env = { MY_KEY: "abc" };
-    expect(resolveApiKey("$MY_KEY", env)).toBe("abc");
+  it("resolves the key Pi sends: Pi's template rules, missing variables by name", async () => {
+    const env = { MY_KEY: "abc", OTHER: "xyz", EMPTY: "" };
+    const noCommand = async () => {
+      throw new Error("no command expected");
+    };
+    const resolve = (value: string | undefined) => resolveApiKey(value, env, noCommand);
+    expect(await resolve("$MY_KEY")).toEqual({ ok: true, key: "abc" });
     // biome-ignore lint/suspicious/noTemplateCurlyInString: Pi's `${NAME}` reference syntax, not a template.
-    expect(resolveApiKey("${MY_KEY}", env)).toBe("abc");
-    expect(resolveApiKey("!security find-generic-password -w", env)).toBeUndefined();
-    expect(resolveApiKey("literal", env)).toBe("literal");
-    expect(resolveApiKey("$MISSING", env)).toBeUndefined();
+    expect(await resolve("${MY_KEY}")).toEqual({ ok: true, key: "abc" });
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: Pi's `${NAME}` reference syntax, not a template.
+    expect(await resolve("key-${MY_KEY}-$OTHER.end")).toEqual({ ok: true, key: "key-abc-xyz.end" });
+    expect(await resolve("literal")).toEqual({ ok: true, key: "literal" });
+    // `none` is a key like any other: whether the server takes it is for the server to say.
+    expect(await resolve("none")).toEqual({ ok: true, key: "none" });
+    // Escapes, and `$` that starts no name, as Pi reads them.
+    expect(await resolve("a$$b")).toEqual({ ok: true, key: "a$b" });
+    expect(await resolve("$!x")).toEqual({ ok: true, key: "!x" });
+    expect(await resolve("cost$5")).toEqual({ ok: true, key: "cost$5" });
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: Pi's syntax: a bad name inside braces stays literal.
+    expect(await resolve("${1BAD}")).toEqual({ ok: true, key: "${1BAD}" });
+    expect(await resolve("${OPEN")).toEqual({ ok: true, key: "${OPEN" });
+    expect(await resolve(undefined)).toEqual({ ok: true });
+    expect(await resolve("")).toEqual({ ok: true });
+    // A missing or empty variable leaves Pi without a key; every missing name is reported once.
+    expect(await resolve("$MISSING")).toEqual({ ok: false, problem: { kind: "env-unset", names: ["MISSING"] } });
+    expect(await resolve("$EMPTY")).toEqual({ ok: false, problem: { kind: "env-unset", names: ["EMPTY"] } });
+    expect(await resolve("$A-$B-$A")).toEqual({ ok: false, problem: { kind: "env-unset", names: ["A", "B"] } });
+  });
+
+  it("runs `!command` keys through the given runner, and reports a failed command", async () => {
+    const commands: string[] = [];
+    const run = async (command: string) => {
+      commands.push(command);
+      return command.includes("fails") ? undefined : "secret-from-command";
+    };
+    expect(await resolveApiKey("!cat ~/key.txt", {}, run)).toEqual({ ok: true, key: "secret-from-command" });
+    expect(await resolveApiKey("!it fails", {}, run)).toEqual({ ok: false, problem: { kind: "command-failed" } });
+    // Pi does not interpolate inside a command: the shell does.
+    expect(await resolveApiKey("!printf %s $HOME", { HOME: "/h" }, run)).toEqual({
+      ok: true,
+      key: "secret-from-command",
+    });
+    expect(commands).toEqual(["cat ~/key.txt", "it fails", "printf %s $HOME"]);
   });
 });

@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
+import { API_KEY_REF_REQUIRED } from "@shared/models";
 import type { ConfigProposal } from "@shared/proposals";
+import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { fullSnapshot, SETTINGS_FIXTURES } from "../fixtures";
 import { click, type RenderedSettings, renderSettings, submit, type } from "../testing";
@@ -101,7 +103,106 @@ describe("detected servers", () => {
   });
 });
 
+describe("adding models from a server that needs a key", () => {
+  const keyed = {
+    origin: "http://127.0.0.1:8001",
+    source: "user" as const,
+    status: "ok" as const,
+    kind: "llamacpp" as const,
+    models: [
+      {
+        id: "qwen-flash",
+        contextWindow: 131072,
+        contextWindowSource: "runtime" as const,
+        loaded: true,
+        vision: true,
+        reasoning: { mode: "chat-template" as const },
+      },
+    ],
+    warnings: [],
+    hasKey: true,
+    existingProviderIds: [] as string[],
+  };
+  const withEndpoint = (endpoint: typeof keyed) => {
+    const snapshot = fullSnapshot();
+    snapshot.models.endpoints = [endpoint];
+    return snapshot;
+  };
+  const keyField = (view: RenderedSettings) =>
+    view.container.querySelector<HTMLInputElement>(".pia-settings__subform input[type=text][required]");
+  /** A submit event without the browser's own check of `required`, to reach the form's check. */
+  const forceSubmit = (view: RenderedSettings) => {
+    const form = view.container.querySelector(".pia-settings__subform");
+    act(() => {
+      form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+  };
+
+  it("requires how Pi gets the key for a new provider, and sends it", async () => {
+    const view = mount(withEndpoint(keyed));
+    click(view.button("Add…"));
+    const field = keyField(view);
+    expect(field).not.toBeNull();
+    expect(field?.getAttribute("aria-required")).toBe("true");
+    expect(view.text()).toContain("How Pi gets the API key (required)");
+
+    // Empty: nothing goes to the host. Before, the entry got the placeholder key and the chat got 401.
+    forceSubmit(view);
+    await view.settle();
+    expect(view.text()).toContain("Enter how Pi gets the API key ($NAME or !command).");
+    expect(view.host.lastIntent("models.proposeAdd")).toBeUndefined();
+
+    type(field, "!cat ~/keys/strata.txt");
+    click(view.button("Review diff and save"));
+    await view.settle();
+    expect(view.host.lastIntent("models.proposeAdd")?.payload).toEqual({
+      origin: "http://127.0.0.1:8001",
+      modelIds: ["qwen-flash"],
+      apiKeyRef: "!cat ~/keys/strata.txt",
+    });
+  });
+
+  it("does not ask when the models go to a provider that already points at the server", async () => {
+    const view = mount(withEndpoint({ ...keyed, existingProviderIds: ["gpu"] }));
+    click(view.button("Add…"));
+    expect(keyField(view)).toBeNull();
+    expect(view.text()).not.toContain("How Pi gets the API key");
+    click(view.button("Review diff and save"));
+    await view.settle();
+    expect(view.host.lastIntent("models.proposeAdd")?.payload).toEqual({
+      origin: "http://127.0.0.1:8001",
+      modelIds: ["qwen-flash"],
+    });
+  });
+
+  it("explains the host's refusal of a new keyed provider without a key reference", async () => {
+    const view = mount(withEndpoint(keyed));
+    click(view.button("Add…"));
+    type(keyField(view), "$STRATA_KEY");
+    click(view.button("Review diff and save"));
+    await view.settle();
+    await view.fail("models.proposeAdd", { code: "invalid-input", message: API_KEY_REF_REQUIRED });
+    expect(view.text()).toContain("Enter how Pi gets the API key ($NAME or !command).");
+  });
+});
+
 describe("configured models", () => {
+  it("says whether Pi cannot get its key or the server refused it", () => {
+    const snapshot = fullSnapshot();
+    snapshot.models.health = {
+      "llamacpp-8080/qwen3-coder-30b": { state: "auth-failed", checkedAt: 1 },
+      "gpu-box/gemma-3-27b": { state: "auth-failed", checkedAt: 1, key: { kind: "env-unset", names: ["GPU_KEY"] } },
+    };
+    const view = mount(snapshot);
+    expect(view.text()).toContain("The server refused the API key that Pi sends (apiKey in models.json).");
+    expect(view.text()).toContain("Pi cannot get the API key: $GPU_KEY is not set in Pi's environment.");
+    snapshot.models.health = {
+      "gpu-box/gemma-3-27b": { state: "auth-failed", checkedAt: 1, key: { kind: "command-failed" } },
+    };
+    const again = mount(snapshot);
+    expect(again.text()).toContain("Pi cannot get the API key: the apiKey command in models.json failed.");
+  });
+
   it("shows the table with the default model", () => {
     const view = mount(fullSnapshot());
     expect(input(view, "Context window of llamacpp-8080/qwen3-coder-30b")?.value).toBe("32768");

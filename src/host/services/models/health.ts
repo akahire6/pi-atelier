@@ -6,7 +6,8 @@
 //                                      call → ModelDeepCheck with CompatSuggestion[] (never applied here)
 //   runtimeContextWindow(models, props, modelId)   the context length a server reports for a model
 //   effectiveCompat(compat)            Pi 1.0.2's defaults for a local URL, overridden by models.json compat
-//   resolveApiKey(value, env)          literal or `$NAME` / `${NAME}`; `!command` is never run here
+//   resolveApiKey(value, env, run)     the key Pi sends for a models.json `apiKey`, resolved as Pi does
+//                                      (`!command` goes to `run`, which the caller supplies) → ApiKeyResolution
 //
 // The deep check builds its requests the way Pi's `openai-completions` client would for this model, so a
 // parameter the server rejects shows up here first. Each rejection is retried once without the parameter
@@ -18,6 +19,7 @@ import type {
   LlamaCppProps,
   ModelDeepCheck,
   ModelHealth,
+  ModelKeyProblem,
   OpenAiCompat,
   OpenAiModelsResponse,
   ThinkingLevelMap,
@@ -130,20 +132,86 @@ export async function lightCheck(target: HealthTarget, options: LightCheckOption
 // Keys
 // ---------------------------------------------------------------------------------------------------------
 
+/** The key Pi sends (`key` undefined: models.json has no `apiKey`), or why Pi cannot get one. */
+export type ApiKeyResolution = { ok: true; key?: string } | { ok: false; problem: ModelKeyProblem };
+
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const ENV_NAME_PREFIX = /^[A-Za-z_][A-Za-z0-9_]*/;
+
 /**
- * Resolves a models.json `apiKey` for a health check: a literal, or `$NAME` / `${NAME}` from `env`.
- * `!command` values are not executed here (undefined), and neither are other forms.
+ * Pi's template rules for a value that is not a command (resolve-config-value.js, `parseConfigValueTemplate`):
+ * `$NAME` and `${NAME}` come from `env` (an empty value counts as missing), `$$` is `$`, `$!` is `!`, and
+ * everything else, including a `$` that starts no name, is literal.
  */
-export function resolveApiKey(
+function expandTemplate(
+  value: string,
+  env: Readonly<Record<string, string | undefined>>,
+): { text: string; missing: string[] } {
+  let text = "";
+  const missing: string[] = [];
+  const lookup = (name: string) => {
+    const found = env[name];
+    if (found) text += found;
+    else if (!missing.includes(name)) missing.push(name);
+  };
+  let index = 0;
+  while (index < value.length) {
+    const dollar = value.indexOf("$", index);
+    if (dollar < 0) {
+      text += value.slice(index);
+      break;
+    }
+    text += value.slice(index, dollar);
+    const next = value[dollar + 1];
+    if (next === "$" || next === "!") {
+      text += next;
+      index = dollar + 2;
+      continue;
+    }
+    if (next === "{") {
+      const end = value.indexOf("}", dollar + 2);
+      if (end < 0) {
+        text += "$";
+        index = dollar + 1;
+        continue;
+      }
+      const name = value.slice(dollar + 2, end);
+      if (ENV_NAME.test(name)) lookup(name);
+      else text += value.slice(dollar, end + 1);
+      index = end + 1;
+      continue;
+    }
+    const name = ENV_NAME_PREFIX.exec(value.slice(dollar + 1))?.[0];
+    if (name) {
+      lookup(name);
+      index = dollar + 1 + name.length;
+      continue;
+    }
+    text += "$";
+    index = dollar + 1;
+  }
+  return { text, missing };
+}
+
+/**
+ * Resolves a models.json `apiKey` the way Pi does, so a check sends exactly the key Pi will send: `!command`
+ * runs through `runCommand` (which returns the trimmed output, or undefined when the command failed); any other
+ * value is a template (`expandTemplate`). A missing variable or a failed command means Pi has no key for the
+ * provider and does not offer its models.
+ */
+export async function resolveApiKey(
   value: string | undefined,
   env: Readonly<Record<string, string | undefined>>,
-): string | undefined {
-  if (!value) return undefined;
-  if (value.startsWith("!")) return undefined;
-  const ref = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$|^\$([A-Za-z_][A-Za-z0-9_]*)$/.exec(value);
-  if (ref) return env[(ref[1] ?? ref[2]) as string] || undefined;
-  if (value.includes("$")) return undefined;
-  return value;
+  runCommand: (command: string) => Promise<string | undefined>,
+): Promise<ApiKeyResolution> {
+  if (value === undefined || value === "") return { ok: true };
+  if (value.startsWith("!")) {
+    const key = await runCommand(value.slice(1));
+    return key ? { ok: true, key } : { ok: false, problem: { kind: "command-failed" } };
+  }
+  const { text, missing } = expandTemplate(value, env);
+  if (missing.length > 0) return { ok: false, problem: { kind: "env-unset", names: missing } };
+  return text === "" ? { ok: true } : { ok: true, key: text };
 }
 
 // ---------------------------------------------------------------------------------------------------------

@@ -257,11 +257,15 @@ sent to the model.
 - **Adding a model** reads the context length the server actually runs with, image input and thinking options, and
   writes an entry to `~/.pi/agent/models.json` only after you have reviewed the diff. Comments and formatting in the
   file are kept. For an endpoint that needs a key, the key used for detection stays in VS Code's secret storage, and
-  you choose how Pi gets it (an environment variable or a command in `models.json`).
+  you must say how Pi gets it: an environment variable (`$NAME`) or a command that prints the key
+  (`!cat ~/keys/server.txt`, or a keychain lookup) in `models.json`. Models added to a provider that already points
+  at the server keep that provider's key.
 - **Health**: a dot next to the model shows whether the server is reachable, still loading, refusing the key, or
-  running a different context length than `models.json` says. **Deep check** sends two short requests and reports
-  time to first token, tokens per second, whether usage is reported and whether tool calls and thinking work, with
-  suggested compatibility settings that you can review and save.
+  running a different context length than `models.json` says. **Test** and **Deep check** send the key Pi sends
+  (the `apiKey` in `models.json`, with `$NAME` taken from Pi's environment and a `!command` run on the check), not
+  the key stored for detection, so they fail where the chat would. **Deep check** sends two short requests and
+  reports time to first token, tokens per second, whether usage is reported and whether tool calls and thinking
+  work, with suggested compatibility settings that you can review and save.
 - **Small context windows**: Pi's default compaction keeps up to 20,000 tokens of recent history and reserves
   16,384. Below about 56K tokens that does not fit, and compaction fires again and again. The Models tab proposes a
   per-model `compaction.modelOverrides` entry for Pi's `settings.json`, again as a diff you confirm.
@@ -481,6 +485,7 @@ Pi's value is that nothing is hidden and that you stay in control. Pi Atelier ke
 | "Pi is too old"                               | Update Pi to 1.0.2 or newer (`pi update`, or reinstall).                                                     |
 | No model / "set up a model"                   | Start your model server, then **Pi Atelier: Detect Local Model Servers**. Add tunnel ports to `piAtelier.local.endpoints`. |
 | The server is down or unreachable             | Check that the server (or SSH tunnel) is running; the banner shows the endpoint and the raw error.           |
+| The chat answers `401` / "missing or wrong API key" | Pi sends the `apiKey` of `models.json`, not the key you stored in the Models tab. Set it to `$NAME` or `!command` (**Open models.json**), restart Pi (**Pi Atelier: Restart Pi**), then **Test** the model. |
 | Compaction runs again and again               | Accept the small-context proposal in the Models tab, or check that the context length in `models.json` matches the server. |
 | Tool calls fail or appear as text             | llama.cpp: start with `--jinja`. vLLM: enable automatic tool choice. Run **Deep check** for suggestions.     |
 | Thinking shows up inside the answer           | **Deep check** detects it and suggests the matching compatibility setting.                                   |

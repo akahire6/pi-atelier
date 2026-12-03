@@ -117,7 +117,7 @@
   "Give the agent web search": "エージェントに Web 検索を許可する",
   "Gives the agent web_search and web_fetch. Results are marked as external content, and fetching a page the model made up asks first.": "エージェントに web_search と web_fetch を提供します。結果は外部コンテンツとして明示され、モデルが自分で考えたページを取得するときは先に確認します。",
   "Hidden/MCP tool exposure: registered but unreachable": "非表示",
-  "How Pi gets the API key": "Pi が API キーを取得する方法",
+  "How Pi gets the API key (required)": "Pi が API キーを取得する方法(必須)",
   "How Pi is started": "Pi の起動方法",
   "Image input": "画像入力",
   "Image input for {0}": "{0} の画像入力",
@@ -265,7 +265,7 @@
   "The file is not valid JSON, so it cannot be edited safely. Fix it first.": "ファイルが正しい JSON ではないため、安全に編集できません。先に修正してください。",
   "The file or the entry no longer exists.": "ファイルまたは項目がもう存在しません。",
   "The key goes to VS Code's secret storage when you save the change; mcp.json only refers to the BRAVE_API_KEY variable. Pi gets it in its environment, where every command the agent runs can read it.": "キーは変更を保存したときに VS Code のシークレットストレージに入り、mcp.json は BRAVE_API_KEY 変数を参照するだけです。Pi には環境変数として渡すため、エージェントが実行するどのコマンドからも読み取れます。",
-  "The key you stored is used only by this view. Pi reads models.json, so give it an environment variable ($NAME) or a command that prints the key (!command).": "保存したキーはこの画面でだけ使われます。Pi は models.json を読むため、環境変数($NAME)か、キーを出力するコマンド(!command)を指定してください。",
+  "The key you stored is used only by this view. Pi reads models.json, so give it an environment variable ($NAME) or a command that prints the key (!command), for example !cat ~/keys/server.txt.": "保存したキーはこの画面でしか使われません。Pi は models.json を読むので、環境変数($NAME)か、キーを出力するコマンド(!command、例: !cat ~/keys/server.txt)を指定してください。",
   "The last status check failed. See the log for details.": "前回の状態確認に失敗しました。詳しくはログを参照してください。",
   "The mode new chats start in. Each chat can switch with Shift+Tab or the mode picker.": "新しいチャットはこのモードで始まります。各チャットで Shift+Tab かモード選択から切り替えられます。",
   "The model's chat template does not support tool calls.": "モデルのチャットテンプレートがツール呼び出しに対応していません。",
@@ -274,7 +274,7 @@
   "The server does not report token usage while streaming.": "サーバーがストリーミング中にトークン使用量を報告しません。",
   "The server does not report why an answer ended.": "サーバーが回答の終了理由を報告しません。",
   "The server is still loading the model.": "サーバーはまだモデルをロード中です。",
-  "The server refused the API key.": "サーバーが API キーを拒否しました。",
+  "The server refused the API key that Pi sends (apiKey in models.json).": "Pi が送る API キー(models.json の apiKey)をサーバーが拒否しました。",
   "The server rejects max_completion_tokens.": "サーバーが max_completion_tokens を受け付けません。",
   "The server rejects reasoning_effort.": "サーバーが reasoning_effort を受け付けません。",
   "The server rejects the developer role.": "サーバーが developer ロールを受け付けません。",
@@ -363,5 +363,8 @@
   "{0} unsaved changes": "未保存の変更が {0} 件あります",
   "{0}-token context": "{0} トークンのコンテキスト",
   "{0}: enter a whole number greater than 0.": "{0}: 0 より大きい整数を入力してください。",
-  "{0}: {1}": "{0}: {1}"
+  "{0}: {1}": "{0}: {1}",
+  "Pi cannot get the API key: {0} is not set in Pi's environment.": "Pi が API キーを取得できません: Pi の環境変数に {0} が設定されていません。",
+  "Pi cannot get the API key: the apiKey command in models.json failed.": "Pi が API キーを取得できません: models.json の apiKey のコマンドが失敗しました。",
+  "Enter how Pi gets the API key ($NAME or !command).": "Pi が API キーを取得する方法($NAME か !command)を入力してください。"
 }

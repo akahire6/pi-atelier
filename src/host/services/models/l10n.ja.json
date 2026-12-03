@@ -46,7 +46,6 @@
   "Update models.json": "models.json を更新",
   "{0}: the server runs a {1}-token context but models.json declares {2}.": "{0}: サーバーのコンテキストは {1} トークンですが、models.json では {2} です。",
   "{0}: the server is still loading the model.": "{0}: サーバーはまだモデルを読み込み中です。",
-  "{0}: the server refused the API key.": "{0}: サーバーが API キーを拒否しました。",
   "{0}: no answer from the server. If it runs through an SSH tunnel, check the tunnel.": "{0}: サーバーから応答がありません。SSH トンネル経由の場合はトンネルを確認してください。",
   "{0} was not found in models.json.": "{0} は models.json にありません。",
   "Sending two short requests to {0}…": "{0} に短いリクエストを 2 回送信しています…",
