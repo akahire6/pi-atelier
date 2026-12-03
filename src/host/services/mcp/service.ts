@@ -14,6 +14,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { storableEnvName } from "@shared/env";
 import {
   defaultExposureFor,
   type ImportedMcpServer,
@@ -21,6 +22,7 @@ import {
   type McpScope,
   type McpServerConfig,
   type McpValidationError,
+  toEnvName,
 } from "@shared/mcp";
 import type { ApplyResult, ConfigProposal, ProposalFollowUp } from "@shared/proposals";
 import type { McpImportCandidate, McpServerDraft, McpTab } from "@shared/protocol/settings";
@@ -55,6 +57,7 @@ import { buildConfigView, type McpConfigView, type McpFileView, parseMcpFile } f
 import { detectMcpReplacement, type McpReplacement } from "./replacement";
 import {
   buildLaunchEnv,
+  isStorableVariableName,
   literalValueKeys,
   type McpSecretChoice,
   resolveSecretChoice,
@@ -638,6 +641,10 @@ export class McpService {
     const pending = this.pendingSecrets.get(proposal.id);
     this.pendingSecrets.delete(proposal.id);
     for (const { variable, value } of pending ?? []) {
+      if (!isStorableVariableName(variable)) {
+        this.deps.logger.error(`mcp: not storing ${variable}: Pi Atelier never sets that name in Pi's environment`);
+        continue;
+      }
       try {
         await this.deps.secrets.set(variable, value);
         this.deps.logger.info(`mcp: stored ${variable} in SecretStorage`);
@@ -722,6 +729,8 @@ export class McpService {
   }
 
   async storeSecret(variable: string, value: string): Promise<void> {
+    // Audit B-5: a name such as NODE_OPTIONS or PIA_PROJECT_TRUST would change how every Pi process runs.
+    if (!isStorableVariableName(variable)) throw new Error(`${variable} cannot be stored for Pi's environment`);
     await this.deps.secrets.set(variable, value);
     this.deps.logger.info(`mcp: stored ${variable} in SecretStorage`);
     this.changed.fire();
@@ -812,10 +821,15 @@ function applyValueChoices(
     for (const [key, choice] of Object.entries(fieldChoices)) {
       const current = map[key];
       if (typeof current !== "string") continue;
+      // A reserved name is renamed (`MCP_` prefix) rather than stored; the diff shows the name written (audit B-5).
+      const storable = (variable: string) =>
+        isStorableVariableName(variable) ? variable : storableEnvName(toEnvName(variable));
       const resolved = resolveSecretChoice(
         choice.kind === "move-to-secret-storage"
-          ? { kind: "secret-storage", variable: choice.variable, value: unescapeLiteralFromPi(current) }
-          : choice,
+          ? { kind: "secret-storage", variable: storable(choice.variable), value: unescapeLiteralFromPi(current) }
+          : choice.kind === "secret-storage"
+            ? { ...choice, variable: storable(choice.variable) }
+            : choice,
       );
       map[key] = resolved.written;
       if (resolved.store) secrets.push(resolved.store);

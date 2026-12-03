@@ -303,6 +303,9 @@ Pi は MCP に標準で対応しています。Pi Atelier はその設定(`~/.pi
   ことをおすすめします(macOS なら `!security find-generic-password -w -s my-server`、Linux なら
   `!secret-tool lookup service my-server` など)。Pi は接続時にそれを実行し、ファイルにも Pi の環境変数にも秘密の
   値は残りません。
+- 保存する変数には、Pi やそのツールの動作を変える名前(`PATH`、`HOME`、`NODE_*`、`LD_*`、`DYLD_*`、`GIT_*`、
+  `PYTHON*`、`BASH_ENV`、Pi の `PI_*`、Pi Atelier 自身の `PIA_*` など)は使えません。インポートでは、変数名を
+  サーバー名とキーから作り(`DOCS_API_KEY`)、インポートしたキーの名前をそのまま使うことはありません。
 
 変更は、Pi がファイルを確認した後に実行中のチャットへ反映されます。チャットが使う秘密情報を変えると、そのチャットは
 再起動します。

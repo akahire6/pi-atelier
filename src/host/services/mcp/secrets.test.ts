@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { McpSecretStore } from "./ports";
 import {
   buildLaunchEnv,
+  isStorableVariableName,
+  isValidVariableName,
   keychainCommand,
   literalValueKeys,
   missingVariables,
@@ -66,8 +68,41 @@ describe("resolveSecretChoice", () => {
   });
 
   it("suggests variable names", () => {
-    expect(suggestVariableName("brave", "BRAVE_API_KEY")).toBe("BRAVE_API_KEY");
+    expect(suggestVariableName("brave", "BRAVE_API_KEY")).toBe("BRAVE_BRAVE_API_KEY");
     expect(suggestVariableName("my-server", "api key")).toBe("MY_SERVER_API_KEY");
+  });
+});
+
+describe("variables that would change how Pi runs (audit B-5)", () => {
+  it("an imported key never becomes the variable name on its own", () => {
+    expect(suggestVariableName("docs", "NODE_OPTIONS")).toBe("DOCS_NODE_OPTIONS");
+    expect(suggestVariableName("docs", "PIA_PROJECT_TRUST")).toBe("DOCS_PIA_PROJECT_TRUST");
+    // The server name is chosen by the file too: `LD` + `PRELOAD` must not make LD_PRELOAD.
+    expect(suggestVariableName("LD", "PRELOAD")).toBe("MCP_LD_PRELOAD");
+    expect(suggestVariableName("node", "options")).toBe("MCP_NODE_OPTIONS");
+    expect(suggestVariableName("docs", "token", (n) => n === "DOCS_TOKEN")).toBe("MCP_DOCS_TOKEN_2");
+    expect(isStorableVariableName("NODE_OPTIONS")).toBe(false);
+    expect(isStorableVariableName("PIA_PROJECT_TRUST")).toBe(false);
+    expect(isStorableVariableName("GITHUB_TOKEN")).toBe(true);
+    expect(isValidVariableName("PATH")).toBe(true); // still a valid env key for an MCP server process
+  });
+
+  it("stored variables with a reserved name never reach Pi's environment", async () => {
+    const store = memoryStore({
+      NODE_OPTIONS: "--import=x",
+      PIA_PROJECT_TRUST: "yes:remember",
+      LD_PRELOAD: "/x.so",
+      TOKEN: "t",
+    });
+    const env = await buildLaunchEnv(store, [
+      {
+        config: {
+          url: "https://x/mcp",
+          headers: { A: "${NODE_OPTIONS}", B: "${PIA_PROJECT_TRUST}", C: "${LD_PRELOAD}", D: "${TOKEN}" },
+        },
+      },
+    ]);
+    expect(env).toEqual({ TOKEN: "t" });
   });
 });
 

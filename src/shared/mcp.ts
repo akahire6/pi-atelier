@@ -7,6 +7,8 @@
 //   node_modules/@earendil-works/pi-coding-agent/dist/core/mcp-servers.{d.ts,js}
 //   node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/{config,cli}.js
 
+import { storableEnvName } from "@shared/env";
+
 // ---------------------------------------------------------------------------------------------
 // Data model
 // ---------------------------------------------------------------------------------------------
@@ -680,7 +682,8 @@ function resolveVariable(inner: string, ctx: ConvertContext): VariableResolution
   }
   if (ctx.source === "vscode" && inner.startsWith("input:")) {
     const id = inner.slice(6);
-    const name = toEnvName(id);
+    // The file chooses the input id: never a name that changes how Pi runs (`input:node_options`, audit B-5).
+    const name = storableEnvName(toEnvName(id));
     if (!ctx.requiredEnv.some((r) => r.name === name)) {
       const info = ctx.inputs.get(id);
       ctx.requiredEnv.push({ name, from: id, ...info });

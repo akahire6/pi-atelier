@@ -30,6 +30,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - "Allow for this session" no longer offers prefix rules whose further arguments can run code: `git config`,
   `git submodule`, `git apply`/`am`, `git fetch`/`pull`/`clone`, package installs (`npm install`, `pnpm add`, …),
   `docker compose`/`build`, and any `make` or `just` target. They are offered as exact rules.
+- MCP variables can no longer change how Pi runs. Importing a `.mcp.json` and moving its values to secret storage
+  named each variable after the imported key, so a header called `NODE_OPTIONS` ran code in every Pi process and
+  one called `PIA_PROJECT_TRUST` made the bridge trust every project. Variables are now named after the server and
+  the key; names such as `PATH`, `NODE_*`, `LD_*`, `DYLD_*`, `GIT_*`, `PI_*` and `PIA_*` are never stored, set or
+  derived from a VS Code input; the host's own launch values (web tools, output guard) win over MCP variables; and
+  the chat always hands `PIA_PROJECT_TRUST` to the bridge itself, in the one-time file.
 
 ## [0.1.0] - Unreleased
 

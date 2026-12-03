@@ -12,6 +12,7 @@
 //
 // Values never leave the host: the UI gets `describeConfigValue` results only, logs never contain them.
 
+import { isReservedEnvName, storableEnvName } from "@shared/env";
 import { describeConfigValue, envReference, escapeLiteralForPi, type McpServerConfig, toEnvName } from "@shared/mcp";
 import type { McpSecretStore } from "./ports";
 
@@ -36,9 +37,30 @@ export function isValidVariableName(name: string): boolean {
   return ENV_NAME.test(name);
 }
 
-/** Suggested variable name for a server's key (`brave-search` + `api key` → `BRAVE_SEARCH_API_KEY`). */
-export function suggestVariableName(server: string, key: string): string {
-  return ENV_NAME.test(key) && key === key.toUpperCase() ? key : toEnvName(`${server}_${key}`);
+/**
+ * A name a value may be stored under in SecretStorage, and so set in Pi's environment: valid, and not one that changes
+ * how Pi, Node, the shell, git or the loader run, or that Pi Atelier uses itself (`@shared/env`, audit B-5).
+ * Server-side env keys (what an MCP server process gets) are checked with `isValidVariableName` only.
+ */
+export function isStorableVariableName(name: string): boolean {
+  return isValidVariableName(name) && !isReservedEnvName(name);
+}
+
+/**
+ * Variable name for a server's key (`brave-search` + `api key` → `BRAVE_SEARCH_API_KEY`). Always derived from the
+ * server name too, never the key alone: an imported file chooses its keys (`NODE_OPTIONS`, audit B-5). A reserved or
+ * `taken` result gets an `MCP_` prefix and, if needed, a number.
+ */
+export function suggestVariableName(
+  server: string,
+  key: string,
+  taken: (name: string) => boolean = () => false,
+): string {
+  const base = storableEnvName(toEnvName(`${server}_${key}`));
+  let name = base;
+  for (let n = 2; taken(name) || isReservedEnvName(name); n++)
+    name = `${base.startsWith("MCP_") ? base : `MCP_${base}`}_${n}`;
+  return name;
 }
 
 /** macOS Keychain lookup command for a generic password (`security add-generic-password -s <service> …`). */
@@ -122,7 +144,8 @@ export async function buildLaunchEnv(
   }
   const env: Record<string, string> = {};
   for (const name of secrets.names()) {
-    if (!wanted.has(name)) continue;
+    // Stored before the rule existed, or by hand: never set a reserved name in Pi's environment (audit B-5).
+    if (!wanted.has(name) || isReservedEnvName(name)) continue;
     const value = await secrets.get(name);
     if (value !== undefined) env[name] = value;
   }

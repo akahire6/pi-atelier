@@ -848,6 +848,8 @@
   "Pi Atelier is a chat for the Pi coding agent, which needs to be installed first.": "Pi Atelier is a chat for the Pi coding agent, which needs to be installed first.",
   "Pi Atelier looks at the usual local ports and at the endpoints you add. For a server behind an SSH tunnel, add the forwarded port.": "Pi Atelier looks at the usual local ports and at the endpoints you add. For a server behind an SSH tunnel, add the forwarded port.",
   "Pi Atelier needs Pi {0} or later. Found {1}.": "Pi Atelier needs Pi {0} or later. Found {1}.",
+  "Pi Atelier never sets {0} in Pi's environment: it changes how Pi or the tools it runs behave. Change the server to use another variable.": "Pi Atelier never sets {0} in Pi's environment: it changes how Pi or the tools it runs behave. Change the server to use another variable.",
+  "Pi Atelier never sets {0} in Pi's environment. Choose another name.": "Pi Atelier never sets {0} in Pi's environment. Choose another name.",
   "Pi Atelier passes it to Pi as an environment variable (Pi reads it from there when it connects), so every command the agent runs can read it. Prefer a keychain for sensitive keys; in a terminal, export it yourself.": "Pi Atelier passes it to Pi as an environment variable (Pi reads it from there when it connects), so every command the agent runs can read it. Prefer a keychain for sensitive keys; in a terminal, export it yourself.",
   "Pi Atelier Settings": "Pi Atelier Settings",
   "Pi Atelier's own web_search tool is also on. With both, the model sees two search tools; turn one off in the Web search tab.": "Pi Atelier's own web_search tool is also on. With both, the model sees two search tools; turn one off in the Web search tab.",

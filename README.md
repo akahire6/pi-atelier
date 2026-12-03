@@ -297,6 +297,9 @@ a trusted project) and shows Pi's status. Open it with **Pi Atelier: Manage MCP 
   reads your OS keychain instead (for example `!security find-generic-password -w -s my-server` on macOS or
   `!secret-tool lookup service my-server` on Linux): Pi runs it when it connects, and nothing secret is in the file or
   in Pi's environment.
+- A stored variable never takes a name that changes how Pi or its tools run (`PATH`, `HOME`, `NODE_*`, `LD_*`,
+  `DYLD_*`, `GIT_*`, `PYTHON*`, `BASH_ENV`, Pi's `PI_*` and Pi Atelier's own `PIA_*`, …). An import names each
+  variable after the server and the key (`DOCS_API_KEY`), never after the imported key alone.
 
 Changes take effect in running chats once Pi has checked the file; chats restart when a secret they use changes.
 

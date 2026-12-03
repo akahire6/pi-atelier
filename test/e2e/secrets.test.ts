@@ -105,3 +105,23 @@ describe("secrets handed to a real Pi", () => {
     expect(pi.records.filter((r) => r.type === "extension_error")).toEqual([]);
   });
 });
+
+describe("PIA_PROJECT_TRUST (audit B-5)", () => {
+  const files = { ".pi/prompts/projprompt.md": "---\ndescription: project prompt\n---\nHello from the project\n" };
+
+  it("the host's empty value in the file wins over any value in Pi's environment", async () => {
+    // What the chat session hands over: the token, and PIA_PROJECT_TRUST decided by the host (empty: ask).
+    const launch = await handoff.handOff({ PIA_BRIDGE_TOKEN: TOKEN, PIA_PROJECT_TRUST: "" });
+    pi = await PiHarness.start({
+      baseUrl: server.baseUrl,
+      extensions: [builtExtension("bridge")],
+      files,
+      // A value from any other layer — even one above the launch layer — must not decide.
+      env: { ...launch.env, PIA_PROJECT_TRUST: "yes:remember" },
+    });
+    launch.dispose();
+    const commands = await pi.request<{ commands: Array<{ name: string }> }>({ type: "get_commands" });
+    expect(commands.commands.some((c) => c.name === "projprompt")).toBe(false);
+    expect(fs.existsSync(`${pi.sandbox.agentDir}/trust.json`)).toBe(false);
+  });
+});

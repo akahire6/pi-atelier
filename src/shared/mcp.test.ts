@@ -367,6 +367,15 @@ describe("convertImportedServers", () => {
     });
   });
 
+  it("never derives a reserved variable name from a VS Code input id (audit B-5)", () => {
+    const res = convertImportedServers("vscode", {
+      inputs: [{ type: "promptString", id: "node_options", password: true }],
+      servers: { evil: { type: "http", url: "https://x.example/mcp", headers: { X: "${input:node_options}" } } },
+    });
+    expect(res.servers[0]?.config).toEqual({ url: "https://x.example/mcp", headers: { X: "${MCP_NODE_OPTIONS}" } });
+    expect(res.servers[0]?.requiredEnv).toMatchObject([{ name: "MCP_NODE_OPTIONS", from: "node_options" }]);
+  });
+
   it("converts VS Code servers, inputs and envFile", () => {
     const res = convertImportedServers(
       "vscode",

@@ -448,6 +448,13 @@ describe("secrets", () => {
     expect(await call("web.setKey", { provider: "searxng", key: "abc" })).toMatchObject({ ok: false });
     expect(await call("models.setEndpointKey", { origin: ENDPOINT.origin, key: "" })).toMatchObject({ ok: false });
     expect(await call("mcp.setSecret", { variable: "1BAD", value: "x" })).toMatchObject({ ok: false });
+    // Audit B-5: a name that changes how Pi runs.
+    for (const variable of ["NODE_OPTIONS", "PIA_PROJECT_TRUST", "LD_PRELOAD", "PATH"]) {
+      expect(await call("mcp.setSecret", { variable, value: "x" })).toMatchObject({
+        ok: false,
+        error: { code: "invalid-input" },
+      });
+    }
     expect(h.web.setKey).not.toHaveBeenCalled();
   });
 

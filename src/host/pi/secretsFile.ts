@@ -28,9 +28,13 @@ import type { Logger } from "../ports";
 /** Environment variable with the path of the file. Same name in src/pi-extensions/common/secretsFile.ts. */
 export const SECRETS_FILE_ENV = "PIA_SECRETS_FILE";
 
-/** Launch variables that travel in the file: the bridge token, the web keys and the SearXNG URL. */
+/**
+ * Launch variables that travel in the file: the bridge token, the project trust answer (the file's value wins over
+ * the environment's in the bridge), the web keys and the SearXNG URL.
+ */
 export const HANDED_OVER_VARIABLES: readonly string[] = [
   BRIDGE_ENV.token,
+  BRIDGE_ENV.projectTrust,
   ...WEB_PROVIDERS.map((id) => WEB_ENV[id].primary),
 ];
 

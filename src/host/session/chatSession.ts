@@ -503,7 +503,9 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       // Extra environment from the services (web tool keys and settings). The bridge token always wins.
       const extraEnv = (await this.deps.getLaunchEnv?.()) ?? {};
       if (this.isDisposed()) return false;
-      const launchEnv = { ...extraEnv, [BRIDGE_ENV.token]: token };
+      // The bridge token always wins. PIA_PROJECT_TRUST is always set (empty: ask about a project's own resources),
+      // so no other layer — the process, a login shell, a setting, a stored variable — can decide it (audit B-5).
+      const launchEnv = { ...extraEnv, [BRIDGE_ENV.token]: token, [BRIDGE_ENV.projectTrust]: "" };
       // The token and the web keys reach Pi in a one-time file, not in its environment, which its children could
       // read (`ps eww $PPID`). The file is deleted once Pi answered `get_state` (`launch` resolved) or failed.
       const handoff = this.deps.handOffSecrets ? await this.deps.handOffSecrets(launchEnv) : undefined;

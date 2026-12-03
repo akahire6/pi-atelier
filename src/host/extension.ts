@@ -14,6 +14,7 @@ import { createConfigReaders, onDidChangeConfig, setPiPath, setUiPref } from "./
 import { createVscodeIdeContext } from "./ide/vscodeIde";
 import { createLogger } from "./log";
 import { createPiLauncher } from "./pi";
+import { composeLaunchEnv } from "./pi/launchEnv";
 import { piReadRoots } from "./pi/readRoots";
 import { createSecretsHandoff } from "./pi/secretsFile";
 import type { ChatSession, KeyValueStore } from "./ports";
@@ -232,11 +233,13 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
   };
   context.subscriptions.push(...settings.disposables);
 
-  const getLaunchEnv = async (): Promise<Record<string, string>> => ({
-    ...models.api.guardLaunchEnv(),
-    ...(await web.getLaunchEnv()),
-    ...(await mcp.api.getLaunchEnv()),
-  });
+  // MCP variables first: the host's own values win, and reserved names never get through (audit B-5).
+  const getLaunchEnv = async (): Promise<Record<string, string>> =>
+    composeLaunchEnv({
+      mcp: await mcp.api.getLaunchEnv(),
+      web: await web.getLaunchEnv(),
+      guard: models.api.guardLaunchEnv(),
+    });
 
   // Checkpoints (rewind) and the editor context behind attachments and @ mentions.
   const checkpoints = createCheckpointService({

@@ -8,6 +8,7 @@
 
 import os from "node:os";
 import path from "node:path";
+import { storableEnvName } from "@shared/env";
 import { NS } from "@shared/identity";
 import {
   BRAVE_SEARCH_MCP_PRESET,
@@ -30,7 +31,14 @@ import { createMcpConfigIo, createMcpPiCli, type PiCliEnvironment } from "./io";
 import type { McpSecretStore } from "./ports";
 import type { PiCommandInfo } from "./replacement";
 import { detectReplacementFromCommands } from "./replacement";
-import { isValidVariableName, keychainCommand, type McpSecretChoice, resolveSecretChoice } from "./secrets";
+import {
+  isStorableVariableName,
+  isValidVariableName,
+  keychainCommand,
+  type McpSecretChoice,
+  resolveSecretChoice,
+  suggestVariableName,
+} from "./secrets";
 import {
   type ExposureRecommendation,
   type McpApplyOutcome,
@@ -791,7 +799,7 @@ class McpUi {
             isValidVariableName(input) ? undefined : vscode.l10n.t("Not a valid variable name."),
         });
         if (!key) continue;
-        const choice = await this.askSecret(key, toEnvName(key));
+        const choice = await this.askSecret(key, storableEnvName(toEnvName(key)));
         if (!choice) continue;
         const resolved = resolveSecretChoice(choice);
         env[key] = resolved.written;
@@ -916,7 +924,11 @@ class McpUi {
         title: vscode.l10n.t("Variable name"),
         value: suggestedVariable,
         validateInput: (input) =>
-          isValidVariableName(input) ? undefined : vscode.l10n.t("Not a valid variable name."),
+          isStorableVariableName(input)
+            ? undefined
+            : isValidVariableName(input)
+              ? vscode.l10n.t("Pi Atelier never sets {0} in Pi's environment. Choose another name.", input)
+              : vscode.l10n.t("Not a valid variable name."),
       });
     switch (picked?.action) {
       case "keychain": {
@@ -979,6 +991,15 @@ class McpUi {
 
   /** A variable a server refers to is missing: store it in SecretStorage. */
   private async provideVariable(variable: string): Promise<void> {
+    if (!isStorableVariableName(variable)) {
+      void vscode.window.showWarningMessage(
+        vscode.l10n.t(
+          "Pi Atelier never sets {0} in Pi's environment: it changes how Pi or the tools it runs behave. Change the server to use another variable.",
+          variable,
+        ),
+      );
+      return;
+    }
     const value = await vscode.window.showInputBox({
       title: vscode.l10n.t("Value of {0}", variable),
       prompt: vscode.l10n.t(
@@ -1127,10 +1148,12 @@ class McpUi {
             const choice: { env?: Record<string, McpValueChoice>; headers?: Record<string, McpValueChoice> } = {};
             for (const field of ["env", "headers"] as const) {
               for (const key of literals[field]) {
-                let variable =
-                  isValidVariableName(key) && key === key.toUpperCase() ? key : toEnvName(`${server.name}_${key}`);
-                if (usedVariables.has(variable) || this.service.hasVariable(variable))
-                  variable = toEnvName(`${server.name}_${key}`);
+                // Never the imported key alone: the file chooses it (NODE_OPTIONS, PIA_PROJECT_TRUST, audit B-5).
+                const variable = suggestVariableName(
+                  server.name,
+                  key,
+                  (name) => usedVariables.has(name) || this.service.hasVariable(name),
+                );
                 usedVariables.add(variable);
                 choice[field] = { ...(choice[field] ?? {}), [key]: { kind: "move-to-secret-storage", variable } };
               }

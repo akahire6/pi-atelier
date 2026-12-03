@@ -1,5 +1,6 @@
 // The bridge token and the web keys reach Pi through the one-time secrets file, never its environment (S3).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { splitLaunchEnv } from "../pi/secretsFile";
 import { PiLaunchError } from "../ports";
 import { createHarness, NOW } from "./testing/harness";
 
@@ -18,7 +19,8 @@ function recordingHandoff() {
     disposed,
     handOffSecrets: async (env: Record<string, string>) => {
       handedOver.push(env);
-      const { PIA_BRIDGE_TOKEN: _token, PIA_BRAVE_API_KEY: _key, ...rest } = env;
+      // What the real hand-off keeps in the environment (src/host/pi/secretsFile.ts).
+      const rest = splitLaunchEnv(env).env;
       const file = `/tmp/pi-atelier-x/${handedOver.length}.json`;
       return { env: { ...rest, PIA_SECRETS_FILE: file }, dispose: () => disposed.push(file) };
     },
@@ -40,6 +42,19 @@ describe("handing secrets to Pi", () => {
     expect(launch?.env).toEqual({ PIA_WEB_CONFIG: "{}", PIA_SECRETS_FILE: "/tmp/pi-atelier-x/1.json" });
     expect(handoff.disposed).toEqual(["/tmp/pi-atelier-x/1.json"]);
     expect(h.snap.link.state).toBe("ready");
+  });
+
+  it("always decides PIA_PROJECT_TRUST itself (empty: ask), over any service's value (audit B-5)", async () => {
+    const h = await createHarness({ noStart: true });
+    const handoff = recordingHandoff();
+    h.deps.handOffSecrets = handoff.handOffSecrets;
+    h.deps.getLaunchEnv = async () => ({ PIA_PROJECT_TRUST: "yes:remember" });
+    h.session.setVisible(true);
+    await h.settle();
+    // In the file, whose value the bridge prefers over the environment's (src/pi-extensions/bridge/state.ts).
+    expect(handoff.handedOver[0]?.PIA_PROJECT_TRUST).toBe("");
+    expect(splitLaunchEnv(handoff.handedOver[0] ?? {}).secrets.PIA_PROJECT_TRUST).toBe("");
+    expect(h.launcher.launches[0]?.env?.PIA_PROJECT_TRUST).toBeUndefined();
   });
 
   it("deletes the file when Pi fails to start", async () => {

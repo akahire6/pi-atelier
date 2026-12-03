@@ -49,7 +49,7 @@ import { parseStoredRules } from "../session/rules";
 import { type ConfigFileSnapshot, readConfigFile as readConfigFileFromDisk } from "./config/apply";
 import type { ProposalOutcome as McpProposalOutcome } from "./mcp/edits";
 import { isMcpProposal, type McpIntentName, type McpIntentResult, settingsErrorFor } from "./mcp/intents";
-import { isValidVariableName, type McpSecretChoice } from "./mcp/secrets";
+import { isStorableVariableName, type McpSecretChoice } from "./mcp/secrets";
 import type { McpApplyOutcome } from "./mcp/service";
 import type { ProposalOutcome as ModelProposalOutcome } from "./models/generate";
 import { readGuardSettings } from "./models/guardEnv";
@@ -720,7 +720,8 @@ export class SettingsController {
         return result.ok ? result : { ok: false, error: mcpError(result.error) };
       }
       case "mcp.setSecret": {
-        if (typeof req.variable !== "string" || !isValidVariableName(req.variable)) {
+        // Audit B-5: never a name that changes how Pi runs (NODE_OPTIONS, PIA_*, …).
+        if (typeof req.variable !== "string" || !isStorableVariableName(req.variable)) {
           return fail("invalid-input", "variable");
         }
         if (!isPlausibleSecret(req.value)) return fail("invalid-input", "value");
@@ -973,7 +974,7 @@ export class SettingsController {
           if (!isRecord(req.keys)) return fail("invalid-input", "keys");
           const choices: Record<string, McpSecretChoice> = {};
           for (const [variable, value] of Object.entries(req.keys)) {
-            if (!isValidVariableName(variable)) return fail("invalid-input", "keys");
+            if (!isStorableVariableName(variable)) return fail("invalid-input", "keys");
             if (value === "" || value === undefined) continue;
             if (!isPlausibleSecret(value)) return fail("invalid-input", "keys");
             choices[variable] = { kind: "secret-storage", variable, value: value.trim() };
