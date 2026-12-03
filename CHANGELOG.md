@@ -36,6 +36,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   the key; names such as `PATH`, `NODE_*`, `LD_*`, `DYLD_*`, `GIT_*`, `PI_*` and `PIA_*` are never stored, set or
   derived from a VS Code input; the host's own launch values (web tools, output guard) win over MCP variables; and
   the chat always hands `PIA_PROJECT_TRUST` to the bridge itself, in the one-time file.
+- A `${…}` in a shell command is read as one unit, the way bash reads it. Before, `"${x:-'"'}"` ended a quote too
+  early and `${x:-a #b}` started a comment, so an allow rule (or a deny rule's check) missed the command on the next
+  line. A `${…}` holding quotes, escapes, braces, expansions or separators now always asks.
+- Read-only shell lines are judged by what they really read. Globs are expanded the way bash expands them and every
+  match is judged, so `cat key*` asks when `key*` matches a link out of the workspace or a secret. `..` after a link
+  is judged where it really leads. `diff -r`, `diff` of folders and `ls -LR` are no longer read-only.
+- Recursive searches respect the secret files. `grep -r`, `rg`, `git grep` and the `grep` tool on a folder ask when a
+  secret file is within their reach (the `grep` tool's `glob` and `rg -g` included; files `.gitignore` excludes are
+  out of `rg`'s reach); the card says so. `git show HEAD:.env` counts as reading `.env`. The `read` tool is judged by
+  the file Pi actually opens (Pi tries `’` for `'` and other variants of a missing name).
+- More files count as secrets: cloud and tool credentials (`credentials.json`, service-account keys, `*.tfstate`,
+  `*.tfvars`, `.pgpass`, `.my.cnf`, `*.ppk`, `*.jks`, `*.keystore`, `*.kdbx`, `.boto`, `.s3cfg`, Codex, Copilot,
+  Gemini and 1Password CLI credentials) and shell histories (`.bash_history`, `.zsh_history`, …).
 
 ## [0.1.0] - Unreleased
 

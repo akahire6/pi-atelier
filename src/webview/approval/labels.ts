@@ -106,6 +106,8 @@ export function reasonLabel(reason: ApprovalReason): string {
       return l10n.t("Leads elsewhere through a symbolic link");
     case "hiddenCharacters":
       return l10n.t("Invisible characters: what runs may differ from what you see");
+    case "searchReach":
+      return l10n.t("Searches files that hold secrets, or more files than can be checked");
   }
 }
 

@@ -13,6 +13,7 @@
 
 import { hasHiddenCharacters, isUnusualSpace } from "@shared/hiddenChars";
 import type { PermissionMode, ToolCallId, ToolKind } from "@shared/protocol/common";
+import { expandShellGlob, type FsView, hasGlobCharacters, type TreeFilter, treeReaches } from "@shared/treeScan";
 
 // ---------------------------------------------------------------------------------------------
 // Paths (pure string logic; works for POSIX and Windows paths without `node:path`)
@@ -115,6 +116,11 @@ function fileUrlToPath(value: string, style: PathStyle): string {
  * Symbolic links are not followed; callers that can should compare real paths as well.
  */
 export function resolveToolPath(rawPath: string, cwd: string, home: string): string {
+  return normalizePath(joinedToolPath(rawPath, cwd, home), pathStyleOf(cwd));
+}
+
+/** `resolveToolPath` before `.` and `..` are resolved: absolute, as the kernel would walk it. */
+function joinedToolPath(rawPath: string, cwd: string, home: string): string {
   const style = pathStyleOf(cwd);
   let p = rawPath.replace(UNICODE_SPACES, " ");
   if (p.startsWith("@")) p = p.slice(1);
@@ -128,9 +134,31 @@ export function resolveToolPath(rawPath: string, cwd: string, home: string): str
       const drive = /^[A-Za-z]:/.exec(cwd);
       if (drive) p = `${drive[0]}${p}`;
     }
-    return normalizePath(p, style);
+    return p;
   }
-  return normalizePath(`${cwd}/${p}`, style);
+  return `${cwd}/${p}`;
+}
+
+/**
+ * Where a path leads when `..` is taken the way the kernel takes it: after the links before it (`lnk/../x` is next
+ * to where `lnk` really points, not next to `lnk`). Undefined when the path has no `..` after a name.
+ */
+function physicalPath(
+  joined: string,
+  realPath: (p: string) => string | undefined,
+  style: PathStyle,
+): string | undefined {
+  let path = style === "win32" ? joined.replace(/\\/g, "/") : joined;
+  if (!/(^|\/)\.\.(\/|$)/.test(path)) return undefined;
+  for (let guard = 0; guard < 64; guard++) {
+    const segments = path.split("/");
+    const at = segments.findIndex((segment, k) => k > 0 && segment === "..");
+    if (at < 0) return normalizePath(path, style);
+    const head = normalizePath(segments.slice(0, at).join("/") || "/", style);
+    const realHead = normalizePath(realPath(head) ?? head, style);
+    path = [normalizePath(`${realHead}/..`, style), ...segments.slice(at + 1)].join("/");
+  }
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -189,6 +217,11 @@ export interface PathInfo {
    * (`GIT~1`) or a stream name (`a:b`), which the text cannot be compared reliably for.
    */
   isProtected: boolean;
+  /**
+   * A recursive search of this folder (`grep -r`, `rg`, `git grep`, the `grep` tool) reads a secret file below it
+   * ("secret"), or the folder holds too much to tell ("unknown"). Either makes the path protected (audit A-7).
+   */
+  searchReach?: "secret" | "unknown";
 }
 
 /** What a tool does with a path: a change is held to the protected globs, a read to the secret globs. */
@@ -217,6 +250,12 @@ export interface PathContext {
    * of a path is judged.
    */
   realPath?: (absolute: string) => string | undefined;
+  /**
+   * Reads folders, for judgements that depend on what is on disk: what a shell glob expands to, whether a recursive
+   * search reaches a secret file, whether a path is a folder, which file Pi's `read` picks among name variants.
+   * Without it those cases are not auto-approved.
+   */
+  fs?: FsView;
 }
 
 /** Files that hold credentials. Reading them asks (`read`, `grep`, `find`, `ls`, plan-mode shell); so does changing them. */
@@ -255,6 +294,50 @@ export const DEFAULT_SECRET_GLOBS: readonly string[] = [
   "**/id_dsa*",
   "**/id_ecdsa*",
   "**/id_ed25519*",
+  // Cloud, database and tool credentials (security audit A-7).
+  "**/credentials.json",
+  "**/.credentials.json",
+  "**/client_secret*.json",
+  "**/*service-account*.json",
+  "**/*service_account*.json",
+  "**/serviceAccountKey*.json",
+  "**/*sa-key*.json",
+  "**/*sa_key*.json",
+  "**/*.tfstate",
+  "**/*.tfstate.*",
+  "**/*.tfvars",
+  "**/*.tfvars.json",
+  "**/.terraformrc",
+  "**/terraform.rc",
+  "**/.pgpass",
+  "**/.my.cnf",
+  "**/.mylogin.cnf",
+  "**/*.ppk",
+  "**/*.jks",
+  "**/*.keystore",
+  "**/*.kdbx",
+  "**/*.kdb",
+  "**/.htpasswd",
+  "**/.boto",
+  "**/.s3cfg",
+  "**/.dockercfg",
+  "**/.codex/auth.json",
+  "**/.config/github-copilot/**",
+  "**/.gemini/oauth_creds.json",
+  "**/.gemini/google_accounts.json",
+  "**/.config/op/**",
+  "**/.config/rclone/rclone.conf",
+  // Shell and REPL histories hold pasted tokens.
+  "**/.bash_history",
+  "**/.zsh_history",
+  "**/.sh_history",
+  "**/.histfile",
+  "**/.python_history",
+  "**/.node_repl_history",
+  "**/.psql_history",
+  "**/.mysql_history",
+  "**/.sqlite_history",
+  "**/.local/share/fish/fish_history",
   // OS and VS Code secret stores.
   "**/Library/Keychains/**",
   "**/.local/share/keyrings/**",
@@ -346,12 +429,29 @@ function sameFacts(a: PathInfo, b: PathInfo): boolean {
  * Describes a path with symbolic links resolved (`ctx.realPath`): workspace membership, protection and path rules
  * then use the real path, also for the workspace folders themselves.
  */
-export function resolvePathArgument(rawPath: string, ctx: PathContext, access: PathAccess): ResolvedPath {
-  const text = describePath(rawPath, ctx, access);
+export function resolvePathArgument(
+  rawPath: string,
+  ctx: PathContext,
+  access: PathAccess,
+  options: {
+    /** `..` is taken after the links before it, the way the kernel walks a path a shell command names (audit A-6). */
+    physical?: boolean;
+  } = {},
+): ResolvedPath {
+  const absolute = resolveToolPath(rawPath, ctx.cwd, ctx.home);
+  const physical =
+    options.physical === true && ctx.realPath !== undefined
+      ? physicalPath(joinedToolPath(rawPath, ctx.cwd, ctx.home), ctx.realPath, pathStyleOf(ctx.cwd))
+      : undefined;
+  return resolveAbsolute(absolute, ctx, access, physical);
+}
+
+function resolveAbsolute(absolute: string, ctx: PathContext, access: PathAccess, physical?: string): ResolvedPath {
+  const text = describeAbsolute(absolute, ctx, access);
   const realPath = ctx.realPath;
   if (realPath === undefined) return { path: text };
   const style = pathStyleOf(ctx.cwd);
-  const real = realPath(text.absolute);
+  const real = realPath(physical ?? text.absolute);
   if (real === undefined) return { path: text };
   const realAbsolute = normalizePath(real, style);
   const folders = ctx.workspaceFolders.map((folder) => normalizePath(realPath(folder) ?? folder, style));
@@ -575,10 +675,102 @@ export type ReadScope = PathContext;
  * `scope.realPath` is given) by its real path. False for tools that are not read tools.
  */
 export function readStaysInScope(toolName: string, input: unknown, scope: ReadScope): boolean {
-  const raw = readToolPath(toolName, input);
-  if (raw === undefined) return false;
-  const { path, textPath } = resolvePathArgument(raw, scope, "read");
+  const resolved = resolveReadTool(toolName, input, scope);
+  if (resolved === undefined) return false;
+  const { path, textPath } = resolved;
   return path.insideWorkspace && !path.isProtected && textPath?.isProtected !== true;
+}
+
+const NARROW_NO_BREAK_SPACE = String.fromCharCode(0x202f);
+const RIGHT_SINGLE_QUOTE = String.fromCharCode(0x2019);
+
+/**
+ * The names Pi's `read` tries, in its order, when the path as written does not exist (Pi 1.x `resolveReadPath`):
+ * a narrow no-break space before AM/PM, NFD, `’` for `'`, and NFD with `’`.
+ */
+function readNameVariants(absolute: string): string[] {
+  const nfd = absolute.normalize("NFD");
+  const variants = [
+    absolute.replace(/ (AM|PM)\./gi, `${NARROW_NO_BREAK_SPACE}$1.`),
+    nfd,
+    absolute.replace(/'/g, RIGHT_SINGLE_QUOTE),
+    nfd.replace(/'/g, RIGHT_SINGLE_QUOTE),
+  ];
+  return variants.filter((variant, k) => variant !== absolute && variants.indexOf(variant) === k);
+}
+
+function readRisk(r: ResolvedPath): number {
+  if (r.path.isProtected || r.textPath?.isProtected === true) return 2;
+  return r.path.insideWorkspace ? 0 : 1;
+}
+
+/** The built-in `grep` runs `rg --hidden [--glob <glob>]` (Pi 1.x `grep.js`): ignore files apply, hidden do not. */
+function grepToolFilter(input: unknown): TreeFilter {
+  const glob = stringField(input, "glob");
+  return { hidden: true, gitignore: true, ...(glob !== undefined && glob !== "" ? { globs: [{ glob }] } : {}) };
+}
+
+/**
+ * Marks `info` protected when a recursive search of it (a folder) reads a secret file, or when that cannot be told:
+ * no `ctx.fs`, or a folder too large to walk (security audit A-7). A file is judged by its own name.
+ */
+function markSearch(info: PathInfo, filter: TreeFilter, ctx: PathContext): void {
+  const fs = ctx.fs;
+  let reach: PathInfo["searchReach"];
+  if (fs === undefined) reach = "unknown";
+  else if (fs.kind(info.absolute) === "dir") {
+    const found = treeReaches(info.absolute, filter, fs, (p) => describeAbsolute(p, ctx, "read").isProtected);
+    reach = found === false ? undefined : found === true ? "secret" : "unknown";
+  }
+  if (reach !== undefined) {
+    info.isProtected = true;
+    info.searchReach = reach;
+  }
+}
+
+/**
+ * The path a built-in read tool works on, links followed. `read` takes the name variant Pi would open when the
+ * written name does not exist (`docs'/x` may open `docs’/x`, audit A-6): with `ctx.fs` the one Pi picks, without
+ * it the riskiest. `grep` on a folder searches it: a secret file below it protects the path (audit A-7).
+ * Undefined for other tools.
+ */
+export function resolveReadTool(toolName: string, input: unknown, ctx: PathContext): ResolvedPath | undefined {
+  const raw = readToolPath(toolName, input);
+  if (raw === undefined) return undefined;
+  let resolved = resolvePathArgument(raw, ctx, "read");
+  if (toolName === "read") {
+    const absolute = resolveToolPath(raw, ctx.cwd, ctx.home);
+    const variants = readNameVariants(absolute);
+    const fs = ctx.fs;
+    if (fs !== undefined) {
+      const picked = fs.kind(absolute) === undefined ? variants.find((v) => fs.kind(v) !== undefined) : undefined;
+      if (picked !== undefined) resolved = resolveAbsolute(picked, ctx, "read");
+    } else {
+      for (const variant of variants) {
+        const candidate = resolveAbsolute(variant, ctx, "read");
+        if (readRisk(candidate) > readRisk(resolved)) resolved = candidate;
+      }
+    }
+  }
+  if (toolName === "grep") markSearch(resolved.path, grepToolFilter(input), ctx);
+  return resolved;
+}
+
+/**
+ * The paths of a read-only shell line, links followed and `..` taken the way the kernel takes it. Undefined when a
+ * read cannot be judged after all: a folder where only files may be named (`diff d e`).
+ */
+function resolveShellReads(reads: readonly ShellRead[], ctx: PathContext): ResolvedPath[] | undefined {
+  const out: ResolvedPath[] = [];
+  for (const read of reads) {
+    const resolved = resolvePathArgument(read.path, ctx, "read", { physical: true });
+    if (read.fileOnly === true && (ctx.fs === undefined || ctx.fs.kind(resolved.path.absolute) === "dir")) {
+      return undefined;
+    }
+    if (read.tree !== undefined) markSearch(resolved.path, read.tree, ctx);
+    out.push(resolved);
+  }
+  return out;
 }
 
 /**
@@ -655,6 +847,12 @@ export interface BashAnalysis {
    * on space, tab and newline only, so such a line is never judged by its look (security audit A-1, C-1).
    */
   hiddenCharacters: boolean;
+  /**
+   * A `${…}` that holds quotes, escapes, braces, expansions or command separators, or is never closed. Bash reads
+   * `${…}` as one unit with its own nested quoting (`"${x:-'"'}"` is one word), which shells and versions handle
+   * differently, so where such a word ends is not judged (security audit A-5).
+   */
+  complexExpansion: boolean;
   /** Rules must not auto-approve this command: it cannot be judged segment by segment. */
   alwaysAsk: boolean;
 }
@@ -672,6 +870,23 @@ const DEV_NULL_TARGET = new RegExp(`^[ \\t]*/dev/null${WORD_END}`);
 const FD_TARGET = new RegExp(`^(?:\\d+|-)${WORD_END}`);
 
 /**
+ * What may stand between `${` and `}` for the expansion to be read the same way by every bash: names, operators
+ * (`:-`, `#`, `%`, `/`, `^`, `,`, `@`), blanks and plain characters. Not quotes, backslashes, braces, `$`, newlines
+ * or the characters that separate commands, which bash takes as text there but a lexer would not.
+ */
+const PLAIN_EXPANSION_BODY = /^[^'"`\\${}\n;|&<>()]*$/;
+
+/**
+ * The end of `${…}` starting at `start` (the `$`), when its body is plain (`PLAIN_EXPANSION_BODY`); undefined when
+ * it is not, or when the brace is never closed.
+ */
+function plainBraceExpansionEnd(text: string, start: number): number | undefined {
+  const close = text.indexOf("}", start + 2);
+  if (close < 0) return undefined;
+  return PLAIN_EXPANSION_BODY.test(text.slice(start + 2, close)) ? close + 1 : undefined;
+}
+
+/**
  * Splits a shell command line into simple commands and reports constructs that make a
  * segment-by-segment judgement unreliable. Understands quotes, escapes and comments; it is not a
  * full shell parser and errs on the side of `alwaysAsk`.
@@ -685,7 +900,20 @@ export function splitBashCommand(command: string): BashAnalysis {
   let hasBackground = false;
   let hasGrouping = false;
   let unusualSpace = false;
+  let complexExpansion = false;
   let wordStart = true;
+
+  /** `${…}` at `i`: taken whole when plain, else flagged (the rest of the line is still split as best it can). */
+  const braceExpansion = (i: number): number => {
+    const end = plainBraceExpansionEnd(command, i);
+    if (end === undefined) {
+      complexExpansion = true;
+      current += "${";
+      return i + 2;
+    }
+    current += command.slice(i, end);
+    return end;
+  };
 
   const flush = () => {
     const segment = trimBlanks(current);
@@ -711,7 +939,11 @@ export function splitBashCommand(command: string): BashAnalysis {
         i += 2;
         continue;
       }
-      if (quote === '"' && (c === "`" || (c === "$" && next === "("))) hasSubstitution = true;
+      if (quote === '"' && (c === "`" || (c === "$" && (next === "(" || next === "[")))) hasSubstitution = true;
+      if (quote === '"' && c === "$" && next === "{") {
+        i = braceExpansion(i);
+        continue;
+      }
       current += c;
       if (c === (quote === '"' ? '"' : "'")) quote = undefined;
       i += 1;
@@ -747,7 +979,13 @@ export function splitBashCommand(command: string): BashAnalysis {
       while (i < command.length && command.charAt(i) !== "\n") i += 1; // comment
       continue;
     }
-    if (c === "`" || (c === "$" && next === "(")) {
+    if (c === "$" && next === "{") {
+      i = braceExpansion(i);
+      wordStart = false;
+      continue;
+    }
+    // `$[…]` is old-style arithmetic: bash reads it as one unit, like `$((…))`.
+    if (c === "`" || (c === "$" && (next === "(" || next === "["))) {
       hasSubstitution = true;
       current += c + (c === "$" ? next : "");
       wordStart = false;
@@ -815,7 +1053,15 @@ export function splitBashCommand(command: string): BashAnalysis {
     hasGrouping,
     unbalanced,
     hiddenCharacters,
-    alwaysAsk: hasSubstitution || hasRedirection || hasBackground || hasGrouping || unbalanced || hiddenCharacters,
+    complexExpansion,
+    alwaysAsk:
+      hasSubstitution ||
+      hasRedirection ||
+      hasBackground ||
+      hasGrouping ||
+      unbalanced ||
+      hiddenCharacters ||
+      complexExpansion,
   };
 }
 
@@ -842,7 +1088,7 @@ export interface ShellWord {
   paren: boolean;
 }
 
-const EXPANSION_START = /[A-Za-z0-9_{(@*#?$!-]/;
+const EXPANSION_START = /[A-Za-z0-9_{([@*#?$!-]/;
 
 function plainWord(value = ""): ShellWord {
   return {
@@ -985,6 +1231,14 @@ export function shellWords(segment: string): ShellWord[] | undefined {
           i += 2;
           continue;
         }
+        if (d === "$" && after === "{") {
+          const end = plainBraceExpansionEnd(segment, i);
+          if (end === undefined) return undefined; // audit A-5: where the word ends is not certain
+          w.dynamic = true;
+          w.value += segment.slice(i, end);
+          i = end;
+          continue;
+        }
         if ((d === "$" && EXPANSION_START.test(after)) || d === "`") w.dynamic = true;
         w.value += d;
         i += 1;
@@ -1015,6 +1269,15 @@ export function shellWords(segment: string): ShellWord[] | undefined {
       continue;
     }
     const w = current();
+    if (c === "$" && next === "{") {
+      // One unit, blanks and `#` included (`${x:-a #b}`), the way bash reads it.
+      const end = plainBraceExpansionEnd(segment, i);
+      if (end === undefined) return undefined;
+      w.dynamic = true;
+      w.value += segment.slice(i, end);
+      i = end;
+      continue;
+    }
     if ((c === "$" && EXPANSION_START.test(next)) || c === "`") w.dynamic = true;
     else if (c === "*" || c === "?" || c === "[") w.glob = true;
     else if (c === "{" || c === "}") w.brace = true;
@@ -1210,7 +1473,9 @@ function collectLine(line: string, depth: number, out: ShellCommands): void {
     return;
   }
   const analysis = splitBashCommand(line);
-  if (analysis.unbalanced || analysis.hasSubstitution || analysis.hasGrouping) out.unknown = true;
+  if (analysis.unbalanced || analysis.hasSubstitution || analysis.hasGrouping || analysis.complexExpansion) {
+    out.unknown = true;
+  }
   for (const segment of analysis.segments) {
     const words = shellWords(segment);
     if (!words) {
@@ -1472,17 +1737,56 @@ interface ArgSpec {
   operands?: "paths" | "none" | "text";
   /** Extra check on the words after the command name. */
   check?: (args: readonly ShellWord[]) => boolean;
+  /**
+   * The tool searches its folder operands recursively (`.` when none is given): given the options seen, how it
+   * filters what it reads. A secret file it reaches makes the line ask (security audit A-7).
+   */
+  tree?: (seen: SeenOptions) => TreeFilter | undefined;
+  /** Operands must be files: the tool reads the files a folder operand holds, following links (`diff d e`, A-6). */
+  fileOperands?: boolean;
+}
+
+/** The options `readOnlyArgs` accepted: flags by name, and each value option with its value, in order. */
+interface SeenOptions {
+  flags: ReadonlySet<string>;
+  values: readonly (readonly [string, string])[];
+}
+
+/** A path a read-only shell line reads. */
+export interface ShellRead {
+  /** As written: relative to the working directory, absolute or `~/…`. */
+  path: string;
+  /** The tool searches the folder recursively with this filter (`grep -r`, `rg`, `git grep`). */
+  tree?: TreeFilter;
+  /** The tool reads the files inside a folder given here, following links: only a file is judged (`diff`). */
+  fileOnly?: boolean;
+}
+
+function valuesOf(seen: SeenOptions, ...names: string[]): string[] {
+  return seen.values.filter(([name]) => names.includes(name)).map(([, value]) => value);
+}
+
+/** A short option letter (alone or in a group) or a long option, before `--`. */
+function hasOption(args: readonly ShellWord[], letters: string, longs: readonly string[]): boolean {
+  for (const word of args) {
+    const v = word.value;
+    if (v === "--") return false;
+    if (longs.some((long) => v === long || v.startsWith(`${long}=`))) return true;
+    if (/^-[^-]/.test(v) && [...letters].some((c) => v.slice(1).includes(c))) return true;
+  }
+  return false;
 }
 
 const COUNT_VALUE = /^[+-]?\d+[A-Za-z]{0,3}$/;
 const ATTACHED_NUMBER = /^\d+$/;
 
 /** The paths a command reads, or undefined when its arguments are not all on the allow-list. */
-function readOnlyArgs(spec: ArgSpec, args: readonly ShellWord[]): string[] | undefined {
+function readOnlyArgs(spec: ArgSpec, args: readonly ShellWord[]): ShellRead[] | undefined {
   if (spec.check && !spec.check(args)) return undefined;
   const paths: string[] = [];
   const operands: string[] = [];
   const flagsSeen = new Set<string>();
+  const valuesSeen: [string, string][] = [];
   let patternGiven = false;
   let options = true;
   /** `value` is a separate word (`-n 5`), not attached (`-n5`, `--lines=5`). */
@@ -1497,6 +1801,7 @@ function readOnlyArgs(spec: ArgSpec, args: readonly ShellWord[]): string[] | und
       if (separate || spec.pathValues?.includes(name)) paths.push(value);
     }
     if (spec.patternOptions?.includes(name)) patternGiven = true;
+    valuesSeen.push([name, value]);
     return true;
   };
   const hasValue = (name: string) =>
@@ -1566,10 +1871,15 @@ function readOnlyArgs(spec: ArgSpec, args: readonly ShellWord[]): string[] | und
     return undefined;
   }
   if (spec.operands === "none" && operands.length > 0) return undefined;
-  if (spec.operands === "text") return paths;
+  const fileOnly = spec.fileOperands === true ? { fileOnly: true } : {};
+  const reads: ShellRead[] = paths.map((path) => ({ path, ...fileOnly }));
+  if (spec.operands === "text") return reads;
+  const tree = spec.tree?.({ flags: flagsSeen, values: valuesSeen });
   const skip = patternGiven ? 0 : (spec.patterns ?? 0);
-  for (const operand of operands.slice(skip)) if (operand !== "-") paths.push(operand);
-  return paths;
+  const searched = operands.slice(skip).filter((operand) => operand !== "-");
+  if (tree !== undefined && searched.length === 0) searched.push(".");
+  for (const path of searched) reads.push({ path, ...fileOnly, ...(tree !== undefined ? { tree } : {}) });
+  return reads;
 }
 
 const GREP_SPEC: ArgSpec = {
@@ -1607,6 +1917,17 @@ const GREP_SPEC: ArgSpec = {
   optional: ["--color", "--colour"],
   patterns: 1,
   patternOptions: ["-e", "--regexp", "-f", "--file"],
+  // `-r` reads every file below its folders, hidden and ignored ones too; links found there are not followed.
+  tree: (seen) =>
+    seen.flags.has("-r") || seen.flags.has("--recursive")
+      ? {
+          hidden: true,
+          gitignore: false,
+          include: valuesOf(seen, "--include"),
+          exclude: valuesOf(seen, "--exclude"),
+          excludeDir: valuesOf(seen, "--exclude-dir"),
+        }
+      : undefined,
 };
 
 const RG_SPEC: ArgSpec = {
@@ -1686,6 +2007,19 @@ const RG_SPEC: ArgSpec = {
   patterns: 1,
   patternOptions: ["-e", "--regexp", "-f", "--file", "--files"],
   permute: true,
+  // ripgrep skips hidden and gitignored files unless told otherwise; `--files` only lists names.
+  tree: (seen) => {
+    if (seen.flags.has("--files")) return undefined;
+    const unrestricted = seen.flags.has("-u") || seen.flags.has("--unrestricted");
+    const noIgnore = ["--no-ignore", "--no-ignore-vcs", "--no-ignore-parent"].some((f) => seen.flags.has(f));
+    return {
+      hidden: unrestricted || seen.flags.has("--hidden"),
+      gitignore: !unrestricted && !noIgnore && valuesOf(seen, "--ignore-file").length === 0,
+      globs: seen.values
+        .filter(([name]) => name === "-g" || name === "--glob" || name === "--iglob")
+        .map(([name, glob]) => ({ glob, caseInsensitive: name === "--iglob" })),
+    };
+  },
 };
 
 const GIT_LOG_FLAGS: readonly string[] = [
@@ -1965,6 +2299,8 @@ const GIT_SUBCOMMANDS: Record<string, ArgSpec> = {
     optional: ["--color"],
     patterns: 1,
     patternOptions: ["-e", "-f"],
+    // Tracked files (or, with `--untracked` / `--no-index`, more): judged as every file below the folder.
+    tree: () => ({ hidden: true, gitignore: false }),
   },
 };
 
@@ -1977,8 +2313,7 @@ function isValueOf(args: readonly ShellWord[], k: number, valueOptions: readonly
  * read-only: git would take that folder's configuration — a folder shaped like a bare repository (`HEAD`, `config`,
  * `objects/`, `refs/`, ordinary files a repository can ship) runs its `core.fsmonitor` (security audit A-3).
  */
-function gitReadOnly(args: readonly ShellWord[], options: ReadOnlyBashOptions = {}): string[] | undefined {
-  const paths: string[] = [];
+function gitReadOnly(args: readonly ShellWord[], options: ReadOnlyBashOptions = {}): ShellRead[] | undefined {
   let k = 0;
   while (k < args.length && (args[k] as ShellWord).value.startsWith("-")) {
     const v = (args[k] as ShellWord).value;
@@ -1998,7 +2333,30 @@ function gitReadOnly(args: readonly ShellWord[], options: ReadOnlyBashOptions = 
   if (!spec) return undefined;
   // git reads options after operands (until `--`).
   const rest = readOnlyArgs({ permute: true, ...spec }, args.slice(k + 1));
-  return rest === undefined ? undefined : [...paths, ...rest];
+  if (rest === undefined) return undefined;
+  const reads: ShellRead[] = [];
+  for (const read of rest) {
+    if (read.path.startsWith(":(")) return undefined; // magic pathspecs (`:(top)`, `:(glob)`, …)
+    // A pathspec with wildcards matches below the working directory: `git grep x -- 'k*'` finds `key.pem`.
+    if (read.tree !== undefined && (hasGlobCharacters(read.path) || read.path.startsWith(":"))) {
+      reads.push({ path: ".", tree: read.tree });
+      continue;
+    }
+    reads.push(read);
+    // `HEAD:.env`, `:.env`, `:0:.env` name a file as git stores it (audit A-7).
+    const object = objectPath(read.path);
+    if (object !== undefined) reads.push({ path: object });
+  }
+  return reads;
+}
+
+/** The path of `<rev>:<path>`, `:<path>` or `:<stage>:<path>`, or undefined when there is no colon. */
+function objectPath(operand: string): string | undefined {
+  const stage = /^:[0-3]:(.*)$/s.exec(operand);
+  const at = operand.indexOf(":");
+  if (stage === null && at < 0) return undefined;
+  const path = stage !== null ? (stage[1] ?? "") : operand.slice(at + 1);
+  return path === "" ? "." : path;
 }
 
 /** `find <paths> <expression>` with only tests and actions that print. */
@@ -2063,7 +2421,7 @@ const FIND_VALUES = new Set([
 ]);
 const FIND_PATH_VALUES = new Set(["-newer", "-anewer", "-cnewer", "-samefile"]);
 
-function findReadOnly(args: readonly ShellWord[]): string[] | undefined {
+function findReadOnly(args: readonly ShellWord[]): ShellRead[] | undefined {
   const paths: string[] = [];
   let k = 0;
   // BSD/GNU options before the paths. `-L` / `-H` / `-follow` follow links out of the tree: not allowed.
@@ -2083,7 +2441,7 @@ function findReadOnly(args: readonly ShellWord[]): string[] | undefined {
       k += 2;
     } else return undefined;
   }
-  return paths.length > 0 ? paths : ["."];
+  return (paths.length > 0 ? paths : ["."]).map((path) => ({ path }));
 }
 
 /** `jq` filters cannot write or run programs, but `env` / `$ENV` dump the environment and modules load files. */
@@ -2114,7 +2472,7 @@ const VERSION_ONLY = new Set([
 
 const READ_ONLY_COMMANDS: Record<
   string,
-  ArgSpec | ((args: readonly ShellWord[], options: ReadOnlyBashOptions) => string[] | undefined)
+  ArgSpec | ((args: readonly ShellWord[], options: ReadOnlyBashOptions) => ShellRead[] | undefined)
 > = {
   cat: {
     flags: [
@@ -2184,8 +2542,15 @@ const READ_ONLY_COMMANDS: Record<
     patterns: 1,
     permute: true,
   },
-  ls: { anyOption: true },
-  eza: { anyOption: true },
+  // `-L` with `-R` follows links below the folder out of the workspace (audit A-6); each alone does not.
+  ls: {
+    anyOption: true,
+    check: (args) => !(hasOption(args, "R", ["--recursive"]) && hasOption(args, "L", ["--dereference"])),
+  },
+  eza: {
+    anyOption: true,
+    check: (args) => !(hasOption(args, "RT", ["--recurse", "--tree"]) && hasOption(args, "X", ["--dereference"])),
+  },
   tree: {
     flags: [
       ..."adfixpsugDhFqNQrtcCnAS".split("").map((c) => `-${c}`),
@@ -2203,11 +2568,13 @@ const READ_ONLY_COMMANDS: Record<
   pwd: { flags: ["-L", "-P"], operands: "none" },
   echo: { anyOption: true, operands: "text" },
   printf: { operands: "text", check: (args) => !args.some((w) => w.value === "-v") },
+  // Not `-r`: it follows links below the folders (audit A-6). Folder operands read the files directly inside them,
+  // following links too, so only files are judged as read-only.
   diff: {
+    fileOperands: true,
     flags: [
-      ..."ucqrNwbBiyatTps".split("").map((c) => `-${c}`),
+      ..."ucqNwbBiyatTps".split("").map((c) => `-${c}`),
       "--brief",
-      "--recursive",
       "--new-file",
       "--ignore-all-space",
       "--ignore-space-change",
@@ -2345,7 +2712,7 @@ const READ_ONLY_COMMANDS: Record<
 };
 
 /** The paths a simple command reads, or undefined when it is not on the read-only allow-list. */
-function readOnlyCommandPaths(words: readonly ShellWord[], options: ReadOnlyBashOptions): string[] | undefined {
+function readOnlyCommandPaths(words: readonly ShellWord[], options: ReadOnlyBashOptions): ShellRead[] | undefined {
   const first = words[0];
   if (!first || first.assignment || !isLiteral(first) || first.value.includes("/")) return undefined;
   const name = first.value;
@@ -2371,6 +2738,29 @@ export interface ReadOnlyBashOptions {
    * judged against the wrong directory.
    */
   isWorkingDirectory?: (dir: string) => boolean;
+  /**
+   * What bash makes of a glob word (`expandShellGlob`): the matching paths, `[]` when none matches. Without it, or
+   * when it answers undefined, a line with a glob after the command name is not read-only: `cat k*` reads whatever
+   * matches, a link out of the workspace or a secret included (security audit A-6, A-7).
+   */
+  expandGlob?: (pattern: string) => string[] | undefined;
+}
+
+/** The words with globs replaced by what they expand to; undefined when an expansion is not known. */
+function expandGlobWords(words: readonly ShellWord[], options: ReadOnlyBashOptions): ShellWord[] | undefined {
+  const out: ShellWord[] = [];
+  for (const [k, word] of words.entries()) {
+    if (!word.glob || k === 0) {
+      out.push(word);
+      continue;
+    }
+    const matches = options.expandGlob?.(word.value);
+    if (matches === undefined) return undefined;
+    // No match: bash passes the word as it is.
+    if (matches.length === 0) out.push({ ...word, glob: false });
+    else out.push(...matches.map((match) => plainWord(match)));
+  }
+  return out;
 }
 
 /**
@@ -2378,27 +2768,37 @@ export interface ReadOnlyBashOptions {
  * plan mode, and by Ask / Accept-edits for lines that read inside the workspace only. Lines that need a closer look
  * (`splitBashCommand(...).alwaysAsk`) are never read-only.
  */
-export function readOnlyBashPaths(command: string, options: ReadOnlyBashOptions = {}): string[] | undefined {
+export function readOnlyBashReads(command: string, options: ReadOnlyBashOptions = {}): ShellRead[] | undefined {
   const analysis = splitBashCommand(command);
   if (analysis.segments.length === 0 || analysis.alwaysAsk) return undefined;
   // Many commands work on the working directory when they name no path (`ls`, `rg x`, `git status`).
-  const paths: string[] = ["."];
+  const reads: ShellRead[] = [{ path: "." }];
   for (const segment of analysis.segments) {
-    const words = shellWords(segment)?.filter((w) => !w.redirect);
-    if (!words || words.length === 0 || words.some((w) => w.paren || opaqueWord(w))) return undefined;
+    const parsed = shellWords(segment)?.filter((w) => !w.redirect);
+    if (!parsed || parsed.length === 0 || parsed.some((w) => w.paren || opaqueWord(w))) return undefined;
+    const words = expandGlobWords(parsed, options);
+    if (words === undefined) return undefined;
     // Models like to start with `cd <the workspace> && …`, which is a no-op here.
     const [first, target] = words;
     if (words.length === 2 && first?.value === "cd" && target && options.isWorkingDirectory?.(target.value)) continue;
     const found = readOnlyCommandPaths(words, options);
     if (found === undefined) return undefined;
-    paths.push(...found);
+    reads.push(...found);
   }
-  return paths;
+  return reads;
 }
 
-/** True when every simple command of the line is on the read-only allow-list. Used by plan mode. */
+/** `readOnlyBashReads`, paths only. */
+export function readOnlyBashPaths(command: string, options: ReadOnlyBashOptions = {}): string[] | undefined {
+  return readOnlyBashReads(command, options)?.map((read) => read.path);
+}
+
+/**
+ * True when every simple command of the line is on the read-only allow-list, judged on its structure: a glob is
+ * taken as written. Decisions go through `createApprovalRequest`, which expands globs and looks at folders.
+ */
 export function isReadOnlyBash(command: string): boolean {
-  return readOnlyBashPaths(command) !== undefined;
+  return readOnlyBashPaths(command, { expandGlob: () => [] }) !== undefined;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2469,7 +2869,11 @@ export function createApprovalRequest(
     const path = stringField(call.input, "path");
     if (path !== undefined && path !== "") setPath(path, "write");
   } else if (toolClass === "readOnly" && READ_PATH_TOOLS.has(call.toolName)) {
-    setPath(readToolPath(call.toolName, call.input) ?? ".", "read");
+    const resolved = resolveReadTool(call.toolName, call.input, ctx);
+    if (resolved !== undefined) {
+      request.path = resolved.path;
+      if (resolved.textPath !== undefined) request.textPath = resolved.textPath;
+    }
   } else if (toolClass === "shell") {
     const command = stringField(call.input, "command");
     if (command !== undefined) request.command = command;
@@ -2478,11 +2882,19 @@ export function createApprovalRequest(
     const real = (p: string) => normalizePath(ctx.realPath?.(p) ?? p, style);
     const cwd = real(ctx.cwd);
     const isWorkingDirectory = (dir: string) => real(resolveToolPath(dir, ctx.cwd, ctx.home)) === cwd;
+    const fs = ctx.fs;
+    const home = normalizePath(ctx.home, style);
+    const expandGlob =
+      fs === undefined
+        ? undefined
+        : (pattern: string) =>
+            expandShellGlob(pattern.startsWith("~/") ? `${home}/${pattern.slice(2)}` : pattern, ctx.cwd, fs);
     const reads =
       command !== undefined && request.shell === "bash"
-        ? readOnlyBashPaths(command, { isWorkingDirectory })
+        ? readOnlyBashReads(command, { isWorkingDirectory, ...(expandGlob !== undefined ? { expandGlob } : {}) })
         : undefined;
-    if (reads !== undefined) request.shellReads = reads.map((raw) => resolvePathArgument(raw, ctx, "read"));
+    const resolved = reads === undefined ? undefined : resolveShellReads(reads, ctx);
+    if (resolved !== undefined) request.shellReads = resolved;
   } else if (toolClass === "webFetch") {
     const url = stringField(call.input, "url");
     const info = url === undefined ? undefined : describeUrl(url, ctx.seenUrlKeys);
@@ -2600,6 +3012,14 @@ function commandMatches(matcher: RuleMatcher, text: string): boolean {
   return false;
 }
 
+/**
+ * An allow rule covers one simple command: its text matches, and the command reads as words the same way the line
+ * was split (a cross-check of the two lexers; a disagreement asks).
+ */
+function allowCovers(matcher: RuleMatcher, segment: string): boolean {
+  return commandMatches(matcher, segment) && shellWords(segment) !== undefined;
+}
+
 function domainMatches(domain: string, host: string): boolean {
   const d = domain.trim().toLowerCase().replace(/^\*\./, "").replace(/\.$/, "");
   const h = host.toLowerCase();
@@ -2647,7 +3067,7 @@ export function matchRule(rule: ApprovalRule, request: ApprovalRequest): boolean
       const analysis = splitBashCommand(request.command);
       if (analysis.alwaysAsk || analysis.segments.length === 0) return false;
       if (m.kind === "bashExact" && commandMatches(m, request.command)) return true;
-      return analysis.segments.every((s) => commandMatches(m, s));
+      return analysis.segments.every((s) => allowCovers(m, s));
     }
     case "path":
       return pathRuleMatches(rule, m, request);
@@ -2678,7 +3098,7 @@ function coverShellCommand(request: ApprovalRequest, rules: readonly ApprovalRul
   const used: ApprovalRule[] = [];
   for (const segment of analysis.segments) {
     const rule = rules.find(
-      (r) => (r.match.kind === "bashExact" || r.match.kind === "bashPrefix") && commandMatches(r.match, segment),
+      (r) => (r.match.kind === "bashExact" || r.match.kind === "bashPrefix") && allowCovers(r.match, segment),
     );
     if (!rule) return undefined;
     if (!used.includes(rule)) used.push(rule);

@@ -1,11 +1,15 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: these tests are about "${…}" in shell command lines
 // Regression tests for the 2026-12-03 security audit (findings A-1 …). Each block names the finding it pins.
 // Pure decision-layer tests: the real-shell checks live in test/unit/*.test.ts and test/e2e/approval-security.test.ts.
 
 import type { PermissionMode } from "@shared/protocol/common";
+import { type FakeNode, fakeFs } from "@shared/testing/fakeFs";
+import type { FsView } from "@shared/treeScan";
 import { describe, expect, it } from "vitest";
 import {
   type ApprovalPolicy,
   type ApprovalRule,
+  bridgeAutoAllows,
   createApprovalRequest,
   type Decision,
   decide,
@@ -17,7 +21,9 @@ import {
   toRule,
 } from "./approval";
 
-const ctx: RequestContext = { cwd: "/ws", home: "/home/u", workspaceFolders: ["/ws"] };
+/** Nothing on disk: decisions that look at folders see none (tests for them build their own tree). */
+const noFiles: FsView = { kind: () => undefined, list: () => undefined, readText: () => undefined };
+const ctx: RequestContext = { cwd: "/ws", home: "/home/u", workspaceFolders: ["/ws"], fs: noFiles };
 
 function judge(command: string, mode: PermissionMode = "ask", extra: Partial<ApprovalPolicy> = {}): Decision {
   const request = createApprovalRequest({ toolCallId: "c1", toolName: "bash", input: { command } }, ctx);
@@ -298,5 +304,263 @@ describe("A-12: prefix rules that let any arguments run code", () => {
     }
     expect(prefixesOffered("npm test")).toEqual(["npm test"]);
     expect(prefixesOffered("git commit -m x")).toEqual(["git commit"]);
+  });
+});
+
+describe("A-5: quotes and comments inside ${…}", () => {
+  // Bash reads `${…}` as one unit: quotes inside it nest, and `;`, newlines, blanks and `#` are text. A lexer that
+  // does not track it ends the double quote too early or takes `#` for a comment, and hides the next command.
+  const NESTED = `"\${x:-'"'}"\ntouch marker\n#'`;
+  const COMMENT = "${x:-a #b}; touch marker";
+  const npmTest = () => rule({ kind: "bashPrefix", prefix: "npm test" });
+  const echoRule = () => rule({ kind: "bashPrefix", prefix: "echo" });
+  const denyTouch = () => rule({ kind: "bashPrefix", prefix: "touch" }, "deny");
+
+  it("a quote nested in ${…} inside double quotes never lets an allow rule cover the line", () => {
+    const line = `npm test ${NESTED}`;
+    expect(splitBashCommand(line).alwaysAsk).toBe(true);
+    expect(fmt(judge(line, "ask", { rules: [npmTest()] }))).toBe("ask/complexCommand");
+    expect(fmt(judge(line, "acceptEdits", { rules: [npmTest()] }))).toBe("ask/complexCommand");
+    expect(fmt(judge(line, "plan", { rules: [npmTest()] }))).toBe("deny/planMode");
+    expect(fmt(judge(`echo ${NESTED}`, "ask", { rules: [echoRule()] }))).toBe("ask/complexCommand");
+    // A deny rule cannot see past it either, so auto mode asks instead of running it.
+    expect(fmt(judge(line, "auto", { rules: [denyTouch()] }))).toBe("ask/complexCommand");
+  });
+
+  it("`#` inside an unquoted ${…} is text, not a comment: the command after it is seen", () => {
+    const line = `echo ${COMMENT}`;
+    expect(splitBashCommand(line).segments).toEqual(["echo ${x:-a #b}", "touch marker"]);
+    expect(fmt(judge(line, "ask", { rules: [echoRule()] }))).toBe("ask/default");
+    expect(fmt(judge(line, "auto", { rules: [denyTouch()] }))).toBe("deny/denyRule");
+    expect(fmt(judge(`npm test ${COMMENT}`, "ask", { rules: [npmTest()] }))).toBe("ask/default");
+  });
+
+  it("separators, nested braces and substitutions inside ${…} always ask", () => {
+    for (const line of [
+      "echo ${x:-a;touch marker}",
+      "echo ${x:-a\ntouch marker}",
+      "echo ${x:-a|b}",
+      "echo ${x:-{a}}",
+      "echo ${x:-`echo }`}; touch marker",
+      'echo "${x:-$(echo "}")}"',
+      "echo ${x:-'}'}",
+      'echo "${x:-\\}}"',
+      "echo ${x",
+      "echo $[1 #]; touch marker",
+    ]) {
+      expect({ line, alwaysAsk: splitBashCommand(line).alwaysAsk }).toEqual({ line, alwaysAsk: true });
+      expect({ line, d: fmt(judge(line, "ask", { rules: [echoRule()] })) }).toEqual({ line, d: "ask/complexCommand" });
+    }
+  });
+
+  it("controls: plain expansions still split, match rules and read the way they did", () => {
+    const rules = [npmTest()];
+    expect(fmt(judge("npm test\ntouch marker", "ask", { rules }))).toBe("ask/default");
+    expect(fmt(judge('npm test "x"\ntouch marker', "ask", { rules }))).toBe("ask/default");
+    expect(fmt(judge('npm test "${x:-a}"\ntouch marker', "ask", { rules }))).toBe("ask/default");
+    expect(fmt(judge(`npm test '"'\ntouch marker`, "ask", { rules }))).toBe("ask/default");
+    expect(fmt(judge('npm test "${x:-a}"', "ask", { rules }))).toBe("allow/allowRule");
+    expect(fmt(judge("npm test ${#x} ${x#*/} ${x%.*} ${x:-a b}", "ask", { rules }))).toBe("allow/allowRule");
+    expect(fmt(judge("npm test; touch m", "auto", { rules: [denyTouch()] }))).toBe("deny/denyRule");
+    expect(splitBashCommand('echo "${HOME}/x" ${PWD}').alwaysAsk).toBe(false);
+    // Read-only judgement never trusts an expansion.
+    expect(fmt(judge("cat ${HOME}/notes.txt"))).toBe("ask/default");
+  });
+});
+
+// A-6 and A-7 look at the disk: a workspace with links that lead out of it and with secret files in it.
+const CURLY = String.fromCharCode(0x2019);
+function diskCtx(extra: Record<string, FakeNode> = {}): RequestContext {
+  const disk = fakeFs({
+    "/ws/.git/HEAD": "ref: refs/heads/main",
+    "/ws/a.txt": "alpha",
+    "/ws/d/a.txt": "alpha",
+    "/ws/e": null,
+    "/ws/src/a.ts": "export {}",
+    "/ws/keylink": { link: "/out/secret.txt" },
+    "/ws/lnk": { link: "/out/sub" },
+    "/ws/d/x": { link: "/out" },
+    [`/ws/docs${CURLY}`]: { link: "/out" },
+    "/ws/.env": "SECRET=dummy",
+    "/ws/key.pem": "-----BEGIN dummy",
+    "/ws/id_rsa": "dummy",
+    "/ws/credentials.json": "{}",
+    "/out/secret.txt": "outside",
+    "/out/x": "outside",
+    "/out/sub": null,
+    ...extra,
+  });
+  return { cwd: "/ws", home: "/home/u", workspaceFolders: ["/ws"], realPath: disk.realPath, fs: disk };
+}
+
+function judgeOn(
+  context: RequestContext,
+  toolName: string,
+  input: unknown,
+  mode: PermissionMode = "ask",
+  extra: Partial<ApprovalPolicy> = {},
+): string {
+  const request = createApprovalRequest({ toolCallId: "c", toolName, input }, context);
+  return fmt(decide(request, { mode, rules: [], workspaceTrusted: true, ...extra }));
+}
+const shellOn = (context: RequestContext, command: string, mode: PermissionMode = "ask") =>
+  judgeOn(context, "bash", { command }, mode);
+
+describe("A-6: links out of the workspace behind globs, `..`, recursion and read's name variants", () => {
+  it("a glob is expanded and every match judged by where it really leads", () => {
+    const c = diskCtx();
+    expect(shellOn(c, "cat keyl*")).toBe("ask/outsideWorkspace");
+    expect(shellOn(c, "cat keyl*", "plan")).toBe("ask/outsideWorkspace");
+    expect(shellOn(c, "cat key*")).toBe("ask/protectedPath"); // key.pem as well
+    expect(shellOn(c, "ls d/*")).toBe("ask/outsideWorkspace"); // ls lists what the link d/x points at
+    expect(shellOn(c, "cat *.txt")).toBe("allow/readOnlyShell");
+    expect(shellOn(c, "wc -l src/*.ts")).toBe("allow/readOnlyShell");
+    expect(shellOn(c, "cat *.nothing")).toBe("allow/readOnlyShell"); // no match: the word stays as written
+    // Without a view of the disk a glob cannot be judged.
+    expect(judgeOn({ ...c, fs: undefined }, "bash", { command: "cat *.txt" })).toBe("ask/default");
+  });
+
+  it("`..` after a link is where the kernel takes it: next to the link's target", () => {
+    const c = diskCtx();
+    expect(shellOn(c, "cat lnk/../x")).toBe("ask/outsideWorkspace");
+    expect(shellOn(c, "cat lnk/../x", "plan")).toBe("ask/outsideWorkspace");
+    expect(shellOn(c, "cat d/../a.txt")).toBe("allow/readOnlyShell");
+  });
+
+  it("recursion that follows links, and folder operands of diff, are not read-only", () => {
+    const c = diskCtx();
+    expect(shellOn(c, "diff -rN d e")).toBe("ask/default");
+    expect(shellOn(c, "diff -r d e", "plan")).toBe("deny/planMode");
+    expect(shellOn(c, "diff d e")).toBe("ask/default");
+    expect(shellOn(c, "ls -LR d")).toBe("ask/default");
+    expect(shellOn(c, "ls -R -L d")).toBe("ask/default");
+    expect(shellOn(c, "ls --recursive --dereference d")).toBe("ask/default");
+    expect(shellOn(c, "git -C d diff --no-index x/secret.txt a.txt")).toBe("ask/default");
+    // Controls.
+    expect(shellOn(c, "diff -u a.txt d/a.txt")).toBe("allow/readOnlyShell");
+    expect(shellOn(c, "ls -R d")).toBe("allow/readOnlyShell");
+    expect(shellOn(c, "ls -la d")).toBe("allow/readOnlyShell");
+    expect(shellOn(c, "cat keylink")).toBe("ask/outsideWorkspace");
+    expect(shellOn(c, "ls -LR src")).toBe("ask/default"); // the combination itself, wherever it points
+  });
+
+  it("read: the name Pi opens when the written one does not exist is the one judged", () => {
+    const c = diskCtx();
+    expect(judgeOn(c, "read", { path: "docs'/secret.txt" })).toBe("ask/linkedPath");
+    expect(judgeOn(c, "read", { path: "docs'/secret.txt" }, "plan")).toBe("ask/linkedPath");
+    expect(bridgeAutoAllows("readOnly", "read", true, { path: "docs'/secret.txt" }, c)).toBe(false);
+    // Without a view of the disk, the riskiest variant decides.
+    const blind: RequestContext = { ...c, fs: undefined };
+    expect(bridgeAutoAllows("readOnly", "read", true, { path: "docs'/secret.txt" }, blind)).toBe(false);
+    // Controls: an existing name is opened as written; other tools do not try variants.
+    expect(judgeOn(c, "read", { path: "a.txt" })).toBe("allow/readOnly");
+    expect(bridgeAutoAllows("readOnly", "read", true, { path: "a.txt" }, c)).toBe(true);
+    expect(judgeOn(diskCtx({ "/ws/docs'/secret.txt": "inside" }), "read", { path: "docs'/secret.txt" })).toBe(
+      "allow/readOnly",
+    );
+  });
+});
+
+describe("A-7: recursive searches, globs, git objects and the grep tool reach secret files", () => {
+  it("shell searches that read a secret below their folder ask", () => {
+    const c = diskCtx();
+    for (const command of [
+      "grep -r SECRET .",
+      "grep -rn SECRET",
+      "git grep --no-index dummy",
+      "git grep dummy",
+      "git grep dummy -- 'k*'",
+      "rg --hidden --no-ignore dummy",
+      "rg dummy", // key.pem, id_rsa and credentials.json are neither hidden nor ignored here
+      "rg -uu dummy",
+    ]) {
+      expect({ command, d: shellOn(c, command) }).toEqual({ command, d: "ask/protectedPath" });
+      expect({ command, d: shellOn(c, command, "plan") }).toEqual({ command, d: "ask/protectedPath" });
+    }
+  });
+
+  it("globs and git objects that name a secret ask; new secret names ask too", () => {
+    const c = diskCtx();
+    for (const command of [
+      "cat *.pe[m]",
+      "cat *",
+      "head id_rs?",
+      "git show HEAD:.env",
+      "git show :.env",
+      "git show :0:.env",
+      "git diff HEAD:key.pem HEAD:a.txt",
+      "cat credentials.json",
+    ]) {
+      expect({ command, d: shellOn(c, command) }).toEqual({ command, d: "ask/protectedPath" });
+    }
+    for (const name of [
+      "credentials.json",
+      "sa-key.json",
+      "my-service-account.json",
+      "terraform.tfstate",
+      "prod.tfvars",
+      ".pgpass",
+      ".my.cnf",
+      "putty.ppk",
+      "release.jks",
+      "app.keystore",
+      "vault.kdbx",
+      ".bash_history",
+      ".zsh_history",
+      ".boto",
+      ".s3cfg",
+      ".codex/auth.json",
+      ".config/github-copilot/apps.json",
+      ".gemini/oauth_creds.json",
+      ".config/op/config",
+    ]) {
+      expect({ name, d: judgeOn(c, "read", { path: name }, "plan") }).toEqual({ name, d: "ask/protectedPath" });
+    }
+  });
+
+  it("the grep tool on a folder asks when a secret is in reach (its glob included)", () => {
+    const c = diskCtx();
+    const grep = (input: Record<string, unknown>) => judgeOn(c, "grep", { pattern: "x", ...input });
+    expect(grep({ path: ".", glob: "*.pem" })).toBe("ask/protectedPath");
+    expect(bridgeAutoAllows("readOnly", "grep", true, { pattern: "x", path: ".", glob: "*.pem" }, c)).toBe(false);
+    expect(grep({})).toBe("ask/protectedPath");
+    // Controls: a folder without secrets, a file, and a glob that matches none.
+    expect(grep({ path: "src" })).toBe("allow/readOnly");
+    expect(bridgeAutoAllows("readOnly", "grep", true, { pattern: "x", path: "src" }, c)).toBe(true);
+    expect(grep({ path: "a.txt" })).toBe("allow/readOnly");
+    expect(grep({ path: ".", glob: "*.ts" })).toBe("allow/readOnly");
+  });
+
+  it("ripgrep's ignore files are followed: ignored secrets are out of reach, unless a glob names them", () => {
+    const ignored = diskCtx({ "/ws/.gitignore": "*.pem\nid_rsa\ncredentials.json\n.env\n" });
+    expect(shellOn(ignored, "rg dummy")).toBe("allow/readOnlyShell");
+    expect(judgeOn(ignored, "grep", { pattern: "x" })).toBe("allow/readOnly");
+    expect(judgeOn(ignored, "grep", { pattern: "x", glob: "*.pem" })).toBe("ask/protectedPath");
+    expect(shellOn(ignored, "rg -g '*.pem' dummy")).toBe("ask/protectedPath");
+    expect(shellOn(ignored, "rg --no-ignore dummy")).toBe("ask/protectedPath");
+    // grep -r does not read ignore files.
+    expect(shellOn(ignored, "grep -r dummy .")).toBe("ask/protectedPath");
+  });
+
+  it("controls: searches that stay away from secrets still run without asking", () => {
+    const c = diskCtx();
+    for (const command of [
+      "grep SECRET a.txt",
+      "grep -rn foo src",
+      "grep -r --include=*.ts foo .",
+      "grep -r --exclude=.env --exclude=*.pem --exclude=id_rsa --exclude=credentials.json foo .",
+      "rg foo src",
+      "rg --files",
+      "git show HEAD:a.txt",
+      "git log -n 3 --oneline",
+    ]) {
+      expect({ command, d: shellOn(c, command) }).toEqual({ command, d: "allow/readOnlyShell" });
+    }
+  });
+
+  it("a search that cannot be checked (no view of the disk) asks", () => {
+    const blind: RequestContext = { ...diskCtx(), fs: undefined };
+    expect(judgeOn(blind, "bash", { command: "grep -rn foo src" })).toBe("ask/protectedPath");
+    expect(judgeOn(blind, "grep", { pattern: "x", path: "src" })).toBe("ask/protectedPath");
   });
 });

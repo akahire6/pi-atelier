@@ -644,7 +644,12 @@ export type ApprovalReason =
    * The shell command holds invisible characters (bidirectional controls, zero-width characters, `\r`, unusual
    * spaces): what bash runs can differ from how the command looks. The card shows them as visible labels.
    */
-  | "hiddenCharacters";
+  | "hiddenCharacters"
+  /**
+   * A recursive search (`grep -r`, `rg`, `git grep`, the `grep` tool) reaches files that hold secrets, or covers more
+   * files than can be checked for them.
+   */
+  | "searchReach";
 
 export interface ApprovalVM {
   id: ApprovalId;

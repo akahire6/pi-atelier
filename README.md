@@ -155,15 +155,18 @@ The mode decides what Pi may do without asking. Choose it from the pill at the b
   `.githooks/`, `.pi/`, `.vscode/`, secrets …) always ask, even in Auto-edit. Reads (`read`, `grep`, `find`,
   `ls`) outside the workspace or of secret files (`~/.ssh`, `~/.aws`, `.env*`, keys, Pi's `auth.json` …) ask in Ask,
   Auto-edit and Plan; Pi's own skills, prompt templates and docs are read without asking. Paths are judged by where
-  symbolic links really lead.
+  symbolic links really lead. A `grep` of a folder also asks when a secret file is within its reach (its `glob`
+  included; files your `.gitignore` excludes are not), and `read` is judged by the name Pi actually opens.
 - **Read-only commands** run without asking in Ask, Auto-edit and Plan when everything they read is in the workspace
   and not a secret: `ls`, `cat`, `head`, `grep`/`rg`, `find` (without `-exec`/`-delete`), `git status`/`log`/`diff`
   and the like, piped together, optionally after `cd` to the workspace itself. Anything else asks: another `cd`, a
   redirect into a file, command substitution, `env`, a path outside the workspace, an option after a file name or a
-  count that is not a number (`head a.txt -n x`), `git diff --no-index`, `git -C` to another folder, or invisible
-  characters (control
-  characters, bidirectional or zero-width characters, unusual spaces), which approval cards show as `⟨U+202E⟩`. These commands do not mark a
-  checkpoint as incomplete. To approve every shell command in Ask and Auto-edit, turn off
+  count that is not a number (`head a.txt -n x`), `git diff --no-index`, `git -C` to another folder, `diff -r`,
+  `ls -LR`, a `${…}` with quotes or separators inside, or invisible characters (control characters, bidirectional or
+  zero-width characters, unusual spaces), which approval cards show as `⟨U+202E⟩`. Globs are expanded the way bash
+  expands them and every match is judged; `..` after a symbolic link is judged where it really leads; a recursive
+  search (`grep -r`, `rg`, `git grep`) asks when a secret file is within its reach; `git show HEAD:.env` counts as
+  reading `.env`. These commands do not mark a checkpoint as incomplete. To approve every shell command in Ask and Auto-edit, turn off
   `piAtelier.approval.autoAllowReadOnlyShell` (Plan mode keeps running read-only commands).
 - `web_fetch` asks before it opens a URL the model made up (one that did not come from you or a search result), and
   it does not follow redirects to another site on its own.

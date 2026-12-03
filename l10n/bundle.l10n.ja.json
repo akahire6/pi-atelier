@@ -912,6 +912,7 @@
   "Search models": "モデルを検索",
   "Search provider": "検索プロバイダー",
   "Search Sessions": "セッションを検索",
+  "Searches files that hold secrets, or more files than can be checked": "秘密情報のファイル、または確認しきれないほど多くのファイルを検索します",
   "Searching with {0}…": "{0} で検索中…",
   "Searching…": "検索中…",
   "SearXNG refused JSON output. Add \"json\" to search.formats in its settings.yml.": "SearXNG が JSON 出力を拒否しました。settings.yml の search.formats に \"json\" を追加してください。",

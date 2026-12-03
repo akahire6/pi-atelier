@@ -89,7 +89,7 @@ import { SessionHistory } from "./intents/history";
 import { BUILTIN_COMMANDS, isThinkingLevel, slashCommands, sortLevels, toModelVM } from "./models";
 import { carryNotices } from "./notices";
 import { type QueuedImage, QueueTracker, takeQueue } from "./queue";
-import { realPathOf } from "./realPath";
+import { nodeFsView, realPathOf } from "./realPath";
 import { RuleStore } from "./rules";
 import { RunTracker } from "./run";
 import { SnapshotStore } from "./store";
@@ -255,6 +255,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       readRoots: () => this.deps.piReadRoots?.() ?? [],
       protectedGlobs: hostProtectedGlobs(this.home),
       realPath: realPathOf,
+      fs: nodeFsView,
       apply: (deltas) => this.store.apply(deltas),
       mode: () => this.store.current.mode,
       workspaceTrusted: () => this.deps.isWorkspaceTrusted(),

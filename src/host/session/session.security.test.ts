@@ -268,3 +268,28 @@ describe("hidden characters in a shell command (2026-12-03 audit A-1, C-1)", () 
     expect(untrusted.snap.approvals.at(-1)?.reasons).toEqual(["untrustedWorkspace", "hiddenCharacters"]);
   });
 });
+
+describe("recursive searches that reach a secret (2026-12-03 audit A-7)", () => {
+  it("ask, and the card says the search reaches secret files", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pia-search-reach-")));
+    try {
+      fs.writeFileSync(path.join(dir, "key.pem"), "-----BEGIN dummy");
+      fs.mkdirSync(path.join(dir, "src"));
+      fs.writeFileSync(path.join(dir, "src", "a.ts"), "export {}");
+      const h = await createHarness();
+      await oneCall(h, "g1", "grep", { pattern: "BEGIN", path: dir });
+      h.bridge.gate({ toolCallId: "g1", tool: "grep", input: { pattern: "BEGIN", path: dir } });
+      expect(h.snap.approvals.at(-1)?.reasons).toEqual(["protectedPath", "searchReach"]);
+      // A folder without secrets is only outside the workspace.
+      const src = path.join(dir, "src");
+      await oneCall(h, "g2", "grep", { pattern: "x", path: src });
+      h.bridge.gate({ toolCallId: "g2", tool: "grep", input: { pattern: "x", path: src } });
+      expect(h.snap.approvals.at(-1)?.reasons).toEqual(["outsideWorkspace"]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

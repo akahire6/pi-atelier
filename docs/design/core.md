@@ -397,6 +397,23 @@ The engine holds the mutable parts: pending requests, the user's answers, rule s
 Paths are judged by their real path (symbolic links resolved); when a link leads somewhere less allowed than the
 text path suggests, the call asks and the card shows the real path. Deny rules win in every mode, including `auto`.
 
+Some judgements look at the disk (`PathContext.fs`, an `FsView`; src/shared/treeScan.ts; security audit 2026-12-03,
+A-6 and A-7). The host and the bridge pass node's `fs`; without it these cases ask.
+
+- **Globs** in a read-only shell line are expanded the way bash expands them (no `dotglob`, `globstar`,
+  `nullglob`) and every match is judged; an expansion too large to list makes the line not read-only.
+- **`..`** in a shell path is taken after the links before it, as the kernel walks the path (`lnk/../x` is next to
+  where `lnk` points). Pi's file tools resolve `..` in the text, so for them the text path stands.
+- **Recursive searches** (`grep -r`, `rg`, `git grep`, the `grep` tool on a folder) are walked the way the tool walks
+  them (links inside are not followed; `rg` and the `grep` tool skip what `.gitignore` names, in a git repository,
+  unless a glob names it; `grep --include/--exclude/--exclude-dir` apply). A secret file in reach, or more than
+  20 000 entries, makes the path protected (`PathInfo.searchReach`, reason `searchReach`). Ignore files are followed
+  conservatively: a negation, `.ignore` or `.rgignore`, or a rule with an inner `/` stops or skips them.
+- **`read`** is judged by the name Pi opens: when the written name does not exist, Pi tries a narrow no-break space
+  before AM/PM, NFD, and `’` for `'` (Pi 1.x `resolveReadPath`).
+- `diff` operands must be files (a folder reads the files inside it through their links); `diff -r` and
+  `ls -L` with `-R` are not read-only; `git show <rev>:<path>` also reads `<path>`.
+
 `auto` is Pi's native behavior. In an untrusted workspace only `ask` and `plan` are available.
 
 `edit` and `write` round-trip through the gate in every mode while checkpoints are enabled, so the host
@@ -419,7 +436,10 @@ unusual space outside quotes) always asks (`BashAnalysis.hiddenCharacters`, reas
 cards show those characters as `⟨U+XXXX⟩` labels (security audit 2026-12-03, A-1 and C-1).
 Option values are typed (counts are numbers, git's `-U`/`--unified` are attached-only, a separate value is never an
 option and is judged as a path too), options after an operand ask for tools that do not permute, `git diff
---no-index` and `git -C` to anything but the working directory are not read-only (A-2, A-3, A-4, A-9). The chat's Pi
+--no-index` and `git -C` to anything but the working directory are not read-only (A-2, A-3, A-4, A-9). A `${…}`
+is read as one unit, as bash reads it (blanks and `#` inside are text); one that holds quotes, escapes, braces, `$`,
+newlines or command separators always asks (`BashAnalysis.complexExpansion`, A-5), and an allow rule covers a
+segment only when it also splits into shell words. The chat's Pi
 runs with `GIT_CONFIG_COUNT` entries `safe.bareRepository=explicit` and `core.fsmonitor=false`
 (`hardenGitEnvironment`, src/host/pi/launcher.ts).
 State in the UI and the README that this is a convenience, not a security boundary.

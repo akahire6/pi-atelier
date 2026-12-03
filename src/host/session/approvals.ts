@@ -37,6 +37,7 @@ import type {
   DiffVM,
   SuggestedRuleVM,
 } from "@shared/protocol/viewmodel";
+import type { FsView } from "@shared/treeScan";
 import type { Logger, PendingGate, Unsubscribe } from "../ports";
 import { safeJson } from "./bodies";
 import type { Clock } from "./clock";
@@ -86,6 +87,11 @@ export interface ApprovalDeps {
    * Decisions about paths use the real path (core.md §5); without it only the text of a path is judged.
    */
   realPath?(absolute: string): string | undefined;
+  /**
+   * Reads folders for decisions that depend on what is on disk (`PathContext.fs`): globs in shell lines, recursive
+   * searches that may reach a secret, the name Pi's `read` opens. Without it those calls ask.
+   */
+  fs?: FsView;
   apply(deltas: { t: "set"; key: "approvals"; value: ApprovalVM[] }[]): void;
   mode(): PermissionMode;
   workspaceTrusted(): boolean;
@@ -203,6 +209,7 @@ export class Approvals {
         readRoots: this.deps.readRoots?.() ?? [],
         protectedGlobs: this.deps.protectedGlobs,
         ...(this.deps.realPath ? { realPath: (p: string) => this.deps.realPath?.(p) } : {}),
+        ...(this.deps.fs ? { fs: this.deps.fs } : {}),
         seenUrlKeys: this.deps.seenUrlKeys(),
         ...(annotations ? { annotations } : {}),
         ...(mcp ? { mcp } : {}),
@@ -542,6 +549,12 @@ export function approvalKind(request: ApprovalRequest): ApprovalKind {
   }
 }
 
+/** A recursive search in the request reaches a secret, or more than can be checked (audit A-7). */
+function searchReaches(request: ApprovalRequest): boolean {
+  if (request.path?.searchReach !== undefined) return true;
+  return request.shellReads?.some((read) => read.path.searchReach !== undefined) === true;
+}
+
 function reasonsFor(code: DecisionCode, request: ApprovalRequest, hints: ToolHints | undefined): ApprovalReason[] {
   const reasons: ApprovalReason[] = [];
   const shell =
@@ -552,6 +565,7 @@ function reasonsFor(code: DecisionCode, request: ApprovalRequest, hints: ToolHin
       break;
     case "protectedPath":
       reasons.push("protectedPath");
+      if (searchReaches(request)) reasons.push("searchReach");
       break;
     case "complexCommand":
       reasons.push("mode");

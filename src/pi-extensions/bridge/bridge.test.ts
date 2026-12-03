@@ -156,6 +156,36 @@ describe("policy", () => {
     expect(autoAllows("readOnly", "read", read, { path: "link/secret.txt" }, scope)).toBe(false);
   });
 
+  it("judges read's name variants and grep's reach on the real disk (security audit A-6, A-7)", async () => {
+    const curly = String.fromCharCode(0x2019);
+    const ws = join(dir, "ws");
+    const outside = join(dir, "outside");
+    mkdirSync(join(ws, "src"), { recursive: true });
+    mkdirSync(outside);
+    writeFileSync(join(outside, "secret.txt"), "dummy-a6-outside");
+    writeFileSync(join(ws, "a.txt"), "a");
+    writeFileSync(join(ws, "src", "a.ts"), "a");
+    writeFileSync(join(ws, "key.pem"), "-----BEGIN dummy-a7-pem");
+    symlinkSync(outside, join(ws, `docs${curly}`));
+    // Pi's own read opens `docs’` when asked for `docs'`: the bridge must judge the name Pi opens.
+    const create = (
+      factories as { createReadTool?: (cwd: string) => { execute: (...a: unknown[]) => Promise<unknown> } }
+    ).createReadTool;
+    const result = await create?.(ws).execute("t", { path: "docs'/secret.txt" }, undefined, undefined, { cwd: ws });
+    expect(JSON.stringify(result)).toContain("dummy-a6-outside");
+    const scope = readScope({ ...DEFAULT_BRIDGE_CONFIG, roots: [ws] }, ws);
+    expect(scope?.fs).toBeDefined();
+    const read = builtin("read");
+    const grep = builtin("grep");
+    expect(autoAllows("readOnly", "read", read, { path: "docs'/secret.txt" }, scope)).toBe(false);
+    expect(autoAllows("readOnly", "read", read, { path: "a.txt" }, scope)).toBe(true);
+    // The grep tool reaches key.pem below `.` (its glob overrides ignore files); `src` holds no secret.
+    expect(autoAllows("readOnly", "grep", grep, { pattern: "BEGIN", path: ".", glob: "*.pem" }, scope)).toBe(false);
+    expect(autoAllows("readOnly", "grep", grep, { pattern: "BEGIN" }, scope)).toBe(false);
+    expect(autoAllows("readOnly", "grep", grep, { pattern: "x", path: "src" }, scope)).toBe(true);
+    expect(autoAllows("readOnly", "grep", grep, { pattern: "x", path: ".", glob: "*.ts" }, scope)).toBe(true);
+  });
+
   it("reports tools with source, exposure and hints", () => {
     expect(
       toolList(

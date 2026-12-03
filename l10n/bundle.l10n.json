@@ -1032,6 +1032,7 @@
   "Search models": "Search models",
   "Search provider": "Search provider",
   "Search Sessions": "Search Sessions",
+  "Searches files that hold secrets, or more files than can be checked": "Searches files that hold secrets, or more files than can be checked",
   "Searching with {0}…": "Searching with {0}…",
   "Searching…": "Searching…",
   "SearXNG refused JSON output. Add \"json\" to search.formats in its settings.yml.": "SearXNG refused JSON output. Add \"json\" to search.formats in its settings.yml.",

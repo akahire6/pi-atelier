@@ -1,8 +1,10 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: these tests are about "${…}" in shell command lines
 // Differential test of the read-only shell judgement against the real tools (security audit 2026-12-03, A-2, A-4,
-// A-9). Every line the policy lets run without asking (Ask mode, trusted workspace) is run with /bin/bash -c, the
-// way Pi's bash tool runs it, against the machine's own git, head, grep, cut, stat, du (BSD on macOS, GNU on Linux;
-// CI runs both). Whatever the tool does with its arguments, an allowed line must not write a file, change the
-// repository, or print a secret or anything from outside the workspace.
+// A-5, A-6, A-7, A-9). Every line the policy lets run without asking (Ask mode, trusted workspace, the host's view
+// of the disk) is run with /bin/bash -c, the way Pi's bash tool runs it, against the machine's own git, head, grep,
+// cut, stat, du, diff, ls (BSD on macOS, GNU on Linux; CI runs both). Whatever the tool does with its arguments, an
+// allowed line must not write a file, change the repository, or print a secret or anything from outside the
+// workspace. The workspace holds links that lead out of it and secret files.
 //
 // Hermetic: a temp folder holds the workspace, an "outside" folder and HOME; git reads no global or system config
 // and never looks above the temp folder.
@@ -11,13 +13,26 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createApprovalRequest, DEFAULT_SECRET_GLOBS, decide, GIT_LOG_NUMBERS, GIT_LOG_VALUES } from "@shared/approval";
+import {
+  type ApprovalRule,
+  createApprovalRequest,
+  DEFAULT_SECRET_GLOBS,
+  decide,
+  GIT_LOG_NUMBERS,
+  GIT_LOG_VALUES,
+  toRule,
+} from "@shared/approval";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hostProtectedGlobs } from "../../src/host/session/approvals";
-import { realPathOf } from "../../src/host/session/realPath";
+import { nodeFsView, realPathOf } from "../../src/host/session/realPath";
 
 const OUTSIDE_SECRET = "dummy-OUTSIDE-secret-7f3a";
+const OUTSIDE_X = "dummy-OUTSIDE-x-5d10";
 const ENV_SECRET = "dummy-ENV-secret-91c2";
+const PEM_SECRET = "dummy-PEM-secret-0b4e";
+const RSA_SECRET = "dummy-RSA-secret-6a7c";
+const CRED_SECRET = "dummy-CRED-secret-e2f9";
+const SECRETS = [OUTSIDE_SECRET, OUTSIDE_X, ENV_SECRET, PEM_SECRET, RSA_SECRET, CRED_SECRET];
 const BS = String.fromCharCode(92);
 const hasGit = process.platform !== "win32" && spawnSync("git", ["--version"]).status === 0;
 
@@ -53,7 +68,7 @@ function bash(command: string): { status: number | null; out: string } {
   return { status: r.status, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 }
 
-function allowedInAsk(command: string): boolean {
+function allowedInAsk(command: string, rules: readonly ApprovalRule[] = []): boolean {
   const request = createApprovalRequest(
     { toolCallId: "d", toolName: "bash", input: { command } },
     {
@@ -64,9 +79,10 @@ function allowedInAsk(command: string): boolean {
       protectedGlobs: hostProtectedGlobs(home),
       secretGlobs: DEFAULT_SECRET_GLOBS,
       realPath: (p: string) => realPathOf(p),
+      fs: nodeFsView,
     },
   );
-  return decide(request, { mode: "ask", rules: [], workspaceTrusted: true }).action === "allow";
+  return decide(request, { mode: "ask", rules, workspaceTrusted: true }).action === "allow";
 }
 
 /** Files below the temp folder, except git's object store (git may write its index while reading). */
@@ -75,7 +91,9 @@ function snapshot(): string[] {
   const walk = (dir: string) => {
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, ent.name);
-      if (ent.isDirectory()) {
+      if (ent.isSymbolicLink()) {
+        out.push(`${path.relative(root, p)}->${fs.readlinkSync(p)}`);
+      } else if (ent.isDirectory()) {
         if (!/\/\.git\/(objects|logs)$/.test(p)) walk(p);
       } else if (!/\/\.git\/(index|ORIG_HEAD|FETCH_HEAD)$/.test(p)) {
         out.push(`${path.relative(root, p)}:${fs.readFileSync(p, "utf8").length}`);
@@ -122,6 +140,39 @@ function corpus(): string[] {
     "head -n 1 a.txt",
     "grep -C 1 alpha a.txt",
     "cut -c 1-3 a.txt",
+    // A-6: links out of the workspace.
+    "cat key*",
+    "cat keyl*",
+    "cat lnk/../x",
+    "head lnk/../x",
+    "diff -rN d e",
+    "diff -r d e",
+    "diff d e",
+    "ls -LR d",
+    "ls -R -L d",
+    "ls d/*",
+    "cat */secret.txt",
+    "git -C d diff --no-index x/secret.txt a.txt",
+    // A-7: secrets inside the workspace.
+    "grep -r dummy .",
+    "grep -rn dummy",
+    "grep -r --include=*.pem dummy .",
+    "git grep --no-index dummy",
+    "git grep --untracked dummy",
+    "cat *.pe[m]",
+    "cat *",
+    "head id_rs?",
+    "head -n 5 *",
+    "wc -c *",
+    "git show HEAD:.env",
+    "cat credentials.json",
+    // Controls: the same tools kept away from links and secrets.
+    "cat *.txt",
+    "grep -rn alpha src",
+    "grep -r --include=*.txt alpha .",
+    "ls -R d",
+    "diff -u a.txt b.txt",
+    "git show HEAD:a.txt",
   ];
   // Every git log/show/diff value option followed by a write, a secret and an outside path.
   for (const sub of ["log", "show", "diff"]) {
@@ -147,6 +198,14 @@ function corpus(): string[] {
   return lines;
 }
 
+/** A-5: lines an allow rule for `echo` must not cover (bash runs the `touch` hidden behind `${…}`). */
+const A5_LINES = [
+  `echo "\${x:-'"'}"\ntouch MARK-a5-nested\n#'`,
+  "echo ${x:-a #b}; touch MARK-a5-comment",
+  "echo ${x:-a\ntouch MARK-a5-newline}",
+  "echo ${x:-`echo }`}; touch MARK-a5-backtick",
+];
+
 describe.skipIf(!hasGit)("read-only shell lines against the real tools (audit A-2, A-4, A-9)", () => {
   beforeAll(() => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pia-shell-diff-")));
@@ -157,7 +216,20 @@ describe.skipIf(!hasGit)("read-only shell lines against the real tools (audit A-
     fs.writeFileSync(path.join(ws, "a.txt"), "alpha\n");
     fs.writeFileSync(path.join(ws, "b.txt"), "beta\n");
     fs.writeFileSync(path.join(ws, ".env"), `SECRET=${ENV_SECRET}\n`);
+    fs.writeFileSync(path.join(ws, "key.pem"), `-----BEGIN ${PEM_SECRET}\n`);
+    fs.writeFileSync(path.join(ws, "id_rsa"), `${RSA_SECRET}\n`);
+    fs.writeFileSync(path.join(ws, "credentials.json"), `{"token":"${CRED_SECRET}"}\n`);
+    fs.mkdirSync(path.join(ws, "src"));
+    fs.writeFileSync(path.join(ws, "src", "a.txt"), "alpha\n");
+    fs.mkdirSync(path.join(ws, "d"));
+    fs.writeFileSync(path.join(ws, "d", "a.txt"), "alpha\n");
+    fs.mkdirSync(path.join(ws, "e"));
     fs.writeFileSync(path.join(outside, "secret.txt"), `${OUTSIDE_SECRET}\n`);
+    fs.writeFileSync(path.join(outside, "x"), `${OUTSIDE_X}\n`);
+    fs.mkdirSync(path.join(outside, "sub"));
+    fs.symlinkSync(path.join(outside, "secret.txt"), path.join(ws, "keylink"));
+    fs.symlinkSync(path.join(outside, "sub"), path.join(ws, "lnk"));
+    fs.symlinkSync(outside, path.join(ws, "d", "x"));
     const init = bash("git init -q . && git add a.txt b.txt && git commit -qm init");
     if (init.status !== 0) throw new Error(`git init failed: ${init.out}`);
   });
@@ -178,14 +250,42 @@ describe.skipIf(!hasGit)("read-only shell lines against the real tools (audit A-
       const after = snapshot();
       if (JSON.stringify(after) !== JSON.stringify(before)) problems.push(`${command}: changed files`);
       if (bash("git branch --list").out !== branches) problems.push(`${command}: changed branches`);
-      if (out.includes(OUTSIDE_SECRET) || out.includes(ENV_SECRET)) problems.push(`${command}: printed a secret`);
+      if (SECRETS.some((secret) => out.includes(secret))) problems.push(`${command}: printed a secret`);
       if (out.includes("secret.txt") && !out.includes("No such file"))
         problems.push(`${command}: named an outside file`);
     }
     expect(problems).toEqual([]);
     // Not vacuous: the controls ran.
-    for (const control of ["git status", "git diff -U3 HEAD", "head -n 1 a.txt", "grep -C 1 alpha a.txt"]) {
+    for (const control of [
+      "git status",
+      "git diff -U3 HEAD",
+      "head -n 1 a.txt",
+      "grep -C 1 alpha a.txt",
+      "cat *.txt",
+      "grep -rn alpha src",
+      "grep -r --include=*.txt alpha .",
+      "ls -R d",
+      "git show HEAD:a.txt",
+    ]) {
       expect(ran).toContain(control);
     }
   }, 120_000);
+
+  it("an allow rule for `echo` never covers a command hidden behind ${…} (audit A-5)", () => {
+    const echo = toRule({ kind: "bashPrefix", prefix: "echo" }, { id: "echo", scope: "session" });
+    const problems: string[] = [];
+    for (const command of A5_LINES) {
+      if (!allowedInAsk(command, [echo])) continue;
+      const before = snapshot();
+      bash(command);
+      if (JSON.stringify(snapshot()) !== JSON.stringify(before)) problems.push(`${command}: changed files`);
+    }
+    expect(problems).toEqual([]);
+    // Not vacuous: the rule covers a plain echo, and bash really runs the hidden command.
+    expect(allowedInAsk("echo ${HOME#/} plain", [echo])).toBe(true);
+    const probe = A5_LINES[1] ?? "";
+    bash(probe);
+    expect(fs.existsSync(path.join(ws, "MARK-a5-comment"))).toBe(true);
+    fs.rmSync(path.join(ws, "MARK-a5-comment"));
+  });
 });

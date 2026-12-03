@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { BRIDGE_READ_ONLY_TOOLS, bridgeAutoAllows, type ReadScope } from "@shared/approval";
 import type { BridgeAutoAllow, BridgeConfig, BridgeToolInfo, ToolHints } from "@shared/protocol/bridge";
+import type { FsView } from "@shared/treeScan";
 
 /** The subset of Pi's `ToolInfo` (from `pi.getAllTools()`) the bridge reads. */
 export interface ToolInfoLike {
@@ -73,8 +74,46 @@ export function autoAllows(
 /** Where reads may go without asking: the configured workspace folders (default: the working directory). */
 export function readScope(config: BridgeConfig, cwd: string | undefined): ReadScope | undefined {
   if (cwd === undefined || cwd === "") return undefined;
-  return { cwd, home: os.homedir(), workspaceFolders: config.roots ?? [cwd], realPath: realPathOf };
+  return { cwd, home: os.homedir(), workspaceFolders: config.roots ?? [cwd], realPath: realPathOf, fs: nodeFsView };
 }
+
+/** Ignore files larger than this are not read (their rules are then not followed, which only reads more). */
+const IGNORE_FILE_MAX_BYTES = 256 * 1024;
+
+/**
+ * The file system as the shared policy reads it (`FsView`): the bridge judges a `grep` of a folder by what it would
+ * reach, and `read` by the name Pi would open (security audit A-6, A-7). Same as the host's `nodeFsView`.
+ */
+export const nodeFsView: FsView = {
+  kind(absolute) {
+    try {
+      const st = fs.statSync(absolute, { throwIfNoEntry: false });
+      if (st === undefined) return undefined;
+      return st.isDirectory() ? "dir" : st.isFile() ? "file" : "other";
+    } catch {
+      return undefined;
+    }
+  },
+  list(absolute) {
+    try {
+      return fs.readdirSync(absolute, { withFileTypes: true }).map((d) => ({
+        name: d.name,
+        kind: d.isSymbolicLink() ? "link" : d.isDirectory() ? "dir" : d.isFile() ? "file" : "other",
+      }));
+    } catch {
+      return undefined;
+    }
+  },
+  readText(absolute) {
+    try {
+      const st = fs.statSync(absolute, { throwIfNoEntry: false });
+      if (st === undefined || !st.isFile() || st.size > IGNORE_FILE_MAX_BYTES) return undefined;
+      return fs.readFileSync(absolute, "utf8");
+    } catch {
+      return undefined;
+    }
+  },
+};
 
 /**
  * The real path of `absolute` with symbolic links resolved: of the path itself, or for a path that does not exist

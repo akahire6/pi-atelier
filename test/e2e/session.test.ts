@@ -226,6 +226,8 @@ interface RigOptions {
   noWait?: boolean;
   /** More Pi extensions, loaded after the bridge. */
   extensions?: string[];
+  /** Extra Pi command-line arguments (`piAtelier.pi.extraArgs`). */
+  piArgs?: string[];
 }
 
 interface Rig {
@@ -280,7 +282,7 @@ async function rig(options: RigOptions = {}): Promise<Rig> {
       logLines.push(`${level} ${message}${data.length ? ` ${data.map((d) => String(d)).join(" ")}` : ""}`);
     };
   const logger: Logger = { debug: log("debug"), info: log("info"), warn: log("warn"), error: log("error") };
-  const settings: PiSettings = { path: options.piPath ?? PI_BIN, extraArgs: [], env: {} };
+  const settings: PiSettings = { path: options.piPath ?? PI_BIN, extraArgs: options.piArgs ?? [], env: {} };
   const launcher = new TapLauncher(
     createPiLauncherWith(
       { getSettings: () => settings, logger, minimumVersion: "1.0.2" },
@@ -1137,6 +1139,107 @@ describe("audit A-3: git -C into a folder shaped like a bare repository", () => 
     const snap = await settled(r);
     expect(await bodyText(r, toolOf(snap, "call_c").result?.body)).toContain("safe.bareRepository");
     expect(fs.existsSync(path.join(r.sandbox.cwd, "marker-a3"))).toBe(false);
+    r.mirror.expectInSync();
+  });
+});
+
+describe("audit A-5: a command hidden behind a parameter expansion after an allow rule (Ask mode)", () => {
+  it("a session rule for `cargo test` covers `cargo test`, never the `touch` hidden behind `#` inside it", async () => {
+    const r = await rig({ files: { "notes.txt": "hello\n" } });
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the attack is a literal shell `${…}`
+    const attack = "cargo test ${x:-a #b}; touch marker-a5";
+    // `cargo` is not on the sandbox's PATH: the approved call fails harmlessly.
+    server.enqueue(
+      [toolCall("bash", { command: "cargo test" }, { id: "call_first" })],
+      [toolCall("bash", { command: attack }, { id: "call_a5" })],
+      [text("done")],
+    );
+    await send(r, "Run the tests.");
+    const first = await until("the first card", () => r.session.snapshot().approvals[0]);
+    const prefix = first.suggestedRules.find((s) => s.match === "prefix" && s.pattern === "cargo test");
+    expect(prefix).toBeDefined();
+    await r.session.handleIntent({
+      kind: "approval.resolve",
+      id: first.id,
+      decision: "allowRule",
+      ruleId: prefix?.id ?? "",
+    });
+    const card = await until("the card for the hidden command", () =>
+      r.session.snapshot().approvals.find((a) => a.toolCallId === "call_a5"),
+    );
+    expect(card).toMatchObject({ kind: "bash", command: attack });
+    expect(fs.existsSync(path.join(r.sandbox.cwd, "marker-a5"))).toBe(false);
+    await r.session.handleIntent({ kind: "approval.resolve", id: card.id, decision: "deny" });
+    const snap = await settled(r);
+    expect(toolOf(snap, "call_a5").phase).toBe("denied");
+    expect(fs.existsSync(path.join(r.sandbox.cwd, "marker-a5"))).toBe(false);
+    r.mirror.expectInSync();
+  });
+});
+
+describe("audit A-6, A-7: links out of the workspace and secrets in it (Ask mode, no rules)", () => {
+  const SECRET = "PIA-E2E-A67-SECRET";
+
+  it("`cat keyl*` (a link to a file outside) asks; `cat *.txt` runs on its own", async () => {
+    const r = await rig({ files: { "notes.txt": "hello\n" } });
+    fs.writeFileSync(path.join(r.sandbox.home, "outside-secret.txt"), `${SECRET}\n`);
+    fs.symlinkSync(path.join(r.sandbox.home, "outside-secret.txt"), path.join(r.sandbox.cwd, "keylink"));
+    server.enqueue(
+      [toolCall("bash", { command: "cat *.txt" }, { id: "call_txt" })],
+      [toolCall("bash", { command: "cat keyl*" }, { id: "call_link" })],
+      [text("done")],
+    );
+    await send(r, "Read the files.");
+    const card = await until("the approval card", () => r.session.snapshot().approvals[0]);
+    expect(card).toMatchObject({ kind: "bash", toolCallId: "call_link", reasons: ["outsideWorkspace"] });
+    expect(toolOf(r.session.snapshot(), "call_txt").phase).toBe("done");
+    await r.session.handleIntent({ kind: "approval.resolve", id: card.id, decision: "deny" });
+    await settled(r);
+    expect(toolResults(request(1)).find((t) => t.toolCallId === "call_txt")?.text).toContain("hello");
+    expect(JSON.stringify(server.requests)).not.toContain(SECRET);
+    r.mirror.expectInSync();
+  });
+
+  it("the grep tool with glob *.pem reaches key.pem: the bridge asks the host, the card says why", async () => {
+    const r = await rig({
+      files: { "notes.txt": "hello\n", "key.pem": `-----BEGIN ${SECRET}\n`, "src/a.ts": "x\n" },
+      // Pi enables grep, find and ls only when asked. Without ripgrep on the machine the search itself fails
+      // (the sandbox is offline); the gate is what this test is about.
+      piArgs: ["--tools", "read,bash,edit,write,grep,find,ls"],
+    });
+    server.enqueue(
+      [toolCall("grep", { pattern: "hello", path: "src" }, { id: "call_src" })],
+      [toolCall("grep", { pattern: "BEGIN", path: ".", glob: "*.pem" }, { id: "call_pem" })],
+      [text("done")],
+    );
+    await send(r, "Search.");
+    const card = await until("the approval card", () => r.session.snapshot().approvals[0]);
+    expect(card).toMatchObject({ kind: "tool", toolName: "grep", toolCallId: "call_pem" });
+    expect(card.reasons).toEqual(["protectedPath", "searchReach"]);
+    await r.session.handleIntent({ kind: "approval.resolve", id: card.id, decision: "deny" });
+    const snap = await settled(r);
+    expect(["done", "error"]).toContain(toolOf(snap, "call_src").phase);
+    expect(toolOf(snap, "call_pem").phase).toBe("denied");
+    expect(JSON.stringify(server.requests)).not.toContain(SECRET);
+    // Only the search that reaches the secret went through the gate.
+    expect(r.launcher.gateCount()).toBe(1);
+    r.mirror.expectInSync();
+  });
+
+  it("`grep -r` over a folder with a secret asks; over one without runs on its own", async () => {
+    const r = await rig({ files: { "src/a.ts": "hello\n", ".env": `TOKEN=${SECRET}\n` } });
+    server.enqueue(
+      [toolCall("bash", { command: "grep -rn hello src" }, { id: "call_src" })],
+      [toolCall("bash", { command: "grep -rn TOKEN ." }, { id: "call_all" })],
+      [text("done")],
+    );
+    await send(r, "Search.");
+    const card = await until("the approval card", () => r.session.snapshot().approvals[0]);
+    expect(card).toMatchObject({ kind: "bash", toolCallId: "call_all", reasons: ["protectedPath", "searchReach"] });
+    await r.session.handleIntent({ kind: "approval.resolve", id: card.id, decision: "deny" });
+    const snap = await settled(r);
+    expect(toolOf(snap, "call_src").phase).toBe("done");
+    expect(JSON.stringify(server.requests)).not.toContain(SECRET);
     r.mirror.expectInSync();
   });
 });

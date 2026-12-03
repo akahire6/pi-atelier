@@ -1,4 +1,5 @@
 import { PERMISSION_MODES, type PermissionMode } from "@shared/protocol/common";
+import type { FsView } from "@shared/treeScan";
 import { describe, expect, it } from "vitest";
 import {
   type ApprovalPolicy,
@@ -38,7 +39,9 @@ import {
   userRejectedReason,
 } from "./approval";
 
-const ctx: RequestContext = { cwd: "/ws", home: "/home/u", workspaceFolders: ["/ws"] };
+/** Nothing on disk: decisions that look at folders see none (tests for them build their own tree). */
+const noFiles: FsView = { kind: () => undefined, list: () => undefined, readText: () => undefined };
+const ctx: RequestContext = { cwd: "/ws", home: "/home/u", workspaceFolders: ["/ws"], fs: noFiles };
 const SEEN_URL = "https://example.com/docs?page=2";
 const seenUrlKeys = new Set(extractUrlKeys(`see ${SEEN_URL}.`));
 
@@ -1109,7 +1112,7 @@ describe("createApprovalRequest", () => {
 // ---------------------------------------------------------------------------------------------
 
 describe("security review", () => {
-  const review: RequestContext = { cwd: "/w/repo", home: "/Users/me", workspaceFolders: ["/w/repo"] };
+  const review: RequestContext = { cwd: "/w/repo", home: "/Users/me", workspaceFolders: ["/w/repo"], fs: noFiles };
   const at = (toolName: string, input: unknown, extra: Partial<RequestContext> = {}) =>
     createApprovalRequest({ toolCallId: "1", toolName, input }, { ...review, ...extra });
 
