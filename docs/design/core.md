@@ -418,6 +418,9 @@ A-6 and A-7). The host and the bridge pass node's `fs`; without it these cases a
   opening one can send the user's credentials to the host (audit B-1). The policy judges them by their text,
   the previews (host and bridge) skip them, and a file tool on one outside the workspace is denied in every mode
   (`networkPath`). A shell line naming one asks.
+- **Globs never backtrack** (R-1, R-2): every glob of the policy, the `@` search (`files.exclude`, `.gitignore`),
+  MCP `toolExposure` patterns and the shell judgement is matched by src/shared/wildcard.ts, which moves a set of
+  positions through the pattern (time ∝ text × pattern) instead of compiling a backtracking regular expression.
 - **Bounded work** (A-11): a read-only line longer than 16 KiB or naming more than 256 paths is not judged (it asks);
   each distinct path is resolved once per request.
 

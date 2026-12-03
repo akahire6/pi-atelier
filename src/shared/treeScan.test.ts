@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { type FakeNode, fakeFs } from "./testing/fakeFs";
-import { expandShellGlob, namePatternRegExp, type TreeFilter, treeReaches } from "./treeScan";
+import { expandShellGlob, namePattern, type TreeFilter, treeReaches } from "./treeScan";
 
 type Node = FakeNode;
 
-describe("namePatternRegExp", () => {
+describe("namePattern", () => {
   it("reads bash and fnmatch patterns", () => {
-    const re = (p: string, leadingDot = false) => namePatternRegExp(p, { leadingDot });
+    const re = (p: string, leadingDot = false) => namePattern(p, { leadingDot });
     expect(re("*.ts")?.test("a.ts")).toBe(true);
     expect(re("*.ts")?.test("a.tsx")).toBe(false);
     expect(re("*", true)?.test(".env")).toBe(false);
@@ -161,7 +161,7 @@ describe("treeReaches", () => {
   });
 
   it("a glob that cannot be read includes everything", () => {
-    expect(treeReaches("/ws", { ...PI_GREP, globs: [{ glob: "*.{a,{b,c}}" }] }, repo(), isSecret)).toBe(true);
+    expect(treeReaches("/ws", { ...PI_GREP, globs: [{ glob: "[[:nope:]]x" }] }, repo(), isSecret)).toBe(true);
   });
 
   it("gives up past the limit", () => {
@@ -175,5 +175,26 @@ describe("treeReaches", () => {
   it("never enters .git", () => {
     const fs = fakeFs({ "/ws/.git/id_rsa": "x", "/ws/a.txt": "a" });
     expect(treeReaches("/ws", GREP_R, fs, isSecret)).toBe(false);
+  });
+});
+
+describe("patterns from a repository or a model do not stall the host (audit R-1)", () => {
+  const pattern = `${"*a".repeat(24)}*b`;
+  const longName = "a".repeat(120);
+
+  it("a .gitignore line, a ripgrep glob and a shell glob are matched in linear time", () => {
+    const fs = fakeFs({
+      "/ws/.git/HEAD": "ref",
+      "/ws/.gitignore": `${pattern}\n`,
+      [`/ws/${longName}`]: "x",
+      "/ws/.env": "s",
+    });
+    const t0 = performance.now();
+    expect(treeReaches("/ws", { hidden: true, gitignore: true }, fs, (p) => p.endsWith("/.env"))).toBe(true);
+    expect(treeReaches("/ws", { hidden: false, gitignore: false, globs: [{ glob: pattern }] }, fs, () => true)).toBe(
+      false,
+    );
+    expect(expandShellGlob(pattern, "/ws", fs)).toEqual([]);
+    expect(performance.now() - t0).toBeLessThan(500);
   });
 });

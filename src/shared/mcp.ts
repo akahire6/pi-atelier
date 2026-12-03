@@ -8,6 +8,7 @@
 //   node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/{config,cli}.js
 
 import { storableEnvName } from "@shared/env";
+import { type Matcher, starPatternMatcher } from "@shared/wildcard";
 
 // ---------------------------------------------------------------------------------------------
 // Data model
@@ -225,12 +226,9 @@ export function findNamespaceClash(name: string, otherNames: Iterable<string>): 
   return undefined;
 }
 
-function toolPatternRegExp(pattern: string): RegExp {
-  const source = pattern
-    .split("*")
-    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-    .join(".*");
-  return new RegExp(`^${source}$`);
+/** A `toolExposure` pattern (`*` matches anything), matched without backtracking (security audit R-2). */
+function toolPattern(pattern: string): Matcher {
+  return starPatternMatcher(pattern);
 }
 
 /** Effective exposure of one tool: its `toolExposure` entry (exact, then first pattern), else the server's. */
@@ -239,7 +237,7 @@ export function getMcpToolExposure(config: McpServerCommon, toolName: string): M
   const exact = overrides[toolName];
   if (exact !== undefined) return exact;
   for (const [pattern, exposure] of Object.entries(overrides)) {
-    if (pattern.includes("*") && toolPatternRegExp(pattern).test(toolName)) return exposure;
+    if (pattern.includes("*") && toolPattern(pattern).test(toolName)) return exposure;
   }
   return config.exposure ?? "codemode";
 }

@@ -14,6 +14,7 @@
 import { hasHiddenCharacters, isUnusualSpace } from "@shared/hiddenChars";
 import type { PermissionMode, ToolCallId, ToolKind } from "@shared/protocol/common";
 import { expandShellGlob, type FsView, hasGlobCharacters, type TreeFilter, treeReaches } from "@shared/treeScan";
+import { type Matcher, pathGlobMatcher } from "@shared/wildcard";
 
 // ---------------------------------------------------------------------------------------------
 // Paths (pure string logic; works for POSIX and Windows paths without `node:path`)
@@ -196,44 +197,17 @@ function physicalPath(
 // Globs (`*` within a path segment, `**` across segments, `?` one character, `\` escapes)
 // ---------------------------------------------------------------------------------------------
 
-function escapeRegExp(ch: string): string {
-  return ch.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-}
-
 /** Escapes glob metacharacters so a literal path can be used as a glob. */
 export function escapeGlob(literal: string): string {
   return literal.replace(/[\\*?]/g, "\\$&");
 }
 
-// Compiles a glob. Globs always use forward slashes; a leading or inner "**" followed by "/" also matches zero directories.
-export function globToRegExp(glob: string, options: { caseInsensitive?: boolean } = {}): RegExp {
-  let re = "^";
-  let i = 0;
-  while (i < glob.length) {
-    const c = glob.charAt(i);
-    if (c === "\\" && i + 1 < glob.length) {
-      re += escapeRegExp(glob.charAt(i + 1));
-      i += 2;
-    } else if (c === "*" && glob.charAt(i + 1) === "*") {
-      if (glob.charAt(i + 2) === "/") {
-        re += "(?:.*/)?";
-        i += 3;
-      } else {
-        re += ".*";
-        i += 2;
-      }
-    } else if (c === "*") {
-      re += "[^/]*";
-      i += 1;
-    } else if (c === "?") {
-      re += "[^/]";
-      i += 1;
-    } else {
-      re += escapeRegExp(c);
-      i += 1;
-    }
-  }
-  return new RegExp(`${re}$`, options.caseInsensitive ? "i" : "");
+/**
+ * Compiles a glob (forward slashes; `**` then `/` also matches zero folders, `**` anything, `*` and `?` within a
+ * segment, `\\x` a literal). Matched without backtracking (security audit 2026-12-03, R-1).
+ */
+export function compileGlob(glob: string, options: { caseInsensitive?: boolean } = {}): Matcher {
+  return pathGlobMatcher(glob, options);
 }
 
 export interface PathInfo {
@@ -396,9 +370,23 @@ export const DEFAULT_PROTECTED_GLOBS: readonly string[] = [
   ...DEFAULT_SECRET_GLOBS,
 ];
 
+const compiledGlobs = new Map<string, Matcher>();
+
+/** `compileGlob`, remembered: every path is tested against the same few hundred globs. */
+function cachedGlob(glob: string, caseInsensitive: boolean): Matcher {
+  const key = `${caseInsensitive ? "i" : "s"}:${glob}`;
+  let matcher = compiledGlobs.get(key);
+  if (matcher === undefined) {
+    if (compiledGlobs.size >= 4096) compiledGlobs.clear();
+    matcher = compileGlob(glob, { caseInsensitive });
+    compiledGlobs.set(key, matcher);
+  }
+  return matcher;
+}
+
 /** A glob matches when it matches the absolute path or the workspace-relative path. */
 export function matchPathGlob(glob: string, info: PathInfo, caseInsensitive = false): boolean {
-  const re = globToRegExp(glob, { caseInsensitive });
+  const re = cachedGlob(glob, caseInsensitive);
   return re.test(info.absolute) || (info.workspaceRelative !== undefined && re.test(info.workspaceRelative));
 }
 

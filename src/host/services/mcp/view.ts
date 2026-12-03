@@ -11,6 +11,7 @@ import {
   type McpValueInfo,
 } from "@shared/mcp";
 import type { ConfigFileInfo, McpImportCandidate, McpServerVM, McpTab, McpToolVM } from "@shared/protocol/settings";
+import { starPatternMatcher } from "@shared/wildcard";
 import { presetVMs } from "./presets";
 import type { McpConfigView, McpFileView, McpServerEntry } from "./read";
 import type { McpReplacement } from "./replacement";
@@ -26,11 +27,8 @@ function describeMap(map: Record<string, string> | undefined): Record<string, Mc
 
 function patternMatches(pattern: string, tool: string): boolean {
   if (!pattern.includes("*")) return pattern === tool;
-  const source = pattern
-    .split("*")
-    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-    .join(".*");
-  return new RegExp(`^${source}$`).test(tool);
+  // Without backtracking: `a*a*…b` against a long tool name must not stall the host (security audit R-2).
+  return starPatternMatcher(pattern).test(tool);
 }
 
 /** Whether a `toolExposure` entry (exact or pattern) applies to the tool. */

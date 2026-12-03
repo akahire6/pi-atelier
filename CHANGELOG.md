@@ -68,6 +68,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   its project servers there (it did when Pi's own trust.json trusted a parent folder), and the MCP tab treats the
   project as untrusted. The import offers none of the workspace's own files and never expands `${workspaceFolder}`;
   in any workspace, a server that runs files of the workspace can only be imported into the project's file.
+- Glob patterns are matched without backtracking. A `.gitignore` line or a `files.exclude` entry such as
+  `**a**a…**b` in a repository froze the extension host when you typed `@` (seconds per file name), and so could an
+  MCP `toolExposure` pattern; the same matcher now serves the `@` search, the approval rules and secret globs, MCP
+  tool patterns and the shell judgement's globs and ignore files, in time proportional to the text.
 - Judging a shell command takes bounded time: a read-only line of more than 16 KiB or more than 256 paths asks
   instead of being checked path by path (100 000 operands took about 20 seconds of the extension host).
 

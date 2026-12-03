@@ -5,6 +5,8 @@
 // Everything errs on the side of reading more than the tool would: a filter that cannot be understood filters
 // nothing, an ignore file that cannot be followed ignores nothing, and a walk that grows too large is "unknown".
 
+import { type Matcher, namePatternMatcher, segmentGlobMatcher } from "@shared/wildcard";
+
 export type EntryKind = "file" | "dir" | "link" | "other";
 
 export interface DirEntry {
@@ -41,112 +43,16 @@ export function parentPath(absolute: string): string {
 // Patterns
 // ---------------------------------------------------------------------------------------------
 
-const REGEX_SPECIAL = /[.*+?^${}()|[\]\\/]/g;
-
-function escapeRegex(text: string): string {
-  return text.replace(REGEX_SPECIAL, "\\$&");
-}
-
-const POSIX_CLASSES: Record<string, string> = {
-  alpha: "A-Za-z",
-  digit: "0-9",
-  alnum: "A-Za-z0-9",
-  upper: "A-Z",
-  lower: "a-z",
-  space: " \\t\\n\\r\\f\\v",
-  blank: " \\t",
-  xdigit: "0-9A-Fa-f",
-  punct: "!-\\/:-@\\[-`{-~",
-  word: "A-Za-z0-9_",
-};
-
 /**
- * A bracket expression starting at `start` (the `[`): the regex class and the index after `]`; undefined when it
- * cannot be read (an unknown class). A `[` without a closing `]` is an ordinary character (`literal`).
+ * A one-name pattern (bash globbing, `fnmatch`, gitignore names). Matched without backtracking (security audit
+ * R-1: a repository's `.gitignore` line or a model's glob must not stall the extension host). Undefined when a
+ * bracket expression cannot be read.
  */
-function bracket(pattern: string, start: number): { re: string; end: number } | "literal" | undefined {
-  let i = start + 1;
-  let negate = false;
-  if (pattern.charAt(i) === "!" || pattern.charAt(i) === "^") {
-    negate = true;
-    i += 1;
-  }
-  let body = "";
-  let first = true;
-  while (i < pattern.length) {
-    const c = pattern.charAt(i);
-    if (c === "]" && !first) return { re: `[${negate ? "^" : ""}${body}]`, end: i + 1 };
-    first = false;
-    if (c === "[" && pattern.charAt(i + 1) === ":") {
-      const close = pattern.indexOf(":]", i + 2);
-      if (close < 0) return undefined;
-      const cls = POSIX_CLASSES[pattern.slice(i + 2, close)];
-      if (cls === undefined) return undefined;
-      body += cls;
-      i = close + 2;
-      continue;
-    }
-    if (c === "\\") {
-      const next = pattern.charAt(i + 1);
-      if (next === "") return undefined;
-      body += escapeRegex(next);
-      i += 2;
-      continue;
-    }
-    if (c === "-" && body !== "" && pattern.charAt(i + 1) !== "]") {
-      body += "-";
-      i += 1;
-      continue;
-    }
-    body += c === "^" || c === "]" || c === "\\" || c === "-" ? `\\${c}` : escapeRegex(c);
-    i += 1;
-  }
-  return "literal";
-}
-
-/**
- * Compiles a one-name pattern (`*`, `?`, `[…]`, `\` escapes) the way bash globbing and `fnmatch` read it. With
- * `leadingDot`, wildcards do not match a leading `.` (bash without `dotglob`). Undefined when it cannot be read.
- */
-export function namePatternRegExp(
+export function namePattern(
   pattern: string,
   options: { leadingDot?: boolean; caseInsensitive?: boolean } = {},
-): RegExp | undefined {
-  let re = "";
-  let i = 0;
-  while (i < pattern.length) {
-    const c = pattern.charAt(i);
-    if (c === "\\") {
-      const next = pattern.charAt(i + 1);
-      re += escapeRegex(next === "" ? "\\" : next);
-      i += next === "" ? 1 : 2;
-    } else if (c === "*") {
-      re += "[^/]*";
-      i += 1;
-    } else if (c === "?") {
-      re += "[^/]";
-      i += 1;
-    } else if (c === "[") {
-      const b = bracket(pattern, i);
-      if (b === undefined) return undefined;
-      if (b === "literal") {
-        re += "\\[";
-        i += 1;
-      } else {
-        re += b.re;
-        i = b.end;
-      }
-    } else {
-      re += escapeRegex(c);
-      i += 1;
-    }
-  }
-  const dot = options.leadingDot === true && !pattern.startsWith(".") && !pattern.startsWith("\\.") ? "(?!\\.)" : "";
-  try {
-    return new RegExp(`^${dot}${re}$`, options.caseInsensitive === true ? "i" : "");
-  } catch {
-    return undefined;
-  }
+): Matcher | undefined {
+  return namePatternMatcher(pattern, options);
 }
 
 /** True when `word` has an unescaped `*`, `?` or `[`. */
@@ -169,63 +75,7 @@ interface RgGlob {
   /** Matched against the base name (no `/` in the pattern) or else the path below the search root. */
   baseName: boolean;
   dirOnly: boolean;
-  re: RegExp | undefined;
-}
-
-function rgGlobBody(glob: string): string | undefined {
-  let re = "";
-  let i = 0;
-  while (i < glob.length) {
-    const c = glob.charAt(i);
-    if (c === "\\") {
-      const next = glob.charAt(i + 1);
-      if (next === "") return undefined;
-      re += escapeRegex(next);
-      i += 2;
-    } else if (c === "*" && glob.charAt(i + 1) === "*") {
-      const before = i === 0 || glob.charAt(i - 1) === "/";
-      const after = glob.charAt(i + 2);
-      if (before && after === "/") {
-        re += "(?:.*/)?";
-        i += 3;
-      } else if (before && after === "") {
-        re += ".*";
-        i += 2;
-      } else {
-        re += "[^/]*"; // `a**b` is `a*b` in gitignore syntax
-        i += 2;
-      }
-    } else if (c === "*") {
-      re += "[^/]*";
-      i += 1;
-    } else if (c === "?") {
-      re += "[^/]";
-      i += 1;
-    } else if (c === "[") {
-      const b = bracket(glob, i);
-      if (b === undefined) return undefined;
-      if (b === "literal") {
-        re += "\\[";
-        i += 1;
-      } else {
-        re += b.re;
-        i = b.end;
-      }
-    } else if (c === "{") {
-      const close = glob.indexOf("}", i + 1);
-      if (close < 0) return undefined;
-      const inner = glob.slice(i + 1, close);
-      if (/[{[\\]/.test(inner)) return undefined; // nested alternatives: not followed
-      const parts = inner.split(",").map((part) => rgGlobBody(part));
-      if (parts.some((part) => part === undefined)) return undefined;
-      re += `(?:${parts.join("|")})`;
-      i = close + 1;
-    } else {
-      re += escapeRegex(c);
-      i += 1;
-    }
-  }
-  return re;
+  re: Matcher | undefined;
 }
 
 function parseRgGlob(raw: string, caseInsensitive: boolean): RgGlob {
@@ -237,15 +87,7 @@ function parseRgGlob(raw: string, caseInsensitive: boolean): RgGlob {
   const anchored = glob.startsWith("/");
   if (anchored) glob = glob.slice(1);
   const baseName = !anchored && !glob.includes("/");
-  const body = rgGlobBody(glob);
-  let re: RegExp | undefined;
-  if (body !== undefined) {
-    try {
-      re = new RegExp(`^${body}$`, caseInsensitive ? "i" : "");
-    } catch {
-      re = undefined;
-    }
-  }
+  const re = segmentGlobMatcher(glob, "ripgrep", { caseInsensitive });
   return { negated, baseName, dirOnly, re };
 }
 
@@ -324,7 +166,7 @@ export function expandShellGlob(
       found = next;
       continue;
     }
-    const re = namePatternRegExp(segment, { leadingDot: true });
+    const re = namePattern(segment, { leadingDot: true });
     if (re === undefined) return undefined;
     globbed = true;
     const next: [string, string][] = [];
@@ -369,7 +211,7 @@ export interface TreeFilter {
 }
 
 interface IgnoreRule {
-  re: RegExp;
+  re: Matcher;
   dirOnly: boolean;
   /** Set for `/name`: only entries directly inside this folder. */
   anchoredIn?: string;
@@ -393,7 +235,7 @@ function parseGitignore(text: string, dir: string): IgnoreRule[] | "negation" {
     const anchored = pattern.startsWith("/");
     if (anchored) pattern = pattern.slice(1);
     if (pattern === "" || pattern.includes("/") || pattern.includes("**")) continue;
-    const re = namePatternRegExp(pattern);
+    const re = namePattern(pattern);
     if (re === undefined) continue;
     rules.push(anchored ? { re, dirOnly, anchoredIn: dir } : { re, dirOnly });
   }
@@ -470,7 +312,7 @@ function ancestorRules(root: string, fs: FsView): IgnoreRule[] | null {
 
 function compiledNames(patterns: readonly string[] | undefined, unreadable: boolean): ((name: string) => boolean)[] {
   return (patterns ?? []).map((pattern) => {
-    const re = namePatternRegExp(pattern);
+    const re = namePattern(pattern);
     return re === undefined ? () => unreadable : (name: string) => re.test(name);
   });
 }

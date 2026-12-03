@@ -7,6 +7,7 @@ import {
   type ApprovalRule,
   bridgeAutoAllows,
   classifyTool,
+  compileGlob,
   createApprovalRequest,
   type DecisionAction,
   decide,
@@ -16,7 +17,6 @@ import {
   describeUrl,
   escapeGlob,
   extractUrlKeys,
-  globToRegExp,
   isPathInside,
   isPrivateHost,
   isReadOnlyBash,
@@ -803,25 +803,25 @@ describe("paths", () => {
 
 describe("globs", () => {
   it("matches * within a segment, ** across segments, ? one character", () => {
-    expect(globToRegExp("src/*.ts").test("src/a.ts")).toBe(true);
-    expect(globToRegExp("src/*.ts").test("src/x/a.ts")).toBe(false);
-    expect(globToRegExp("src/**").test("src/x/y/a.ts")).toBe(true);
-    expect(globToRegExp("src/**").test("srcx/a.ts")).toBe(false);
-    expect(globToRegExp("**/test/**").test("test/a.ts")).toBe(true);
-    expect(globToRegExp("**/test/**").test("/ws/pkg/test/a.ts")).toBe(true);
-    expect(globToRegExp("**/*.md").test("README.md")).toBe(true);
-    expect(globToRegExp("a?.ts").test("ab.ts")).toBe(true);
-    expect(globToRegExp("a?.ts").test("a/.ts")).toBe(false);
-    expect(globToRegExp("*").test("a.ts")).toBe(true);
-    expect(globToRegExp("*").test("src/a.ts")).toBe(false);
+    expect(compileGlob("src/*.ts").test("src/a.ts")).toBe(true);
+    expect(compileGlob("src/*.ts").test("src/x/a.ts")).toBe(false);
+    expect(compileGlob("src/**").test("src/x/y/a.ts")).toBe(true);
+    expect(compileGlob("src/**").test("srcx/a.ts")).toBe(false);
+    expect(compileGlob("**/test/**").test("test/a.ts")).toBe(true);
+    expect(compileGlob("**/test/**").test("/ws/pkg/test/a.ts")).toBe(true);
+    expect(compileGlob("**/*.md").test("README.md")).toBe(true);
+    expect(compileGlob("a?.ts").test("ab.ts")).toBe(true);
+    expect(compileGlob("a?.ts").test("a/.ts")).toBe(false);
+    expect(compileGlob("*").test("a.ts")).toBe(true);
+    expect(compileGlob("*").test("src/a.ts")).toBe(false);
   });
 
   it("treats regular-expression characters literally and supports escapes", () => {
-    expect(globToRegExp("a+(b).[c]").test("a+(b).[c]")).toBe(true);
-    expect(globToRegExp("a.ts").test("axts")).toBe(false);
-    expect(globToRegExp(escapeGlob("we*ird?.ts")).test("we*ird?.ts")).toBe(true);
-    expect(globToRegExp(escapeGlob("we*ird?.ts")).test("weXird1.ts")).toBe(false);
-    expect(globToRegExp("SRC/**", { caseInsensitive: true }).test("src/a.ts")).toBe(true);
+    expect(compileGlob("a+(b).[c]").test("a+(b).[c]")).toBe(true);
+    expect(compileGlob("a.ts").test("axts")).toBe(false);
+    expect(compileGlob(escapeGlob("we*ird?.ts")).test("we*ird?.ts")).toBe(true);
+    expect(compileGlob(escapeGlob("we*ird?.ts")).test("weXird1.ts")).toBe(false);
+    expect(compileGlob("SRC/**", { caseInsensitive: true }).test("src/a.ts")).toBe(true);
   });
 });
 
