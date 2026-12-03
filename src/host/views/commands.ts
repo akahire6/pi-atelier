@@ -24,6 +24,7 @@ import type { SessionIndex } from "./sessionIndex";
 import { type SessionSummary, sessionTitle } from "./sessionSummary";
 import {
   formatDateTime,
+  indexedSession,
   isSessionNode,
   type SessionsNode,
   type SessionsTreeProvider,
@@ -112,8 +113,10 @@ export function registerViewCommands(deps: ViewCommandDeps): vscode.Disposable[]
 
   /** The session of a view item, or one picked from the search when the command came from elsewhere. */
   const sessionArg = async (arg: unknown): Promise<SessionSummary | undefined> => {
-    if (isSessionNode(arg)) return index.find(arg.summary.file) ?? arg.summary;
-    return pickSession();
+    if (!isSessionNode(arg)) return pickSession();
+    const summary = indexedSession(arg, index);
+    if (!summary) logger.warn(`ignored a session that the index does not list: ${arg.summary.file}`);
+    return summary;
   };
 
   const exists = (summary: SessionSummary): boolean => {
@@ -250,12 +253,12 @@ export function registerViewCommands(deps: ViewCommandDeps): vscode.Disposable[]
     register(VIEW_COMMANDS.sessionsSearch, () => searchSessions("open")),
 
     register(VIEW_COMMANDS.sessionsOpen, async (arg?: unknown) => {
-      const summary = isSessionNode(arg) ? arg.summary : await pickSession();
+      const summary = await sessionArg(arg);
       if (summary) await open(summary, preferred());
     }),
 
     register(VIEW_COMMANDS.sessionsOpenInNewTab, async (arg?: unknown) => {
-      const summary = isSessionNode(arg) ? arg.summary : await pickSession();
+      const summary = await sessionArg(arg);
       if (summary) await open(summary, "panel");
     }),
 

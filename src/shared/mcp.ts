@@ -275,7 +275,9 @@ export type McpErrorCode =
   /** A project override names a server that the user-level file does not define. */
   | "override-without-base"
   /** A project override sets something other than enabled / exposure / toolExposure. */
-  | "override-extra-keys";
+  | "override-extra-keys"
+  /** An imported server runs files of the workspace: only the project file may hold it (audit B-4). */
+  | "workspace-path-global";
 
 export interface McpValidationError {
   code: McpErrorCode;

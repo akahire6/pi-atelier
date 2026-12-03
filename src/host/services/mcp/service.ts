@@ -249,7 +249,12 @@ export class McpService {
     const user = parseMcpFile("mcp.json", await this.deps.io.read(userPath));
     const project = projectPath ? parseMcpFile("project-mcp.json", await this.deps.io.read(projectPath)) : undefined;
     const folder = this.deps.workspaceFolder();
-    const trust = folder ? readProjectTrust(this.deps.agentDir(), folder) : { trusted: null };
+    // A project counts as trusted only when both VS Code and Pi trust it (audit B-3).
+    const trust = !folder
+      ? { trusted: null }
+      : this.deps.isWorkspaceTrusted()
+        ? readProjectTrust(this.deps.agentDir(), folder)
+        : { trusted: false };
     if ("error" in trust && trust.error) this.deps.logger.warn(`mcp: cannot read trust.json: ${trust.error}`);
     return buildConfigView(user, project, trust.trusted);
   }
@@ -318,7 +323,12 @@ export class McpService {
   // Status (on demand only: `pi mcp list` connects to every enabled server)
   // -------------------------------------------------------------------------------------------
 
+  /**
+   * Where Pi's MCP commands run. Not in an untrusted workspace: Pi would load that folder's `.pi/mcp.json` and start
+   * its servers whenever its own trust.json trusts the folder or a parent (security audit B-3).
+   */
   private cwd(): string {
+    if (!this.deps.isWorkspaceTrusted()) return this.deps.homeDir;
     return this.deps.workspaceFolder() ?? this.deps.homeDir;
   }
 
@@ -476,7 +486,9 @@ export class McpService {
 
   /** Looks for other clients' MCP configuration. Reads other tools' files: only on the user's request. */
   scanImports(): McpImportCandidate[] {
-    const folder = this.deps.workspaceFolder();
+    // An untrusted workspace offers nothing of its own: no `.mcp.json`, `.cursor/` or `.vscode/` file, no per-project
+    // Claude Code entry, and `${workspaceFolder}` is not expanded into its path (security audit B-4).
+    const folder = this.deps.isWorkspaceTrusted() ? this.deps.workspaceFolder() : undefined;
     const found = scanImportCandidates({
       homeDir: this.deps.homeDir,
       platform: this.deps.platform,
@@ -512,10 +524,17 @@ export class McpService {
     const secrets: { variable: string; value: string }[] = [...(request.secrets ?? [])];
     const contextWindow = this.deps.contextWindow?.();
 
+    const folder = this.deps.workspaceFolder();
     for (const server of picked) {
       const config = server.config;
       if (!config) {
         errors.push(skipError(server));
+        continue;
+      }
+      // A server that runs this workspace's files belongs to this project: in the user-level file it would run in
+      // every project, from wherever this folder is (audit B-4).
+      if (request.scope === "global" && folder !== undefined && JSON.stringify(config).includes(folder)) {
+        errors.push({ code: "workspace-path-global", name: server.name, detail: folder });
         continue;
       }
       const same = findEquivalentServer(config, existing);

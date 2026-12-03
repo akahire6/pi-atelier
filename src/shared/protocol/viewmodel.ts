@@ -853,8 +853,11 @@ export type OnboardingVM =
   | { kind: "noModel"; detectedServers?: number }
   /** The current model's endpoint does not answer. */
   | { kind: "serverDown"; provider: string; model: string; baseUrl?: string; detail?: string }
-  /** The workspace is not trusted: limited modes, project resources ignored. */
-  | { kind: "untrusted" }
+  /**
+   * The workspace is not trusted: limited modes, project resources ignored. `outsideWorkspace`: the window is trusted
+   * but the chat works in a folder outside it (a session of another project), which nobody trusted (audit B-9).
+   */
+  | { kind: "untrusted"; outsideWorkspace?: boolean }
   /** Pi keeps crashing. */
   | { kind: "crashed"; detail?: string }
   /**

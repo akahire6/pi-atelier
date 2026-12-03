@@ -37,6 +37,18 @@ export function isSessionNode(value: unknown): value is SessionNode {
   );
 }
 
+/**
+ * The session a command argument names, as the index knows it; undefined for anything the index does not list.
+ * `piAtelier.sessions.*` can be called with any argument (by another extension, or a `command:` link), so its file
+ * and folder are never taken from the argument itself (security audit B-9).
+ */
+export function indexedSession(
+  arg: unknown,
+  index: { find(file: string): SessionSummary | undefined },
+): SessionSummary | undefined {
+  return isSessionNode(arg) ? index.find(arg.summary.file) : undefined;
+}
+
 export function groupLabel(group: DateGroup): string {
   switch (group) {
     case "today":

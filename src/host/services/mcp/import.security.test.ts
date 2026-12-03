@@ -1,8 +1,9 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: these tests are about "${...}" references in config files
 // Security audit 2026-12-03, B-5: importing a repository's `.mcp.json` and choosing "Move to secret storage" (the
 // first choice offered) must not turn a header key such as NODE_OPTIONS or PIA_PROJECT_TRUST into a variable of
-// Pi's environment. Runs the real `activateMcpServices` import command with a scripted vscode stub, in Restricted
-// Mode, with a stand-in `pi` CLI (a Node script: a NODE_OPTIONS payload runs when any Node process starts).
+// Pi's environment. Runs the real `activateMcpServices` import command with a scripted vscode stub, in a trusted
+// workspace (since B-4, Restricted Mode offers none of the workspace's files), with a stand-in `pi` CLI (a Node
+// script: a NODE_OPTIONS payload runs when any Node process starts).
 // Everything lives in a temp folder; os.homedir() points there so the import scan never reads the real home.
 
 import fs from "node:fs";
@@ -41,6 +42,7 @@ vi.mock("vscode", async (importOriginal) => {
       ) => {
         if (opts?.title === "Import MCP servers") return items.filter((i) => i.candidate && i.name === "docs");
         if (opts?.title?.includes("written in plain text")) return items[0]; // "Move to secret storage"
+        if (opts?.title === "Where should the server be configured?") return items[0]; // "User (all projects)"
         return undefined;
       },
     },
@@ -53,7 +55,7 @@ vi.mock("vscode", async (importOriginal) => {
     },
     workspace: {
       ...orig.workspace,
-      isTrusted: false,
+      isTrusted: true,
       get workspaceFolders() {
         return H.repo ? [{ uri: { fsPath: H.repo } }] : undefined;
       },

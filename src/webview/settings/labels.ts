@@ -283,6 +283,11 @@ export function mcpValidationText(code: McpErrorCode, name: string, detail: stri
       return l10n.t('"{0}": "auth" is only allowed in the user-level mcp.json.', name);
     case "override-without-base":
       return l10n.t('"{0}": the project file adjusts a server that the user-level mcp.json does not define.', name);
+    case "workspace-path-global":
+      return l10n.t(
+        '"{0}" runs files of this workspace, so it can only be added to the project\'s .pi/mcp.json, not to every project.',
+        name,
+      );
     default:
       return l10n.t('"{0}" is not valid for Pi ({1}).', name, detail ? `${code}: ${detail}` : code);
   }

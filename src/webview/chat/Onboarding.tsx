@@ -223,6 +223,21 @@ export function OnboardingBanner() {
     );
   }
 
+  if (onboarding.kind === "untrusted" && onboarding.outsideWorkspace === true) {
+    return (
+      <Banner
+        tone="info"
+        icon="workspace-untrusted"
+        title={l10n.t("Outside this workspace")}
+        onDismiss={() => act("dismiss")}
+      >
+        {l10n.t(
+          "This chat works in a folder outside this workspace, which is not trusted here: only the Ask and Plan modes are available, and project resources in .pi are ignored. Open the folder in its own window to use every mode.",
+        )}
+      </Banner>
+    );
+  }
+
   if (onboarding.kind === "untrusted") {
     return (
       <Banner

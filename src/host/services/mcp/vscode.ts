@@ -282,6 +282,11 @@ function validationText(error: McpValidationError): string {
       return vscode.l10n.t('"{0}": the URL must start with http:// or https://.', error.name);
     case "auth-in-project":
       return vscode.l10n.t('"{0}": "auth" is only allowed in the user-level mcp.json.', error.name);
+    case "workspace-path-global":
+      return vscode.l10n.t(
+        '"{0}" runs files of this workspace, so it can only be added to the project\'s .pi/mcp.json, not to every project.',
+        error.name,
+      );
     default:
       return vscode.l10n.t(
         '"{0}" is not valid for Pi ({1}{2}).',

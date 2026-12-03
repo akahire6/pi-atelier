@@ -704,6 +704,15 @@ prompts load. RPC mode cannot show Pi's own trust prompt; with no decision, proj
   `project_trust` handler returns it. When the user chooses "remember", the handler returns
   `remember: true` and **Pi** writes `trust.json`.
 - In VS Code Restricted Mode (untrusted workspace): pass `--no-approve`, and allow only `ask` and `plan`.
+- A chat is trusted only when the window is trusted **and** its cwd is a workspace folder or below one (in a window
+  without folders: the home folder). A session of another project resumed in this window gets `--no-approve`,
+  `ask` and `plan` only, no workspace rules, and an "outside this workspace" banner (security audit 2026-12-03,
+  B-9). `piAtelier.sessions.*` commands act only on sessions the index lists.
+- The MCP service runs `pi mcp list`, `logout` and sign-in with the home folder as cwd when the workspace is
+  untrusted (Pi would otherwise load the folder's `.pi/mcp.json` whenever its own trust.json trusts the folder or a
+  parent), and shows the project as untrusted. The import scan offers no workspace file and does not expand
+  `${workspaceFolder}` there; a server whose configuration contains the workspace path is never written to the
+  user-level file (B-3, B-4).
 
 Note: `AGENTS.md` and `CLAUDE.md` load regardless of trust **[doc]** `PI/docs/security.md:57`.
 

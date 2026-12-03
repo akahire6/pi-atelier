@@ -172,7 +172,9 @@ The mode decides what Pi may do without asking. Choose it from the pill at the b
   `piAtelier.approval.autoAllowReadOnlyShell` (Plan mode keeps running read-only commands).
 - `web_fetch` asks before it opens a URL the model made up (one that did not come from you or a search result), and
   it does not follow redirects to another site on its own.
-- In an untrusted workspace (Restricted Mode) only Ask and Plan are available.
+- In an untrusted workspace (Restricted Mode) only Ask and Plan are available. So it is for a chat that works in a
+  folder outside the workspace (a session of another project opened from the Sessions view): open that folder in
+  its own window to use every mode.
 
 When Pi wants to change a file, the **approval dock** above the input shows the diff that Pi's own edit tool
 computes, so what you approve is exactly what will be written:
@@ -294,7 +296,10 @@ a trusted project) and shows Pi's status. Open it with **Pi Atelier: Manage MCP 
   (`direct`, `codemode`, `deferred`, `hidden`, per server or per tool). Small local models do best with a few direct
   tools; new servers get defaults that suit the model's context window.
 - **Import MCP Servers from Other Apps…** finds the servers you set up in Claude Code, Claude Desktop, Cursor,
-  VS Code, GitHub Copilot CLI and Cline, converts them for Pi, and shows the change as a diff.
+  VS Code, GitHub Copilot CLI and Cline, converts them for Pi, and shows the change as a diff. In Restricted Mode it
+  offers none of the workspace's own files, and a server that runs files of the workspace can only be added to the
+  project's `.pi/mcp.json`, never to every project. **Check** and the other MCP commands run Pi outside an untrusted
+  workspace, so its project servers never start.
 - **Add Brave Search MCP Server…** adds the Brave Search MCP server.
 - Secrets for a server can stay in VS Code's secret storage. They reach Pi as **environment variables**, because Pi
   reads `${VAR}` references from its environment when it connects. Unlike the web search key, they are therefore
@@ -479,7 +484,7 @@ Pi's value is that nothing is hidden and that you stay in control. Pi Atelier ke
 | SearXNG answers 403                           | Add `json` to `search.formats` in its `settings.yml`.                                                         |
 | Project MCP servers do not load               | Pi loads `.pi/mcp.json` only for a trusted project; trust it when Pi asks in the chat.                       |
 | The MCP tab is read-only                      | Another Pi extension replaced Pi's built-in MCP support; manage servers with that extension.                 |
-| Only Ask and Plan are offered                 | The folder is in Restricted Mode; trust the workspace to get the other modes.                                |
+| Only Ask and Plan are offered                 | The folder is in Restricted Mode, or the chat works outside the workspace; trust the workspace, or open the chat's folder in its own window. |
 | Anything else                                 | **Pi Atelier: Show Logs**, and **Pi Atelier: Restart Pi**. Please include the log when you report a problem. |
 
 ## Development

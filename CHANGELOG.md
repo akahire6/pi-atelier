@@ -60,6 +60,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   named it, even in Plan mode or when the call was then refused, which can send your Windows credentials to that
   server. File tools on such a path outside the workspace are now refused without opening it; a workspace on a
   share keeps working inside it.
+- A chat that works in a folder outside the workspace (a session of another project opened from the Sessions view)
+  is treated like an untrusted workspace: only Ask and Plan, no workspace rules, and Pi starts without the
+  project's trust. Before, a trusted window gave such a chat Auto mode. The `piAtelier.sessions.*` commands act
+  only on sessions the index lists, never on a file and folder named in their argument.
+- MCP in Restricted Mode: Pi's `mcp list`/`logout`/sign-in run outside the untrusted workspace, so Pi never starts
+  its project servers there (it did when Pi's own trust.json trusted a parent folder), and the MCP tab treats the
+  project as untrusted. The import offers none of the workspace's own files and never expands `${workspaceFolder}`;
+  in any workspace, a server that runs files of the workspace can only be imported into the project's file.
 - Judging a shell command takes bounded time: a read-only line of more than 16 KiB or more than 256 paths asks
   instead of being checked path by path (100 000 operands took about 20 seconds of the extension host).
 

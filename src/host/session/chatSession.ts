@@ -11,9 +11,12 @@ import {
   BRIDGE_READ_ONLY_TOOLS,
   bridgeAutoAllows,
   extractUrlKeys,
+  isPathInside,
   mayTouchDisk,
   noDecisionReason,
+  normalizePath,
   type PathInfo,
+  pathStyleOf,
   READ_PATH_TOOLS,
   type ReadScope,
   readToolPath,
@@ -216,7 +219,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     this.logger = deps.logger;
     this.home = deps.homeDir;
 
-    const trusted = deps.isWorkspaceTrusted();
+    const trusted = this.chatTrusted();
     const modes = modesFor(trusted);
     const wanted = deps.getConfig().defaultMode;
     const initial: ChatSnapshot = {
@@ -226,7 +229,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       trust: { workspace: trusted, project: "none" },
       commands: [...BUILTIN_COMMANDS],
     };
-    if (!trusted) initial.onboarding = { kind: "untrusted" };
+    if (!trusted) initial.onboarding = this.untrustedOnboarding();
     this.store = new SnapshotStore(initial, { clock: this.clock, logger: this.logger });
     this.run = new RunTracker(this.clock, (deltas) => this.store.apply(deltas));
     const paths = { cwd: this.cwd, home: this.home };
@@ -250,7 +253,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     this.rules = new RuleStore({
       workspace: deps.workspaceStorage,
       user: deps.userStorage,
-      workspaceTrusted: () => this.deps.isWorkspaceTrusted(),
+      workspaceTrusted: () => this.chatTrusted(),
       logger: this.logger,
     });
     this.approvals = new Approvals({
@@ -266,7 +269,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       fs: guardFsView(nodeFsView, (p) => mayTouchDisk(p, { workspaceFolders: this.workspaceFolders() })),
       apply: (deltas) => this.store.apply(deltas),
       mode: () => this.store.current.mode,
-      workspaceTrusted: () => this.deps.isWorkspaceTrusted(),
+      workspaceTrusted: () => this.chatTrusted(),
       // Plan mode keeps its own read-only allow-list whatever this says (user decision, 2026-12-03).
       flags: () => ({ readOnlyShell: this.deps.getConfig().autoAllowReadOnlyShell !== false }),
       rules: this.rules,
@@ -367,8 +370,10 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     if (visible && !this.startAttempted && this.state === "cold") void this.ensureStarted();
   }
 
-  onWorkspaceTrustChanged(trusted: boolean): void {
+  onWorkspaceTrustChanged(windowTrusted: boolean): void {
     if (this.isDisposed()) return;
+    // A chat outside the workspace stays untrusted whatever the window says (audit B-9).
+    const trusted = windowTrusted && this.inWorkspace();
     const current = this.store.current;
     const modes = modesFor(trusted);
     const deltas: UiDelta[] = [];
@@ -379,7 +384,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     }
     if (trusted && current.onboarding?.kind === "untrusted") deltas.push({ t: "unset", key: "onboarding" });
     if (!trusted && !current.onboarding && this.dismissed !== "untrusted") {
-      deltas.push({ t: "set", key: "onboarding", value: { kind: "untrusted" } });
+      deltas.push({ t: "set", key: "onboarding", value: this.untrustedOnboarding() });
     }
     if (deltas.length === 0) return;
     this.store.apply(deltas);
@@ -505,7 +510,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     this.setLink({ state: "starting" });
 
     const token = this.deps.randomHex(24);
-    const trusted = this.deps.isWorkspaceTrusted();
+    const trusted = this.chatTrusted();
     this.launchTrust = trusted ? "ask" : "noApprove";
     let connection: PiConnection;
     try {
@@ -823,7 +828,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       : this.launchTrust === "noApprove"
         ? "untrusted"
         : "undecided";
-    const trust = { workspace: this.deps.isWorkspaceTrusted(), project };
+    const trust = { workspace: this.chatTrusted(), project };
     const current = this.store.current;
     const deltas: UiDelta[] = [];
     if (current.trust.workspace !== trust.workspace || current.trust.project !== trust.project) {
@@ -1670,8 +1675,30 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     const current = this.store.current.onboarding;
     if (current && kinds.includes(current.kind)) {
       this.store.apply([{ t: "unset", key: "onboarding" }]);
-      if (!this.deps.isWorkspaceTrusted() && this.dismissed !== "untrusted") this.setOnboarding({ kind: "untrusted" });
+      if (!this.chatTrusted() && this.dismissed !== "untrusted") this.setOnboarding(this.untrustedOnboarding());
     }
+  }
+
+  /**
+   * Whether this chat may use what a trusted workspace allows (Auto mode, rules, Pi's project trust): the window is
+   * trusted and the chat works inside it. A session of another project, resumed here, was never trusted by anyone
+   * (security audit B-9).
+   */
+  private chatTrusted(): boolean {
+    return this.deps.isWorkspaceTrusted() && this.inWorkspace();
+  }
+
+  /** The chat's folder is one of the workspace folders or below one; in a window without folders, the home folder. */
+  private inWorkspace(): boolean {
+    const folders = this.workspaceFolders();
+    const style = pathStyleOf(this.cwd);
+    const cwd = normalizePath(this.cwd, style);
+    if (folders.length === 0) return cwd === normalizePath(this.home, style);
+    return folders.some((folder) => isPathInside(normalizePath(folder, style), cwd, style));
+  }
+
+  private untrustedOnboarding(): Extract<OnboardingVM, { kind: "untrusted" }> {
+    return this.deps.isWorkspaceTrusted() ? { kind: "untrusted", outsideWorkspace: true } : { kind: "untrusted" };
   }
 
   /** Workspace folders for "inside the workspace"; failures count as none (edits then ask). */
