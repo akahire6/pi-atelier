@@ -417,6 +417,11 @@ Words are split on space, tab and newline only, as bash does. A line holding inv
 than tab and newline, format characters such as bidi controls and zero-width characters, line separators, or an
 unusual space outside quotes) always asks (`BashAnalysis.hiddenCharacters`, reason `hiddenCharacters`), and the
 cards show those characters as `⟨U+XXXX⟩` labels (security audit 2026-12-03, A-1 and C-1).
+Option values are typed (counts are numbers, git's `-U`/`--unified` are attached-only, a separate value is never an
+option and is judged as a path too), options after an operand ask for tools that do not permute, `git diff
+--no-index` and `git -C` to anything but the working directory are not read-only (A-2, A-3, A-4, A-9). The chat's Pi
+runs with `GIT_CONFIG_COUNT` entries `safe.bareRepository=explicit` and `core.fsmonitor=false`
+(`hardenGitEnvironment`, src/host/pi/launcher.ts).
 State in the UI and the README that this is a convenience, not a security boundary.
 
 ### 5.4 Several calls at once

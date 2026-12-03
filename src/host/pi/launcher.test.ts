@@ -8,6 +8,7 @@ import {
   buildPiArgs,
   createPiLauncherWith,
   filterExtraArgs,
+  hardenGitEnvironment,
   isNoModelMessage,
   mergeEnvironment,
   PiLaunchError,
@@ -134,6 +135,42 @@ describe("mergeEnvironment", () => {
       "ignored-because-shell-env-is-not-captured-on-windows-but-merged-if-given;C:\\Users\\me\\AppData\\Roaming\\npm",
     );
     expect(Object.keys(env).filter((key) => key.toUpperCase() === "SYSTEMROOT")).toEqual(["systemroot"]);
+  });
+});
+
+describe("hardenGitEnvironment (audit A-3)", () => {
+  it("adds the git settings, after the user's own GIT_CONFIG_COUNT entries", () => {
+    expect(hardenGitEnvironment({ PATH: "/bin" }, "darwin")).toEqual({
+      PATH: "/bin",
+      GIT_CONFIG_COUNT: "2",
+      GIT_CONFIG_KEY_0: "safe.bareRepository",
+      GIT_CONFIG_VALUE_0: "explicit",
+      GIT_CONFIG_KEY_1: "core.fsmonitor",
+      GIT_CONFIG_VALUE_1: "false",
+    });
+    const mine = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.fsmonitor", GIT_CONFIG_VALUE_0: "true" };
+    expect(hardenGitEnvironment(mine, "linux")).toEqual({
+      ...mine,
+      GIT_CONFIG_COUNT: "3",
+      GIT_CONFIG_KEY_1: "safe.bareRepository",
+      GIT_CONFIG_VALUE_1: "explicit",
+      GIT_CONFIG_KEY_2: "core.fsmonitor",
+      GIT_CONFIG_VALUE_2: "false",
+    });
+    expect(mine.GIT_CONFIG_COUNT).toBe("1"); // not modified in place
+  });
+
+  it("replaces a count git could not read, and matches Windows names case-insensitively", () => {
+    expect(hardenGitEnvironment({ GIT_CONFIG_COUNT: "two" }, "linux")).toMatchObject({
+      GIT_CONFIG_COUNT: "2",
+      GIT_CONFIG_KEY_0: "safe.bareRepository",
+    });
+    const win = hardenGitEnvironment(
+      { git_config_count: "1", GIT_CONFIG_KEY_0: "a.b", GIT_CONFIG_VALUE_0: "c" },
+      "win32",
+    );
+    expect(Object.keys(win).filter((k) => k.toUpperCase() === "GIT_CONFIG_COUNT")).toEqual(["git_config_count"]);
+    expect(win).toMatchObject({ git_config_count: "3", GIT_CONFIG_KEY_1: "safe.bareRepository" });
   });
 });
 
@@ -300,6 +337,14 @@ posixDescribe("launcher with the fake Pi", () => {
       PIA_BRIDGE_TOKEN: "tok_0123456789abcdef",
     });
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('"--approve"'));
+    // Security audit A-3: the git hardening comes last, over every layer.
+    expect(received.env).toMatchObject({
+      GIT_CONFIG_COUNT: "2",
+      GIT_CONFIG_KEY_0: "safe.bareRepository",
+      GIT_CONFIG_VALUE_0: "explicit",
+      GIT_CONFIG_KEY_1: "core.fsmonitor",
+      GIT_CONFIG_VALUE_1: "false",
+    });
   });
 
   it("delivers the startup traffic that precedes the first response", async () => {

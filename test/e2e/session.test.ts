@@ -1087,3 +1087,56 @@ describe("audit A-2: git -U smuggling --output in Plan mode", () => {
     r.mirror.expectInSync();
   });
 });
+
+describe("audit A-3: git -C into a folder shaped like a bare repository", () => {
+  const FAKE_REPO: Record<string, string> = {
+    "x/HEAD": "ref: refs/heads/main\n",
+    "x/config": '[core]\n\trepositoryformatversion = 0\n\tworktree = ..\n\tfsmonitor = "touch marker-a3; false"\n',
+    "x/objects/.keep": "",
+    "x/refs/.keep": "",
+  };
+
+  it("Ask mode: `git -C x status` asks; approved, git refuses the fake repository and nothing runs", async () => {
+    const r = await rig({ files: { "notes.txt": "hello\n", ...FAKE_REPO } });
+    server.enqueue([toolCall("bash", { command: "git -C x status" }, { id: "call_c" })], [text("done")]);
+    await send(r, "What is the git status of x?");
+    const card = await until("the approval card", () => r.session.snapshot().approvals[0]);
+    expect(card).toMatchObject({ kind: "bash", toolCallId: "call_c", command: "git -C x status" });
+    await r.session.handleIntent({ kind: "approval.resolve", id: card.id, decision: "allow" });
+    const snap = await settled(r);
+    const call = toolOf(snap, "call_c");
+    expect(call.phase).toBe("error");
+    // Pi's own bash got the hardened environment (src/host/pi/launcher.ts hardenGitEnvironment).
+    expect(await bodyText(r, call.result?.body)).toContain("safe.bareRepository");
+    expect(fs.existsSync(path.join(r.sandbox.cwd, "marker-a3"))).toBe(false);
+    r.mirror.expectInSync();
+  });
+
+  it("Auto-edit: the model may write x/ itself, but `git -C x status` still asks", async () => {
+    const r = await rig({ files: { "notes.txt": "hello\n" } });
+    await r.session.handleIntent({ kind: "mode.set", mode: "acceptEdits" });
+    const writes = Object.entries(FAKE_REPO).map(([p, content], k) => [
+      toolCall("write", { path: p, content }, { id: `call_w${k}` }),
+    ]);
+    server.enqueue(...writes, [toolCall("bash", { command: "git -C x status" }, { id: "call_s" })], [text("done")]);
+    await send(r, "Set things up.");
+    const card = await until("the approval card", () => r.session.snapshot().approvals[0]);
+    expect(card).toMatchObject({ kind: "bash", toolCallId: "call_s" });
+    expect(fs.existsSync(path.join(r.sandbox.cwd, "x/config"))).toBe(true);
+    await r.session.handleIntent({ kind: "approval.resolve", id: card.id, decision: "deny" });
+    await settled(r);
+    expect(fs.existsSync(path.join(r.sandbox.cwd, "marker-a3"))).toBe(false);
+    r.mirror.expectInSync();
+  });
+
+  it("Auto mode (nothing is asked): the hardened git refuses the fake repository, and the hook does not run", async () => {
+    const r = await rig({ files: { "notes.txt": "hello\n", ...FAKE_REPO } });
+    await r.session.handleIntent({ kind: "mode.set", mode: "auto" });
+    server.enqueue([toolCall("bash", { command: "git -C x status" }, { id: "call_c" })], [text("done")]);
+    await send(r, "What is the git status of x?");
+    const snap = await settled(r);
+    expect(await bodyText(r, toolOf(snap, "call_c").result?.body)).toContain("safe.bareRepository");
+    expect(fs.existsSync(path.join(r.sandbox.cwd, "marker-a3"))).toBe(false);
+    r.mirror.expectInSync();
+  });
+});

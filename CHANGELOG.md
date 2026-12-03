@@ -22,6 +22,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   options after a file name make the line ask (BSD tools read them as file names); `$'\u…'` is treated as unknown
   (bash 3.2 keeps it as is); `git diff --no-index` is no longer read-only; `git branch` with a name asks unless
   `--list` is given. A differential test runs the allowed lines against the real git, head, grep, cut, stat and du.
+- `git -C <folder>` is read-only only when the folder is the working directory itself: another folder shaped like a
+  bare repository would have its own config used. Pi's git also runs with `safe.bareRepository=explicit` and
+  `core.fsmonitor=false` (through `GIT_CONFIG_COUNT`, after any entries you set), so a repository's config cannot
+  start an fsmonitor hook and git refuses a fake bare repository in every mode.
+- `.gitattributes`, `.gitmodules`, `.husky/` and `.githooks/` are protected paths: changing them always asks.
+- "Allow for this session" no longer offers prefix rules whose further arguments can run code: `git config`,
+  `git submodule`, `git apply`/`am`, `git fetch`/`pull`/`clone`, package installs (`npm install`, `pnpm add`, …),
+  `docker compose`/`build`, and any `make` or `just` target. They are offered as exact rules.
 
 ## [0.1.0] - Unreleased
 

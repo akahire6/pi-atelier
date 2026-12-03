@@ -151,7 +151,8 @@ The mode decides what Pi may do without asking. Choose it from the pill at the b
 - **Auto** is how Pi behaves in its terminal. The first switch to it asks once.
 - **Plan** has Pi explore and propose a plan without changing anything. When the plan is ready, run it in Ask or
   Auto-edit, ask for a revision, or keep planning. The instruction Pi receives for plan mode is shown in the chat.
-- Edits outside the workspace and on protected paths always ask, even in Auto-edit. Reads (`read`, `grep`, `find`,
+- Edits outside the workspace and on protected paths (`.git/`, `.gitattributes`, `.gitmodules`, `.husky/`,
+  `.githooks/`, `.pi/`, `.vscode/`, secrets …) always ask, even in Auto-edit. Reads (`read`, `grep`, `find`,
   `ls`) outside the workspace or of secret files (`~/.ssh`, `~/.aws`, `.env*`, keys, Pi's `auth.json` …) ask in Ask,
   Auto-edit and Plan; Pi's own skills, prompt templates and docs are read without asking. Paths are judged by where
   symbolic links really lead.
@@ -159,7 +160,8 @@ The mode decides what Pi may do without asking. Choose it from the pill at the b
   and not a secret: `ls`, `cat`, `head`, `grep`/`rg`, `find` (without `-exec`/`-delete`), `git status`/`log`/`diff`
   and the like, piped together, optionally after `cd` to the workspace itself. Anything else asks: another `cd`, a
   redirect into a file, command substitution, `env`, a path outside the workspace, an option after a file name or a
-  count that is not a number (`head a.txt -n x`), `git diff --no-index`, or invisible characters (control
+  count that is not a number (`head a.txt -n x`), `git diff --no-index`, `git -C` to another folder, or invisible
+  characters (control
   characters, bidirectional or zero-width characters, unusual spaces), which approval cards show as `⟨U+202E⟩`. These commands do not mark a
   checkpoint as incomplete. To approve every shell command in Ask and Auto-edit, turn off
   `piAtelier.approval.autoAllowReadOnlyShell` (Plan mode keeps running read-only commands).

@@ -5,7 +5,7 @@
 //
 //   FAKE_PI_SCRIPT=/path/to/script.json node test/mocks/fake-pi-cli.mjs --mode rpc
 //
-// Test-only command: {"type":"__received"} returns every command received so far plus argv and PI* env.
+// Test-only command: {"type":"__received"} returns every command received so far plus argv and PI* / GIT_CONFIG_* env.
 import fs from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
@@ -175,7 +175,9 @@ export function runFakePi({ input, output, errorOutput, script = {}, exit, argv 
       return;
     }
     if (type === "__received") {
-      const piEnv = Object.fromEntries(Object.entries(env).filter(([key]) => key.startsWith("PI")));
+      const piEnv = Object.fromEntries(
+        Object.entries(env).filter(([key]) => key.startsWith("PI") || key.startsWith("GIT_CONFIG_")),
+      );
       respond(command, { success: true, data: { received, argv, env: piEnv } });
       return;
     }

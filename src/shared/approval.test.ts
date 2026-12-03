@@ -609,7 +609,7 @@ describe("isReadOnlyBash", () => {
       "node --version",
       "python3 --version",
       "head -n 20 README.md && tail -5 src/a.ts",
-      "git -C packages/core log -n 3 --format=%H -- src",
+      "git log -n 3 --format=%H -- packages/core/src",
       "git branch -a -vv",
       "git rev-parse --show-toplevel",
       "git ls-files -z",
@@ -638,6 +638,7 @@ describe("isReadOnlyBash", () => {
       "git branch -D old",
       "git branch -m new",
       "git remote add origin x",
+      "git -C packages/core log -n 3", // -C to another folder takes that folder's config (audit A-3)
       "echo hi > file.txt",
       "cat a >> b",
       "cat $(which node)",
@@ -1232,7 +1233,6 @@ describe("security review", () => {
       "cat /Users/me/.aws/credentials",
       "grep -r token /Users/me",
       "head -5 ../../etc/passwd",
-      "git -C /Users/me/other log",
       "cat .env",
       "cat /proc/1/environ",
     ]) {

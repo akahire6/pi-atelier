@@ -221,3 +221,82 @@ describe("A-2, A-4, A-9: option values the tools read differently", () => {
     }
   });
 });
+
+function judgeWrite(path: string, mode: PermissionMode): Decision {
+  const request = createApprovalRequest({ toolCallId: "w1", toolName: "write", input: { path, content: "x" } }, ctx);
+  return decide(request, { mode, rules: [], workspaceTrusted: true });
+}
+
+function prefixesOffered(command: string): string[] {
+  const request = createApprovalRequest({ toolCallId: "s1", toolName: "bash", input: { command } }, ctx);
+  return suggestRules(request, { mode: "ask", workspaceTrusted: true }).flatMap((s) =>
+    s.match.kind === "bashPrefix" ? [s.match.prefix] : [],
+  );
+}
+
+describe("A-3: git -C <dir> with a fake bare repository", () => {
+  it("git -C <another folder> is not read-only; -C naming the working directory itself is", () => {
+    for (const command of [
+      "git -C x status",
+      "git -C x diff",
+      "git -C x log",
+      "git -C x/ status --short",
+      "git -C /ws/x status",
+      "git -C .. status",
+      "git -C /ws -C x status",
+    ]) {
+      expect({ command, d: fmt(judge(command, "ask")) }).toEqual({ command, d: "ask/default" });
+      expect({ command, d: fmt(judge(command, "plan")) }).toEqual({ command, d: "deny/planMode" });
+    }
+    for (const command of ["git -C /ws status", "git -C . log -n 3", "git -C /ws/ diff --stat"]) {
+      expect({ command, d: fmt(judge(command, "ask")) }).toEqual({ command, d: "allow/readOnlyShell" });
+    }
+  });
+
+  it("writing the files git reads for attributes, submodules and hooks asks, even in Auto-edit", () => {
+    for (const path of [
+      ".gitattributes",
+      "sub/.gitattributes",
+      ".gitmodules",
+      ".husky/pre-commit",
+      ".githooks/pre-push",
+    ]) {
+      expect({ path, d: fmt(judgeWrite(path, "acceptEdits")) }).toEqual({ path, d: "ask/protectedPath" });
+    }
+    expect(fmt(judgeWrite("src/a.ts", "acceptEdits"))).toBe("allow/acceptEdits");
+    // Reading them is not a secret.
+    const read = createApprovalRequest({ toolCallId: "r1", toolName: "read", input: { path: ".gitattributes" } }, ctx);
+    expect(fmt(decide(read, { mode: "ask", rules: [], workspaceTrusted: true }))).toBe("allow/readOnly");
+  });
+});
+
+describe("A-12: prefix rules that let any arguments run code", () => {
+  it("are not offered; an exact rule still is", () => {
+    for (const command of [
+      "git config user.name x",
+      "git submodule update --init",
+      "git apply x.patch",
+      "git am x.mbox",
+      "git fetch origin",
+      "git pull",
+      "git clone https://example.com/r.git",
+      "npm install left-pad",
+      "npm i left-pad",
+      "npm ci",
+      "pnpm add x",
+      "yarn add x",
+      "bun install",
+      "make test",
+      "just build",
+      "docker compose up",
+      "docker build .",
+    ]) {
+      expect({ command, prefixes: prefixesOffered(command) }).toEqual({ command, prefixes: [] });
+      const request = createApprovalRequest({ toolCallId: "s1", toolName: "bash", input: { command } }, ctx);
+      const offered = suggestRules(request, { mode: "ask", workspaceTrusted: true });
+      expect(offered.some((rule) => rule.match.kind === "bashExact")).toBe(true);
+    }
+    expect(prefixesOffered("npm test")).toEqual(["npm test"]);
+    expect(prefixesOffered("git commit -m x")).toEqual(["git commit"]);
+  });
+});

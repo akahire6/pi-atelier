@@ -181,6 +181,39 @@ export function mergeEnvironment(layers: EnvironmentLayers): Record<string, stri
   return env;
 }
 
+/**
+ * git settings forced on every git command the chat's Pi runs, through `GIT_CONFIG_COUNT/KEY_n/VALUE_n` (command
+ * scope: above the repository's own config, and a "protected" scope that `safe.bareRepository` honours). Security
+ * audit A-3: a folder shaped like a bare repository (`HEAD`, `config`, `objects/`, `refs/`) would otherwise be used
+ * with its own config, and a repository config's `core.fsmonitor` runs on `git status` / `git diff`.
+ *
+ * `diff.external` is not overridden: git has no value for "none", and an empty one makes every `git diff` fail
+ * ("cannot run"). It and other config-defined programs are reached only through a config file, which the approval
+ * policy protects (`.git/**`) and `safe.bareRepository=explicit` keeps fake repositories from supplying.
+ */
+export const GIT_HARDENING: readonly (readonly [key: string, value: string])[] = [
+  ["safe.bareRepository", "explicit"],
+  ["core.fsmonitor", "false"],
+];
+
+/**
+ * Appends `GIT_HARDENING` after any `GIT_CONFIG_COUNT` entries the user already has (later entries win). A count git
+ * could not read would make every git command fail, so it is replaced and the entries start over at 0.
+ */
+export function hardenGitEnvironment(env: Record<string, string>, platform: NodeJS.Platform): Record<string, string> {
+  const ci = platform === "win32";
+  const out = { ...env };
+  const countKey = getVarKey(out, "GIT_CONFIG_COUNT", ci) ?? "GIT_CONFIG_COUNT";
+  const current = out[countKey];
+  const base = current !== undefined && /^\d{1,4}$/.test(current) ? Number(current) : 0;
+  GIT_HARDENING.forEach(([key, value], index) => {
+    setVar(out, `GIT_CONFIG_KEY_${base + index}`, key, ci);
+    setVar(out, `GIT_CONFIG_VALUE_${base + index}`, value, ci);
+  });
+  setVar(out, countKey, String(base + GIT_HARDENING.length), ci);
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Launcher
 // ---------------------------------------------------------------------------------------------------------
@@ -271,14 +304,18 @@ class Launcher implements PiLauncher {
     const args = buildPiArgs(options, settings.extraArgs, (arg, why) =>
       logger.warn(`Ignoring the Pi argument "${arg}": it ${why}`),
     );
-    const env = mergeEnvironment({
-      platform: this.internals.platform,
-      processEnv: this.internals.processEnv,
-      shellEnv: await this.shellEnv.get(),
-      settingsEnv: settings.env,
-      launchEnv: options.env,
-      appendPath: this.shebangPath(located.binary.path),
-    });
+    // The chat's Pi runs the model's shell commands: its git gets the hardening last, over every layer.
+    const env = hardenGitEnvironment(
+      mergeEnvironment({
+        platform: this.internals.platform,
+        processEnv: this.internals.processEnv,
+        shellEnv: await this.shellEnv.get(),
+        settingsEnv: settings.env,
+        launchEnv: options.env,
+        appendPath: this.shebangPath(located.binary.path),
+      }),
+      this.internals.platform,
+    );
     const fullArgs = [...located.command.prefixArgs, ...args];
     logger.info(
       `Starting Pi ${located.binary.version}: ${located.command.command} ${redactArgs(fullArgs).join(" ")} (cwd ${options.cwd})`,

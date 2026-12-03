@@ -272,6 +272,11 @@ export const DEFAULT_PROTECTED_GLOBS: readonly string[] = [
   "**/.git/**",
   "**/.pi/**",
   "**/.vscode/**",
+  // What git reads besides its config: attribute drivers, submodules, hook folders (security audit A-3).
+  "**/.gitattributes",
+  "**/.gitmodules",
+  "**/.husky/**",
+  "**/.githooks/**",
   ...DEFAULT_SECRET_GLOBS,
 ];
 
@@ -1967,16 +1972,19 @@ function isValueOf(args: readonly ShellWord[], k: number, valueOptions: readonly
   return valueOptions.includes(args[k - 1]?.value ?? "");
 }
 
-/** `git [-C dir] [--no-pager] <read-only subcommand> …` */
-function gitReadOnly(args: readonly ShellWord[]): string[] | undefined {
+/**
+ * `git [-C <the working directory>] [--no-pager] <read-only subcommand> …`. `-C` to any other folder is not
+ * read-only: git would take that folder's configuration — a folder shaped like a bare repository (`HEAD`, `config`,
+ * `objects/`, `refs/`, ordinary files a repository can ship) runs its `core.fsmonitor` (security audit A-3).
+ */
+function gitReadOnly(args: readonly ShellWord[], options: ReadOnlyBashOptions = {}): string[] | undefined {
   const paths: string[] = [];
   let k = 0;
   while (k < args.length && (args[k] as ShellWord).value.startsWith("-")) {
     const v = (args[k] as ShellWord).value;
     if (v === "-C") {
       const dir = args[k + 1]?.value;
-      if (dir === undefined) return undefined;
-      paths.push(dir);
+      if (dir === undefined || options.isWorkingDirectory?.(dir) !== true) return undefined;
       k += 2;
     } else if (v === "--no-pager" || v === "-P" || v === "--no-optional-locks" || v === "--literal-pathspecs") {
       k += 1;
@@ -2104,7 +2112,10 @@ const VERSION_ONLY = new Set([
   "deno",
 ]);
 
-const READ_ONLY_COMMANDS: Record<string, ArgSpec | ((args: readonly ShellWord[]) => string[] | undefined)> = {
+const READ_ONLY_COMMANDS: Record<
+  string,
+  ArgSpec | ((args: readonly ShellWord[], options: ReadOnlyBashOptions) => string[] | undefined)
+> = {
   cat: {
     flags: [
       ..."AbeEnstTuv".split("").map((c) => `-${c}`),
@@ -2334,7 +2345,7 @@ const READ_ONLY_COMMANDS: Record<string, ArgSpec | ((args: readonly ShellWord[])
 };
 
 /** The paths a simple command reads, or undefined when it is not on the read-only allow-list. */
-function readOnlyCommandPaths(words: readonly ShellWord[]): string[] | undefined {
+function readOnlyCommandPaths(words: readonly ShellWord[], options: ReadOnlyBashOptions): string[] | undefined {
   const first = words[0];
   if (!first || first.assignment || !isLiteral(first) || first.value.includes("/")) return undefined;
   const name = first.value;
@@ -2343,7 +2354,7 @@ function readOnlyCommandPaths(words: readonly ShellWord[]): string[] | undefined
   if (!Object.hasOwn(READ_ONLY_COMMANDS, name)) return undefined;
   const spec = READ_ONLY_COMMANDS[name];
   if (spec === undefined) return undefined;
-  return typeof spec === "function" ? spec(args) : readOnlyArgs(spec, args);
+  return typeof spec === "function" ? spec(args, options) : readOnlyArgs(spec, args);
 }
 
 /** A word whose value a static reading cannot pin down, or that could expand to `..` (`.*`). */
@@ -2378,7 +2389,7 @@ export function readOnlyBashPaths(command: string, options: ReadOnlyBashOptions 
     // Models like to start with `cd <the workspace> && …`, which is a no-op here.
     const [first, target] = words;
     if (words.length === 2 && first?.value === "cd" && target && options.isWorkingDirectory?.(target.value)) continue;
-    const found = readOnlyCommandPaths(words);
+    const found = readOnlyCommandPaths(words, options);
     if (found === undefined) return undefined;
     paths.push(...found);
   }
@@ -3000,8 +3011,6 @@ const SUBCOMMAND_CLIS = new Set([
   "git",
   "cargo",
   "go",
-  "make",
-  "just",
   "uv",
   "poetry",
   "dotnet",
@@ -3012,10 +3021,37 @@ const SUBCOMMAND_CLIS = new Set([
   "kubectl",
   "swift",
 ]);
+// `make` and `just` are not here: any target runs the recipe file, and extra arguments can set variables such as
+// SHELL (security audit A-12). They are offered as exact rules only.
 /** Runners that are safe to allow with any arguments. */
 const WHOLE_CLI_PREFIXES = new Set(["pytest", "vitest", "jest", "tsc", "eslint", "ruff", "mypy", "phpunit", "rspec"]);
-/** Subcommands for which a standing prefix rule would be too broad. */
+/**
+ * Subcommands for which a standing prefix rule would be too broad: destructive ones, and ones whose further arguments
+ * can run code or change what later commands run (security audit A-12: `git config core.fsmonitor …`, an install
+ * script, a fetched hook).
+ */
 const NO_PREFIX_SUBCOMMANDS = new Set([
+  "git config",
+  "git submodule",
+  "git apply",
+  "git am",
+  "git fetch",
+  "git pull",
+  "git clone",
+  "npm install",
+  "npm i",
+  "npm ci",
+  "npm add",
+  "pnpm install",
+  "pnpm i",
+  "pnpm add",
+  "yarn install",
+  "yarn add",
+  "bun install",
+  "bun i",
+  "bun add",
+  "docker compose",
+  "docker build",
   "git push",
   "git reset",
   "git clean",
