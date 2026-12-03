@@ -894,6 +894,8 @@ function readAnsiC(s: string, start: number): { text: string; end: number; dynam
       const digits = m[1] ?? "";
       const code = /^[0-7]/.test(digits) ? Number.parseInt(digits, 8) : Number.parseInt(digits.slice(1), 16);
       if (code <= 0x10ffff) text += String.fromCodePoint(code);
+      // bash before 4.2 (macOS /bin/bash 3.2) keeps `\u…` / `\U…` as they are: the value depends on the shell.
+      if (digits.startsWith("u") || digits.startsWith("U")) dynamic = true;
       i += 1 + digits.length;
       continue;
     }
@@ -1244,7 +1246,7 @@ function unwrap(input: readonly ShellWord[], depth: number, out: ShellCommands, 
     out.unknown = true;
     return;
   }
-  const wrapper = WRAPPER_OPTIONS[name];
+  const wrapper = Object.hasOwn(WRAPPER_OPTIONS, name) ? WRAPPER_OPTIONS[name] : undefined;
   if (wrapper !== undefined) {
     const at = skipOptions(rest, wrapper);
     // `timeout` takes the duration first.
@@ -1429,12 +1431,30 @@ export function shellDenyMatch(
 interface ArgSpec {
   /** Options without a value. Single-letter ones may be combined (`-rn`). */
   flags?: readonly string[];
-  /** Options followed by a value: `-n 5`, `-n5`, `--lines 5`, `--lines=5`. */
+  /**
+   * Options followed by a value: `-n 5`, `-n5`, `--lines 5`, `--lines=5`. A value given as a separate word must not
+   * look like an option, and it is judged as a path as well: a tool that does not take the next word as a value (an
+   * optional value, GNU and BSD differences) reads it as an operand instead (security audit A-2, A-4).
+   */
   values?: readonly string[];
+  /** Options whose value is a count: `^[+-]?\d+` with a short unit suffix (`-n 5`, `-n -3`, `-c 1K`). */
+  numberValues?: readonly string[];
   /** Options whose value is a path (checked like an operand). */
   pathValues?: readonly string[];
   /** Long options that take an optional `=value` (`--color`, `--color=never`). */
   optional?: readonly string[];
+  /**
+   * Options whose optional numeric value must be attached (`-U`, `-U3`, `--unified`, `--unified=3`): alone they take
+   * no value, so the next word is never theirs (git's `-U`, audit A-2).
+   */
+  attachedNumber?: readonly string[];
+  /**
+   * The tool reads options after operands (GNU style permutation, git, clap). Without it, a spec with value options
+   * stops being read-only at an option after the first operand: BSD tools read it as a file name instead (audit A-4).
+   */
+  permute?: boolean;
+  /** Operands are allowed only when one of these flags is present (`git branch` creates a branch without `--list`). */
+  operandsOnlyWith?: readonly string[];
   /** `-20` (head, tail, git log). */
   numeric?: boolean;
   /** Every option is harmless (ls). */
@@ -1449,20 +1469,38 @@ interface ArgSpec {
   check?: (args: readonly ShellWord[]) => boolean;
 }
 
+const COUNT_VALUE = /^[+-]?\d+[A-Za-z]{0,3}$/;
+const ATTACHED_NUMBER = /^\d+$/;
+
 /** The paths a command reads, or undefined when its arguments are not all on the allow-list. */
 function readOnlyArgs(spec: ArgSpec, args: readonly ShellWord[]): string[] | undefined {
   if (spec.check && !spec.check(args)) return undefined;
   const paths: string[] = [];
   const operands: string[] = [];
+  const flagsSeen = new Set<string>();
   let patternGiven = false;
   let options = true;
-  const take = (name: string, value: string | undefined): boolean => {
+  /** `value` is a separate word (`-n 5`), not attached (`-n5`, `--lines=5`). */
+  const take = (name: string, value: string | undefined, separate: boolean): boolean => {
     if (value === undefined) return false;
-    if (spec.pathValues?.includes(name)) paths.push(value);
+    if (spec.numberValues?.includes(name)) {
+      if (!COUNT_VALUE.test(value)) return false;
+    } else {
+      // An option is never a value: `-U --output=x`, `--format --sort x` (audit A-2, A-9).
+      if (separate && value.startsWith("-")) return false;
+      // Judged as a path too, in case the tool does not take it as the value (audit A-4).
+      if (separate || spec.pathValues?.includes(name)) paths.push(value);
+    }
     if (spec.patternOptions?.includes(name)) patternGiven = true;
     return true;
   };
-  const hasValue = (name: string) => spec.values?.includes(name) === true || spec.pathValues?.includes(name) === true;
+  const hasValue = (name: string) =>
+    spec.values?.includes(name) === true ||
+    spec.numberValues?.includes(name) === true ||
+    spec.pathValues?.includes(name) === true;
+  const strictOrder =
+    spec.permute !== true &&
+    ((spec.values?.length ?? 0) > 0 || (spec.numberValues?.length ?? 0) > 0 || (spec.pathValues?.length ?? 0) > 0);
 
   for (let k = 0; k < args.length; k++) {
     const v = (args[k] as ShellWord).value;
@@ -1474,23 +1512,37 @@ function readOnlyArgs(spec: ArgSpec, args: readonly ShellWord[]): string[] | und
       options = false;
       continue;
     }
+    // BSD getopt stops at the first operand: `head a.txt -n <file>` reads `-n` and `<file>` as files (audit A-4).
+    if (strictOrder && operands.length > 0) return undefined;
     if (spec.anyOption) continue;
     if (spec.numeric && /^-\d+$/.test(v)) continue;
     if (v.startsWith("--")) {
       const eq = v.indexOf("=");
       const name = eq < 0 ? v : v.slice(0, eq);
-      if (hasValue(name)) {
-        if (!take(name, eq < 0 ? args[++k]?.value : v.slice(eq + 1))) return undefined;
+      if (spec.attachedNumber?.includes(name)) {
+        if (eq >= 0 && !ATTACHED_NUMBER.test(v.slice(eq + 1))) return undefined;
+      } else if (hasValue(name)) {
+        if (!take(name, eq < 0 ? args[++k]?.value : v.slice(eq + 1), eq < 0)) return undefined;
       } else if (spec.optional?.includes(name)) {
         // `--color` or `--color=never`
       } else if (eq >= 0 || !spec.flags?.includes(name)) {
         return undefined;
+      } else {
+        flagsSeen.add(name);
       }
       continue;
     }
-    if (spec.flags?.includes(v)) continue;
+    if (spec.flags?.includes(v)) {
+      flagsSeen.add(v);
+      continue;
+    }
+    const attached = spec.attachedNumber?.find((name) => !name.startsWith("--") && v.startsWith(name));
+    if (attached !== undefined) {
+      if (v !== attached && !ATTACHED_NUMBER.test(v.slice(attached.length))) return undefined;
+      continue;
+    }
     if (hasValue(v)) {
-      if (!take(v, args[++k]?.value)) return undefined;
+      if (!take(v, args[++k]?.value, true)) return undefined;
       continue;
     }
     // Combined single letters, the last one possibly taking a value (`-rn`, `-n5`, `-A 3`).
@@ -1498,11 +1550,15 @@ function readOnlyArgs(spec: ArgSpec, args: readonly ShellWord[]): string[] | und
       const flag = `-${v.charAt(j)}`;
       if (hasValue(flag)) {
         const rest = v.slice(j + 1);
-        if (!take(flag, rest !== "" ? rest : args[++k]?.value)) return undefined;
+        if (!take(flag, rest !== "" ? rest : args[++k]?.value, rest === "")) return undefined;
         break;
       }
       if (!spec.flags?.includes(flag)) return undefined;
+      flagsSeen.add(flag);
     }
+  }
+  if (spec.operandsOnlyWith && operands.length > 0 && !spec.operandsOnlyWith.some((f) => flagsSeen.has(f))) {
+    return undefined;
   }
   if (spec.operands === "none" && operands.length > 0) return undefined;
   if (spec.operands === "text") return paths;
@@ -1540,23 +1596,8 @@ const GREP_SPEC: ArgSpec = {
     "--byte-offset",
     "--initial-tab",
   ],
-  values: [
-    "-A",
-    "-B",
-    "-C",
-    "-m",
-    "-e",
-    "--context",
-    "--after-context",
-    "--before-context",
-    "--max-count",
-    "--regexp",
-    "--include",
-    "--exclude",
-    "--exclude-dir",
-    "--binary-files",
-    "--label",
-  ],
+  values: ["-e", "--regexp", "--include", "--exclude", "--exclude-dir", "--binary-files", "--label"],
+  numberValues: ["-A", "-B", "-C", "-m", "--context", "--after-context", "--before-context", "--max-count"],
   pathValues: ["-f", "--file"],
   optional: ["--color", "--colour"],
   patterns: 1,
@@ -1606,37 +1647,40 @@ const RG_SPEC: ArgSpec = {
     "--unrestricted",
   ],
   values: [
-    "-A",
-    "-B",
-    "-C",
-    "-m",
     "-e",
     "-g",
     "-t",
     "-T",
-    "-M",
     "-r",
     "--glob",
     "--iglob",
     "--type",
     "--type-not",
-    "--max-count",
-    "--context",
-    "--after-context",
-    "--before-context",
     "--regexp",
-    "--max-columns",
-    "--max-depth",
-    "--maxdepth",
     "--max-filesize",
     "--sort",
     "--sortr",
     "--color",
     "--replace",
   ],
+  numberValues: [
+    "-A",
+    "-B",
+    "-C",
+    "-m",
+    "-M",
+    "--max-count",
+    "--context",
+    "--after-context",
+    "--before-context",
+    "--max-columns",
+    "--max-depth",
+    "--maxdepth",
+  ],
   pathValues: ["-f", "--file", "--ignore-file"],
   patterns: 1,
   patternOptions: ["-e", "--regexp", "-f", "--file", "--files"],
+  permute: true,
 };
 
 const GIT_LOG_FLAGS: readonly string[] = [
@@ -1717,10 +1761,7 @@ const GIT_LOG_FLAGS: readonly string[] = [
   "-D",
   "--irreversible-delete",
 ];
-const GIT_LOG_VALUES: readonly string[] = [
-  "-n",
-  "--max-count",
-  "--skip",
+export const GIT_LOG_VALUES: readonly string[] = [
   "--since",
   "--after",
   "--until",
@@ -1733,17 +1774,22 @@ const GIT_LOG_VALUES: readonly string[] = [
   "-S",
   "-G",
   "--diff-filter",
-  "-U",
-  "--unified",
   "-L",
   "--encoding",
   "--diff-merges",
-  "--inter-hunk-context",
   "--word-diff-regex",
   "--find-object",
+];
+export const GIT_LOG_NUMBERS: readonly string[] = [
+  "-n",
+  "--max-count",
+  "--skip",
+  "--inter-hunk-context",
   "--min-parents",
   "--max-parents",
 ];
+/** `-U` / `--unified` take their value attached only (`-U3`, `--unified=3`): `-U .env` diffs `.env` (audit A-2). */
+const GIT_ATTACHED_NUMBERS: readonly string[] = ["-U", "--unified"];
 const GIT_LOG_OPTIONAL: readonly string[] = [
   "--stat",
   "--dirstat",
@@ -1762,6 +1808,15 @@ const GIT_LOG_OPTIONAL: readonly string[] = [
   "--ignore-submodules",
   "--submodule",
 ];
+
+const GIT_LOG_SPEC: ArgSpec = {
+  flags: GIT_LOG_FLAGS,
+  values: GIT_LOG_VALUES,
+  numberValues: GIT_LOG_NUMBERS,
+  attachedNumber: GIT_ATTACHED_NUMBERS,
+  optional: GIT_LOG_OPTIONAL,
+  permute: true,
+};
 
 const GIT_SUBCOMMANDS: Record<string, ArgSpec> = {
   status: {
@@ -1783,30 +1838,18 @@ const GIT_SUBCOMMANDS: Record<string, ArgSpec> = {
     ],
     optional: ["--porcelain", "--ignored", "--untracked-files", "--renames", "--no-renames", "--column"],
   },
-  log: { flags: GIT_LOG_FLAGS, values: GIT_LOG_VALUES, optional: GIT_LOG_OPTIONAL, numeric: true },
-  show: { flags: GIT_LOG_FLAGS, values: GIT_LOG_VALUES, optional: GIT_LOG_OPTIONAL },
-  diff: { flags: [...GIT_LOG_FLAGS, "--no-index"], values: GIT_LOG_VALUES, optional: GIT_LOG_OPTIONAL },
+  log: { ...GIT_LOG_SPEC, numeric: true },
+  show: GIT_LOG_SPEC,
+  // `--no-index` compares any two files, inside the repository or not, and writes with `--output`: never read-only.
+  diff: GIT_LOG_SPEC,
   branch: {
     flags: ["-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--show-current", "--no-color", "-l", "--list"],
     values: ["--sort", "--format", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"],
     optional: ["--color", "--column", "--no-column", "--abbrev"],
     operands: "text",
-    // Without `--list`, a name creates a branch.
-    check: (args) =>
-      args.some((w) => w.value === "-l" || w.value === "--list") ||
-      args.every(
-        (w, k) =>
-          w.value.startsWith("-") ||
-          isValueOf(args, k, [
-            "--sort",
-            "--format",
-            "--contains",
-            "--no-contains",
-            "--merged",
-            "--no-merged",
-            "--points-at",
-          ]),
-      ),
+    // Without `--list`, a name creates a branch. Judged on the parsed arguments (audit A-9).
+    operandsOnlyWith: ["-l", "--list"],
+    permute: true,
   },
   "rev-parse": {
     flags: [
@@ -1900,8 +1943,8 @@ const GIT_SUBCOMMANDS: Record<string, ArgSpec> = {
       "--only-matching",
       "--null",
     ],
-    values: [
-      "-e",
+    values: ["-e"],
+    numberValues: [
       "-A",
       "-B",
       "-C",
@@ -1942,9 +1985,11 @@ function gitReadOnly(args: readonly ShellWord[]): string[] | undefined {
     }
   }
   const sub = args[k]?.value;
-  const spec = sub === undefined ? undefined : GIT_SUBCOMMANDS[sub];
+  // Own properties only: `git constructor` must not find Object's (an alias of that name would run).
+  const spec = sub !== undefined && Object.hasOwn(GIT_SUBCOMMANDS, sub) ? GIT_SUBCOMMANDS[sub] : undefined;
   if (!spec) return undefined;
-  const rest = readOnlyArgs(spec, args.slice(k + 1));
+  // git reads options after operands (until `--`).
+  const rest = readOnlyArgs({ permute: true, ...spec }, args.slice(k + 1));
   return rest === undefined ? undefined : [...paths, ...rest];
 }
 
@@ -2074,12 +2119,12 @@ const READ_ONLY_COMMANDS: Record<string, ArgSpec | ((args: readonly ShellWord[])
   },
   head: {
     flags: ["-q", "-v", "--quiet", "--silent", "--verbose"],
-    values: ["-n", "-c", "--lines", "--bytes"],
+    numberValues: ["-n", "-c", "--lines", "--bytes"],
     numeric: true,
   },
   tail: {
     flags: ["-q", "-v", "-r", "--quiet", "--silent", "--verbose"],
-    values: ["-n", "-c", "--lines", "--bytes"],
+    numberValues: ["-n", "-c", "--lines", "--bytes"],
     numeric: true,
   },
   wc: {
@@ -2113,23 +2158,20 @@ const READ_ONLY_COMMANDS: Record<string, ArgSpec | ((args: readonly ShellWord[])
     values: [
       "-t",
       "-e",
-      "-d",
       "-E",
       "-S",
       "--type",
       "--extension",
-      "--max-depth",
-      "--min-depth",
-      "--exact-depth",
       "--exclude",
       "--size",
       "--changed-within",
       "--changed-before",
-      "--max-results",
       "--color",
     ],
+    numberValues: ["-d", "--max-depth", "--min-depth", "--exact-depth", "--max-results"],
     pathValues: ["--base-directory", "--search-path", "--ignore-file"],
     patterns: 1,
+    permute: true,
   },
   ls: { anyOption: true },
   eza: { anyOption: true },
@@ -2144,7 +2186,8 @@ const READ_ONLY_COMMANDS: Record<string, ArgSpec | ((args: readonly ShellWord[])
       "--si",
       "-J",
     ],
-    values: ["-L", "-I", "-P", "--filelimit", "--charset", "--sort"],
+    values: ["-I", "-P", "--charset", "--sort"],
+    numberValues: ["-L", "--filelimit"],
   },
   pwd: { flags: ["-L", "-P"], operands: "none" },
   echo: { anyOption: true, operands: "text" },
@@ -2165,11 +2208,16 @@ const READ_ONLY_COMMANDS: Record<string, ArgSpec | ((args: readonly ShellWord[])
       "--strip-trailing-cr",
       "--minimal",
     ],
-    values: ["-U", "-C", "-W", "-x", "-I", "--exclude", "--label", "--width", "--ignore-matching-lines"],
+    values: ["-x", "-I", "--exclude", "--label", "--ignore-matching-lines"],
+    numberValues: ["-U", "-C", "-W", "--width"],
     pathValues: ["-X", "--exclude-from", "--from-file", "--to-file"],
     optional: ["--unified", "--context", "--color"],
   },
-  cmp: { flags: ["-b", "-l", "-s", "--print-bytes", "--verbose", "--silent", "--quiet"], values: ["-i", "-n"] },
+  cmp: {
+    flags: ["-b", "-l", "-s", "--print-bytes", "--verbose", "--silent", "--quiet"],
+    values: ["-i"],
+    numberValues: ["-n"],
+  },
   file: {
     flags: [..."bihLzksNnpr".split("").map((c) => `-${c}`), "--mime", "--mime-type", "--mime-encoding", "--brief"],
     values: ["-e", "-F"],
@@ -2188,7 +2236,8 @@ const READ_ONLY_COMMANDS: Record<string, ArgSpec | ((args: readonly ShellWord[])
       "--total",
       "--apparent-size",
     ],
-    values: ["-d", "-t", "-B", "--max-depth", "--threshold", "--exclude", "--block-size"],
+    values: ["-t", "-B", "--threshold", "--exclude", "--block-size"],
+    numberValues: ["-d", "--max-depth"],
   },
   df: {
     flags: [..."hHkTilPa".split("").map((c) => `-${c}`), "--total", "--human-readable", "--local", "--all"],
@@ -2277,7 +2326,7 @@ const READ_ONLY_COMMANDS: Record<string, ArgSpec | ((args: readonly ShellWord[])
       "--color-output",
       "--monochrome-output",
     ],
-    values: ["--indent"],
+    numberValues: ["--indent"],
     patterns: 1,
     check: (args) => jqFilterIsSafe(args) && !args.some((w) => w.value === "--arg" || w.value === "--argjson"),
   },

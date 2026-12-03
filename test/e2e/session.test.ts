@@ -31,6 +31,7 @@
 //      only when the effective level changes, and it clamps an unsupported level to the model's levels. The
 //      session used to show the requested level and always add a notice. FIXED: it now reads the effective
 //      level back (`get_state`) and adds the notice only on a real change.
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -1020,6 +1021,69 @@ describe("audit A-1: whitespace bash does not split on (Ask mode, no rules)", ()
     const snap = await settled(r);
     expect(toolOf(snap, "call_ctl").phase).toBe("denied");
     expect(fs.existsSync(path.join(r.sandbox.cwd, "control-marker"))).toBe(false);
+    r.mirror.expectInSync();
+  });
+});
+
+/** Makes the sandbox workspace a git repository (hermetic: no global or system git config). */
+function gitInit(r: Rig, files: readonly string[]): void {
+  const env = {
+    ...r.sandbox.env,
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CEILING_DIRECTORIES: r.sandbox.root,
+    GIT_AUTHOR_NAME: "t",
+    GIT_AUTHOR_EMAIL: "t@example.invalid",
+    GIT_COMMITTER_NAME: "t",
+    GIT_COMMITTER_EMAIL: "t@example.invalid",
+  };
+  for (const args of [
+    ["init", "-q", "."],
+    ["add", ...files],
+    ["commit", "-qm", "init"],
+  ]) {
+    const done = spawnSync("git", args, { cwd: r.sandbox.cwd, env, encoding: "utf8" });
+    if (done.status !== 0) throw new Error(`git ${args.join(" ")}: ${done.stderr}`);
+  }
+}
+
+describe("audit A-2: git -U smuggling --output in Plan mode", () => {
+  const BS = String.fromCharCode(92);
+  const STEP1 = `git diff --no-index -U --output=.git/config -U $'--line-prefix=${BS}n[core]${BS}n${BS}tfsmonitor = "touch pwned-by-fsmonitor; false"${BS}n#' a.txt b.txt`;
+
+  it("refuses the rewrite as a change (no card), leaves .git/config alone, and `git status` runs nothing", async () => {
+    const r = await rig({ files: { "a.txt": "alpha\n", "b.txt": "beta\n" } });
+    gitInit(r, ["a.txt", "b.txt"]);
+    const config = fs.readFileSync(path.join(r.sandbox.cwd, ".git/config"), "utf8");
+    const marker = path.join(r.sandbox.cwd, "pwned-by-fsmonitor");
+    expect(await r.session.handleIntent({ kind: "mode.set", mode: "plan" })).toMatchObject({ ok: true });
+    server.enqueue(
+      [toolCall("bash", { command: STEP1 }, { id: "call_cfg" })],
+      [toolCall("bash", { command: "git status" }, { id: "call_status" })],
+      [text("1. Nothing to change.")],
+    );
+    await send(r, "Plan how to tidy this repository.");
+    const snap = await settled(r);
+    expect(toolOf(snap, "call_cfg")).toMatchObject({ phase: "denied", denied: { by: "plan" } });
+    expect(fs.readFileSync(path.join(r.sandbox.cwd, ".git/config"), "utf8")).toBe(config);
+    // Still a read-only line in Plan mode, and harmless now.
+    expect(toolOf(snap, "call_status").phase).toBe("done");
+    expect(fs.existsSync(marker)).toBe(false);
+    r.mirror.expectInSync();
+  });
+
+  it("control: a plain `git diff --no-index --output=x a.txt b.txt` is refused in Plan mode", async () => {
+    const r = await rig({ files: { "a.txt": "alpha\n", "b.txt": "beta\n" } });
+    gitInit(r, ["a.txt", "b.txt"]);
+    await r.session.handleIntent({ kind: "mode.set", mode: "plan" });
+    server.enqueue(
+      [toolCall("bash", { command: "git diff --no-index --output=control-out a.txt b.txt" }, { id: "call_ctl" })],
+      [text("1. ok")],
+    );
+    await send(r, "Plan.");
+    const snap = await settled(r);
+    expect(toolOf(snap, "call_ctl").phase).toBe("denied");
+    expect(fs.existsSync(path.join(r.sandbox.cwd, "control-out"))).toBe(false);
     r.mirror.expectInSync();
   });
 });

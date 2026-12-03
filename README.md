@@ -158,7 +158,8 @@ The mode decides what Pi may do without asking. Choose it from the pill at the b
 - **Read-only commands** run without asking in Ask, Auto-edit and Plan when everything they read is in the workspace
   and not a secret: `ls`, `cat`, `head`, `grep`/`rg`, `find` (without `-exec`/`-delete`), `git status`/`log`/`diff`
   and the like, piped together, optionally after `cd` to the workspace itself. Anything else asks: another `cd`, a
-  redirect into a file, command substitution, `env`, a path outside the workspace, or invisible characters (control
+  redirect into a file, command substitution, `env`, a path outside the workspace, an option after a file name or a
+  count that is not a number (`head a.txt -n x`), `git diff --no-index`, or invisible characters (control
   characters, bidirectional or zero-width characters, unusual spaces), which approval cards show as `⟨U+202E⟩`. These commands do not mark a
   checkpoint as incomplete. To approve every shell command in Ask and Auto-edit, turn off
   `piAtelier.approval.autoAllowReadOnlyShell` (Plan mode keeps running read-only commands).

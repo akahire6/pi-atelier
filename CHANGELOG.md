@@ -16,6 +16,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   or an unusual space such as NBSP outside quotes) is never auto-approved, never matched by an allow rule, and is
   refused in Plan mode. Before, `ls<CR>#; touch x` ran without asking. Approval and tool cards show such characters
   as visible labels (`⟨U+202E⟩`) and the card says why it asks.
+- The read-only command list reads option values the way the tools do. git's `-U`/`--unified` take their count
+  attached only (`-U3`), so `git diff -U --output=<file>` no longer passes as a read; counts must be numbers; a
+  separate value that looks like an option is refused, and every other separate value is also judged as a path;
+  options after a file name make the line ask (BSD tools read them as file names); `$'\u…'` is treated as unknown
+  (bash 3.2 keeps it as is); `git diff --no-index` is no longer read-only; `git branch` with a name asks unless
+  `--list` is given. A differential test runs the allowed lines against the real git, head, grep, cut, stat and du.
 
 ## [0.1.0] - Unreleased
 
