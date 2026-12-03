@@ -24,6 +24,7 @@ after(async () => {
     const mark = entry.ok === true ? "ok  " : entry.ok === false ? "FAIL" : "skip";
     const speed = entry.tokPerSec ? ` ${entry.tokPerSec} tok/s` : "";
     console.log(`[live] ${mark} ${entry.name} ${Math.round((entry.durationMs ?? 0) / 1000)}s${speed}`);
+    for (const approval of entry.approvals) console.log(`[live]        asked: ${approval.slice(0, 160)}`);
     for (const note of entry.notes) console.log(`[live]        note: ${note}`);
   }
   if (file) console.log(`[live] report: ${file}`);

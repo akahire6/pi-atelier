@@ -51,6 +51,8 @@ import "./transcript.css";
 
 /** Start loading older rows while the sentinel is this far above the viewport. */
 const PAGING_MARGIN = "1500px 0px 0px 0px";
+/** Space between a pinned prompt and the row `scrollToRow` brings up below it. */
+const PINNED_GAP_PX = 8;
 /** A scroll counts as the user's own when it follows one of their inputs within this time. */
 const USER_INPUT_MS = 1000;
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
@@ -247,6 +249,12 @@ export function MessageList() {
     if (!el || !row) return;
     setFollowing(false);
     row.scrollIntoView({ block: "start" });
+    // The turn's pinned prompt (sticky at the top) would cover the row: bring the row out from under it. A
+    // compaction divider, for example, sits inside a turn, right after its prompt (live test, 2026-12-03).
+    const pinned = row.closest("[data-pin-prompt]")
+      ? row.closest(".pia-turn")?.querySelector<HTMLElement>(".pia-row--user")
+      : null;
+    if (pinned && pinned !== row) el.scrollTop -= pinned.offsetHeight + PINNED_GAP_PX;
     lastTop.current = el.scrollTop;
     setActiveId(rowId);
     row.focus({ preventScroll: true });

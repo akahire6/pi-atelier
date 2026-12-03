@@ -140,7 +140,8 @@ Only `PIA_LIVE_URL` is needed (default `http://127.0.0.1:8001`); without `PIA_LI
 scenario is skipped. A real model does not follow a script: the hard checks are about what the extension must do
 whatever the model says (nothing is written before approval, a denial's feedback is what the model receives, a
 rewind restores the files, plan mode writes nothing); what a capable model should do is a note in the report
-(`PIA_LIVE_REPORT`, with screenshots in `live-shots/` next to it), printed at the end as `[live] … note:`.
+(`PIA_LIVE_REPORT`, by default `.vscode-test/live/<date-time>/live-report.json`, with screenshots in `live-shots/` next
+to it), printed at the end as `[live] … note:`.
 
 ## Manual smoke checklist
 

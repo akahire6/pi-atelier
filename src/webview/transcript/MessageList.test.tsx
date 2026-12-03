@@ -217,6 +217,30 @@ describe("follow the bottom", () => {
     view.emit({ type: "ui", action: { t: "scrollToBottom" } });
     expect(scroller(view).scrollTop).toBe(20 * ROW - VIEWPORT);
   });
+
+  it("scrollToRow brings a row out from under its turn's pinned prompt (a compaction divider)", () => {
+    const rows = rows20();
+    // A divider inside the turn of the 4th prompt, right after it.
+    const at = rows.findIndex((row) => row.kind === "user" && row.id === "u003") + 1;
+    rows.splice(at, 0, { kind: "compaction", id: "c1", reason: "manual", summary: "s", running: false });
+    const view = mount(readySnapshot("t", { rows }));
+    const el = scroller(view);
+    const divider = view.container.querySelector<HTMLElement>('[data-row-id="c1"]');
+    const prompt = view.container.querySelector<HTMLElement>('[data-row-id="u003"]');
+    if (!divider || !prompt) throw new Error("rows missing");
+    Object.defineProperty(prompt, "offsetHeight", { configurable: true, value: 60 });
+    divider.scrollIntoView = () => {
+      el.scrollTop = 700;
+    };
+    view.emit({ type: "ui", action: { t: "scrollToRow", rowId: "c1" } });
+    expect(el.scrollTop).toBe(700 - 60 - 8);
+    // A prompt itself is not moved.
+    prompt.scrollIntoView = () => {
+      el.scrollTop = 600;
+    };
+    view.emit({ type: "ui", action: { t: "scrollToRow", rowId: "u003" } });
+    expect(el.scrollTop).toBe(600);
+  });
 });
 
 describe("scroll anchor", () => {

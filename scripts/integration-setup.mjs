@@ -240,7 +240,8 @@ export function cleanupOnExit(root) {
       return;
     }
     try {
-      fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+      // VS Code and Pi may still be writing for a moment after the run: retry for a few seconds.
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     } catch (err) {
       console.log(`[integration] could not remove ${root}: ${err instanceof Error ? err.message : String(err)}`);
     }

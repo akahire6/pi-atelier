@@ -131,6 +131,21 @@
   box-shadow: 0 calc(-1 * var(--pia-space-4)) 0 var(--pia-bg);
 }
 
+/* A pinned prompt that is out of context stays opaque: rows scroll under it, so dimming the whole row would let them
+   show through. Its contents are dimmed instead (live test, 2026-12-03). */
+.pia-transcript[data-pin-prompt] .pia-row--user[data-out-of-context] {
+  opacity: 1;
+}
+
+.pia-transcript[data-pin-prompt] .pia-row--user[data-out-of-context] > * {
+  opacity: var(--pia-out-of-context-opacity);
+}
+
+.pia-transcript[data-pin-prompt] .pia-row--user[data-out-of-context]:hover > *,
+.pia-transcript[data-pin-prompt] .pia-row--user[data-out-of-context]:focus-within > * {
+  opacity: 1;
+}
+
 .pia-user {
   position: relative;
   display: flex;
