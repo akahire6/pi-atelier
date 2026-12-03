@@ -35,6 +35,7 @@ export const PROBE_CONCURRENCY = 8;
 /** `/props` carries the whole chat template; Ollama tag lists can be long. */
 export const PROBE_MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_OLLAMA_SHOW = 16;
+const MAX_ROUTER_PROPS = 16;
 
 export interface HttpJsonOptions {
   fetch?: FetchLike;
@@ -185,6 +186,21 @@ export async function probeStage2(probe: ServerProbe, options: ProbeOptions = {}
   probe.ollamaVersion = ollamaVersion;
   probe.lmStudioModels = lmStudioModels;
   probe.vllmVersion = vllmVersion;
+
+  // llama.cpp router mode: the bare /props describes the router; each loaded model has its own (as Pi's llama.cpp
+  // provider reads them). Unloaded models are not started just to be described.
+  const routed = (probe.v1Models.body?.data ?? []).filter((entry) => entry.status?.value === "loaded");
+  if (routed.length > 0) {
+    const answers = await Promise.all(
+      routed
+        .slice(0, MAX_ROUTER_PROPS)
+        .map(
+          async (entry) =>
+            [entry.id, await get<LlamaCppProps>(`/props?model=${encodeURIComponent(entry.id)}`)] as const,
+        ),
+    );
+    probe.llamaModelProps = Object.fromEntries(answers);
+  }
 
   if (ollamaVersion.status === 200 && typeof ollamaVersion.body?.version === "string") {
     const [tags, ps] = await Promise.all([get<OllamaTagsResponse>("/api/tags"), get<OllamaPsResponse>("/api/ps")]);

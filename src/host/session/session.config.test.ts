@@ -17,6 +17,45 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+describe("compaction of a short conversation (live test, 2026-12-03)", () => {
+  it("Pi's 'Nothing to compact' is an info toast, not a failure", async () => {
+    const h = await createHarness();
+    h.conn.on("compact", () => {
+      throw new Error("Nothing to compact (session too small)");
+    });
+    expect(await h.session.handleIntent({ kind: "compact" })).toEqual({ ok: true, data: null });
+    expect(await h.session.handleIntent({ kind: "slash.run", name: "compact" })).toEqual({ ok: true, data: null });
+    expect(h.uiActions.filter((action) => action.t === "toast")).toEqual([
+      { t: "toast", toast: { level: "info", code: "nothingToCompact" } },
+      { t: "toast", toast: { level: "info", code: "nothingToCompact" } },
+    ]);
+  });
+
+  it("a finished manual compaction says so (its divider is usually far above the bottom)", async () => {
+    const h = await createHarness();
+    h.conn.on("compact", () => ({
+      summary: "s",
+      firstKeptEntryId: "e1",
+      tokensBefore: 12_550,
+      estimatedTokensAfter: 2_100,
+    }));
+    expect(await h.session.handleIntent({ kind: "compact" })).toEqual({ ok: true, data: null });
+    expect(h.uiActions.filter((action) => action.t === "toast")).toEqual([
+      { t: "toast", toast: { level: "info", code: "compacted", params: { before: 12_550, after: 2_100 } } },
+    ]);
+  });
+
+  it("other compaction errors still fail", async () => {
+    const h = await createHarness();
+    h.conn.on("compact", () => {
+      throw new Error("Compaction failed: the model returned nothing");
+    });
+    const result = await h.session.handleIntent({ kind: "compact" });
+    expect(result.ok).toBe(false);
+    expect(h.uiActions.filter((action) => action.t === "toast")).toEqual([]);
+  });
+});
+
 describe("F8: config changes wait for a running !command or manual compaction", () => {
   it("reloads only after the user's shell command has finished", async () => {
     const h = await createHarness();

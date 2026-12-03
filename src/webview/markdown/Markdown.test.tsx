@@ -119,6 +119,17 @@ describe("streaming render", () => {
   });
 });
 
+describe("line breaks", () => {
+  it("keeps a single newline as a line break (one number per line, Japanese lines without stray spaces)", () => {
+    const view = render("1\n2\n3\n\n一行目\n二行目");
+    const paragraphs = view.container.querySelectorAll("p");
+    expect(paragraphs).toHaveLength(2);
+    expect(paragraphs[0]?.querySelectorAll("br")).toHaveLength(2);
+    expect(paragraphs[1]?.querySelectorAll("br")).toHaveLength(1);
+    expect(paragraphs[1]?.textContent).toBe("一行目二行目");
+  });
+});
+
 describe("safety", () => {
   it("renders raw HTML as text, never as elements", () => {
     const view = render(EDGE_TEXTS.html ?? "");

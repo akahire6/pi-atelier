@@ -3,6 +3,7 @@
 
 import type { ToastVM } from "@shared/protocol/messages";
 import * as l10n from "@vscode/l10n";
+import { formatTokens } from "./format";
 import type { RequestErrorCode } from "./requests";
 
 /** What to tell the user when an intent failed. Never includes the raw `ReplyError.message`. */
@@ -30,7 +31,7 @@ export function requestErrorText(code: RequestErrorCode): string {
 }
 
 /** Title and raw detail for a host toast (`{ type: "ui", action: { t: "toast" } }`). */
-export function hostToastText(toast: ToastVM): { title: string; detail?: string } {
+export function hostToastText(toast: ToastVM, locale = "en"): { title: string; detail?: string } {
   const detail = toast.text;
   const withDetail = (title: string) => (detail ? { title, detail } : { title });
   switch (toast.code) {
@@ -61,6 +62,24 @@ export function hostToastText(toast: ToastVM): { title: string; detail?: string 
     }
     case "noVision":
       return withDetail(l10n.t("The current model cannot read images, so the image was not attached."));
+    case "compacted": {
+      const before = Number(toast.params?.before);
+      const after = Number(toast.params?.after);
+      if (Number.isFinite(before) && Number.isFinite(after)) {
+        return withDetail(
+          l10n.t(
+            "Compacted: the earlier conversation is now a summary (about {0} → {1} tokens).",
+            formatTokens(before, locale),
+            formatTokens(after, locale),
+          ),
+        );
+      }
+      return withDetail(l10n.t("Compacted: the earlier conversation is now a summary."));
+    }
+    case "nothingToCompact":
+      return withDetail(
+        l10n.t("Nothing to compact yet: the conversation is shorter than the part Pi always keeps as it is."),
+      );
     case undefined:
       return { title: detail ?? "" };
   }

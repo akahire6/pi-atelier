@@ -196,6 +196,105 @@ describe("classifyServer: llama.cpp", () => {
     ]);
     expect(res.warnings).toEqual([{ code: "router-mode" }, { code: "model-not-loaded", modelId: "b.gguf" }]);
   });
+
+  const QWEN_TEMPLATE =
+    "{%- if enable_thinking is defined and enable_thinking is false %}<think>\n\n</think>{% endif %}";
+
+  it("router mode: each loaded model is described by its own /props?model=<id>, not by the router's", () => {
+    const probe: ServerProbe = {
+      origin: "http://127.0.0.1:9931",
+      v1Models: ok({
+        data: [
+          { id: "qwen.gguf", status: { value: "loaded" } },
+          { id: "gemma.gguf", status: { value: "loaded" } },
+        ],
+      }),
+      // The router's own /props says nothing about a model.
+      llamaProps: ok({ role: "router", models_autoload: true }),
+      llamaModelProps: {
+        "qwen.gguf": ok({
+          default_generation_settings: { n_ctx: 65536 },
+          chat_template: QWEN_TEMPLATE,
+          chat_template_caps: { supports_tools: true },
+          modalities: { vision: false },
+        }),
+        "gemma.gguf": ok({ default_generation_settings: { n_ctx: 8192 }, modalities: { vision: true } }),
+      },
+    };
+    const res = classifyServer(probe);
+    if (res.status !== "ok") throw new Error("expected ok");
+    expect(res.router).toBe(true);
+    expect(res.models).toEqual([
+      expect.objectContaining({
+        id: "qwen.gguf",
+        reasoning: { mode: "chat-template" },
+        contextWindow: 65536,
+        tools: true,
+        vision: false,
+      }),
+      expect.objectContaining({ id: "gemma.gguf", reasoning: { mode: "none" }, contextWindow: 8192, vision: true }),
+    ]);
+  });
+
+  it("a router-shaped list with one model whose bare /props describes it (Strata) uses that /props", () => {
+    // Strata 0.1.59 copies llama.cpp's router fields (status, models_autoload) but serves one model.
+    const probe: ServerProbe = {
+      origin: "http://localhost:8001",
+      v1Models: ok({
+        data: [
+          {
+            id: "qwen3.8-flash",
+            status: { value: "loaded" },
+            meta: { n_ctx: 131072 },
+            architecture: { input_modalities: ["text", "image"] },
+          },
+        ],
+      }),
+      llamaProps: ok({
+        default_generation_settings: { n_ctx: 131072, params: { temperature: 1 } },
+        total_slots: 1,
+        chat_template: QWEN_TEMPLATE,
+        chat_template_caps: { supports_tools: true, supports_tool_calls: true, supports_preserve_reasoning: true },
+        modalities: { vision: true },
+        models_autoload: true,
+        model_path: "/models/qwen3.8-flash.gguf",
+      }),
+      llamaModelProps: { "qwen3.8-flash": notFound() },
+    };
+    const res = classifyServer(probe);
+    if (res.status !== "ok") throw new Error("expected ok");
+    expect(res.kind).toBe("llamacpp");
+    expect(res.models).toEqual([
+      {
+        id: "qwen3.8-flash",
+        vision: true,
+        reasoning: { mode: "chat-template" },
+        loaded: true,
+        tools: true,
+        contextWindow: 131072,
+        contextWindowSource: "runtime",
+      },
+    ]);
+  });
+
+  it("a router's bare /props is not applied to several models", () => {
+    const probe: ServerProbe = {
+      origin: "http://127.0.0.1:9931",
+      v1Models: ok({
+        data: [
+          { id: "a.gguf", status: { value: "loaded" } },
+          { id: "b.gguf", status: { value: "loaded" } },
+        ],
+      }),
+      llamaProps: ok({ default_generation_settings: { n_ctx: 4096 }, chat_template: QWEN_TEMPLATE }),
+    };
+    const res = classifyServer(probe);
+    if (res.status !== "ok") throw new Error("expected ok");
+    for (const model of res.models) {
+      expect(model.reasoning).toEqual({ mode: "none" });
+      expect(model.contextWindow).toBeUndefined();
+    }
+  });
 });
 
 describe("classifyServer: other servers", () => {

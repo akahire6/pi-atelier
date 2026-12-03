@@ -7,6 +7,7 @@
 | Pi compatibility | `npm run test:pi-compat` | The end-to-end suite once per Pi version (default: pinned and `latest`) |
 | Webview | `npm run test:webview` | Playwright on the dev harness |
 | **VS Code integration** | `npm run build && npm run test:integration` | A real VS Code window (this document) |
+| Live model | `npm run build && npm run test:live` | A real VS Code window and a **real** model server (below) |
 
 ## VS Code integration tests
 
@@ -115,6 +116,31 @@ Pi extensions (`node esbuild.mjs`, skip with `--no-build`) and runs the suite pe
 resolved matrix (version, source, executable) without running anything; `--no-install` fails instead of
 installing. `.github/workflows/pi-compat-nightly.yml` runs the default matrix and the integration tests on the
 latest Pi every night.
+
+## Live model smoke test
+
+`npm run test:live` (`.vscode-test.live.mjs`, `test/integration/live/`) uses the same isolated VS Code profile,
+workspace and Pi agent dir as the integration tests, but the chat talks to a real OpenAI-compatible server. It
+detects the server with the extension's own detection code, writes the `models.json` entry the extension would
+propose (a key is referenced as `!cat '<file>'`, never copied), and drives one chat tab through: a Japanese answer
+with thinking, read → edit approval → checkpoint, a denial with feedback, bash approval, a code rewind, plan mode
+and executing the plan, Brave web search (the key is typed into the extension's own input box), an MCP tool
+through Pi's built-in client (`test/mocks/fake-mcp.mjs`), an image, Stop, a queued follow-up and `/compact`.
+
+```bash
+npm run build
+PIA_LIVE_URL=http://127.0.0.1:8001 \
+PIA_LIVE_KEY_FILE=~/path/to/server-key.txt \
+PIA_LIVE_BRAVE_KEY_FILE=~/path/to/brave-key.txt \
+PIA_LIVE_REPORT=/tmp/pia-live/report.json \
+npm run test:live          # 10–20 min, depending on the model
+```
+
+Only `PIA_LIVE_URL` is needed (default `http://127.0.0.1:8001`); without `PIA_LIVE_BRAVE_KEY_FILE` the web
+scenario is skipped. A real model does not follow a script: the hard checks are about what the extension must do
+whatever the model says (nothing is written before approval, a denial's feedback is what the model receives, a
+rewind restores the files, plan mode writes nothing); what a capable model should do is a note in the report
+(`PIA_LIVE_REPORT`, with screenshots in `live-shots/` next to it), printed at the end as `[live] … note:`.
 
 ## Manual smoke checklist
 

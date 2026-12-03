@@ -179,6 +179,20 @@ describe("assistant row", () => {
     expect(view.container.querySelector('[data-row-id="a2"]')?.textContent).toContain("Stopped");
   });
 
+  it("leaves out the token counts of a stopped answer the server never reported", () => {
+    const view = mount(
+      readySnapshot("s", {
+        rows: [
+          userRow("u1", "Count"),
+          assistantRow("a1", [textBlock("1\n2\n3")], { status: "aborted", usage: { input: 0, output: 0 } }),
+        ],
+      }),
+    );
+    const row = view.container.querySelector('[data-row-id="a1"]');
+    expect(row?.textContent).toContain("Stopped");
+    expect(row?.textContent).not.toContain("0 in");
+  });
+
   it("shows model, tokens and speed in the footer", () => {
     const view = mount(scenario("stream-thinking-answer"));
     const footer = view.container.querySelector('[data-row-id="a1"] .pia-assistant__facts');

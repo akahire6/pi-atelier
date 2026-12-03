@@ -109,7 +109,8 @@ function Footer({ row }: { row: AssistantRowVM }) {
   const facts: string[] = [];
   if (density !== "focus") {
     if (row.model) facts.push(row.model.name ?? row.model.id);
-    if (row.usage) {
+    // A stopped or failed answer has no usage from the server: Pi reports zeros, which would read as a fact.
+    if (row.usage && (row.usage.input > 0 || row.usage.output > 0 || (row.usage.cacheRead ?? 0) > 0)) {
       facts.push(l10n.t("{0} in · {1} out", format.tokens(row.usage.input), format.tokens(row.usage.output)));
       if (row.usage.cacheRead) facts.push(l10n.t("{0} cached", format.tokens(row.usage.cacheRead)));
     }

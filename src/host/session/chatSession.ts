@@ -99,6 +99,8 @@ import { type OutgoingPrompt, Tray } from "./tray";
 /** How long a prompt may take to be accepted (an extension command answers only when it has finished). */
 const PROMPT_TIMEOUT_MS = 60 * 60 * 1000;
 const LONG_COMMAND_TIMEOUT_MS = 30 * 60 * 1000;
+/** Pi's `compact` error for a session shorter than `keepRecentTokens` (same text in Pi 1.0.2 … 1.7.0). */
+const NOTHING_TO_COMPACT = /Nothing to compact/i;
 /** More crashes than this within the window turn the footer notice into the blocking "crashed" panel. */
 const CRASH_LIMIT = 3;
 const CRASH_WINDOW_MS = 60_000;
@@ -1423,13 +1425,25 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     if (!ready.ok) return { ok: false, error: ready.error };
     this.compactRequests += 1;
     try {
-      await ready.connection.request(
+      const result = await ready.connection.request(
         "compact",
         instructions === undefined ? {} : { customInstructions: instructions },
         { timeoutMs: LONG_COMMAND_TIMEOUT_MS },
       );
+      // The divider lands before the first kept message, often far above the bottom: without a word here a manual
+      // compaction looks like nothing happened (live test, 2026-12-03). The toast offers to scroll to it.
+      const params: Record<string, number> = {};
+      if (typeof result?.tokensBefore === "number") params.before = result.tokensBefore;
+      if (typeof result?.estimatedTokensAfter === "number") params.after = result.estimatedTokensAfter;
+      this.uiAction({ t: "toast", toast: { level: "info", code: "compacted", params } });
       return done();
     } catch (error) {
+      // Not a failure: Pi keeps the last `keepRecentTokens` (20k by default) as they are, so a short conversation
+      // has nothing to summarize yet. Say so instead of "Something went wrong".
+      if (error instanceof Error && NOTHING_TO_COMPACT.test(error.message)) {
+        this.uiAction({ t: "toast", toast: { level: "info", code: "nothingToCompact" } });
+        return done();
+      }
       return errorReply(error);
     } finally {
       this.compactRequests -= 1;

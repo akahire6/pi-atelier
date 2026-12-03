@@ -4,7 +4,7 @@
 // Matches what Pi's built-in MCP client (@earendil-works/pi-mcp, protocol 2025-11-25) sends.
 //
 // Tools:
-//   lookup_note { key }        annotations.readOnlyHint = true
+//   lookup_note { key }        annotations { readOnlyHint: true, openWorldHint: false } (read-only for the policy)
 //   save_note   { key, text }  no annotations (so: not read-only, possibly destructive)
 //
 // Environment:

@@ -65,6 +65,21 @@ describe("probeServer + classifyServer against the mock personalities", () => {
     if (kind !== "generic") expect(classification.models[0]?.contextWindow).toBe(16_384);
   });
 
+  it("router mode: reads /props?model=<id> of each loaded model, as Pi's llama.cpp provider does", async () => {
+    const server = await mock({
+      personality: "llamacpp-router",
+      modelId: "qwen.gguf",
+      nCtx: 32_768,
+      caps: { chatTemplate: "{% if enable_thinking %}<think>{% endif %}", vision: true, reasoning: false },
+    });
+    const probe = await probeServer(server.url);
+    expect(Object.keys(probe.llamaModelProps ?? {})).toEqual(["qwen.gguf"]);
+    const classification = classifyServer(probe);
+    if (classification.status !== "ok") throw new Error("unreachable");
+    expect(classification.router).toBe(true);
+    expect(classification.models[0]).toMatchObject({ reasoning: { mode: "chat-template" }, vision: true });
+  });
+
   it("does not detect an unrelated JSON API (as on port 8000)", async () => {
     const server = await mock({ personality: "not-llm" });
     expect(classifyServer(await probeServer(server.url))).toEqual({ status: "not-model-server", httpStatus: 404 });

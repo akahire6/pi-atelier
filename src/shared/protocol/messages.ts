@@ -139,7 +139,11 @@ export type ToastCode =
   /** Some files were left alone because they changed outside the agent. params: files */
   | "rewindConflicts"
   /** The pasted image was rejected because the current model has no vision input. */
-  | "noVision";
+  | "noVision"
+  /** `/compact` or "Compact now" on a conversation Pi keeps whole anyway (shorter than `keepRecentTokens`). */
+  | "nothingToCompact"
+  /** A manual compaction finished. params: before (tokens), after (estimated tokens, when Pi reports it) */
+  | "compacted";
 
 /** One-off instructions to the webview that are not part of the model. */
 export type UiAction =

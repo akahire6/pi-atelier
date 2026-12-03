@@ -175,6 +175,29 @@ describe("platform: config and ui actions", () => {
     expect(platform.store.getState().local.draft.text).toBe("see @src/a.ts#L1-L5");
   });
 
+  it("a finished compaction toast offers to scroll to the divider", () => {
+    const snapshot = readySnapshot("s1", {
+      seq: 5,
+      rows: [
+        userRow("u1", "old"),
+        { kind: "compaction", id: "c1", ts: 1, reason: "manual", summary: "s", running: false },
+        userRow("u2", "kept"),
+      ],
+    });
+    const { platform, host } = createTestPlatform(snapshot);
+    const scrolled = vi.fn();
+    platform.uiActions.on("scrollToRow", scrolled);
+    host.emit({
+      type: "ui",
+      action: { t: "toast", toast: { level: "info", code: "compacted", params: { before: 12_550, after: 2_100 } } },
+    });
+    const toast = platform.toasts.store.getState().toasts.at(-1);
+    expect(toast).toMatchObject({ level: "info" });
+    expect(toast?.title).toContain("12.6K");
+    toast?.action?.run();
+    expect(scrolled).toHaveBeenCalledWith({ t: "scrollToRow", rowId: "c1" });
+  });
+
   it("shows host toasts with localized text and raw detail", () => {
     const { platform, host } = createTestPlatform(base());
     host.emit({ type: "ui", action: { t: "toast", toast: { level: "info", code: "extNotify", text: "Deployed" } } });

@@ -108,12 +108,14 @@ describe("transport", () => {
     const terminated = await stubborn.shutdown({ graceMs: 100, terminateMs: 2_000 });
     expect(terminated.signal).toBe("SIGTERM");
 
-    // Also ignores SIGTERM.
+    // Also ignores SIGTERM. It says so once the handler is installed: a fixed delay was not enough on a busy
+    // machine (Node had not started yet, so SIGTERM still killed it).
     const immortal = nodeTransport(
-      "process.stdin.resume(); process.stdin.on('end', () => {}); process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)",
+      "process.stdin.resume(); process.stdin.on('end', () => {}); process.on('SIGTERM', () => {}); " +
+        "process.stdout.write(JSON.stringify({ type: 'armed' }) + '\\n'); setInterval(() => {}, 1000)",
     );
-    // Give Node a moment to install the SIGTERM handler.
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    const armed = new Promise<void>((resolve) => immortal.onItem(() => resolve()));
+    await armed;
     const killed = await immortal.shutdown({ graceMs: 100, terminateMs: 200 });
     expect(killed.signal).toBe("SIGKILL");
   });

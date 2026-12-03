@@ -66,7 +66,10 @@ const blockMath: TokenizerExtension = {
   },
 };
 
-const marked = new Marked({ gfm: true, breaks: false });
+// `breaks`: a single newline is a line break, as in other chat UIs. Models put one item per line ("1\n2\n3") and
+// rarely wrap paragraphs; without it the lines run together, and Japanese gets a stray space at each one (live
+// test, 2026-12-03).
+const marked = new Marked({ gfm: true, breaks: true });
 marked.use(markedCjkFriendly(), { extensions: [blockMath, inlineMath] });
 
 /** Lexes `text` into top-level block tokens. `links` pre-seeds the reference map (defined earlier in the document). */

@@ -20,7 +20,7 @@ import { isRequestError, type RequestOptions, RequestTracker } from "./requests"
 import { createResourceCache, type ResourceCache } from "./resources";
 import { type ChatStoreApi, createChatStore, persistedOf } from "./store";
 import { observeTheme } from "./theme";
-import { createToastQueue, type ToastQueue } from "./toasts";
+import { createToastQueue, type ToastAction, type ToastQueue } from "./toasts";
 import { createUiActionBus, type UiActionBus } from "./uiActions";
 
 export interface PlatformOptions {
@@ -201,6 +201,15 @@ export function createPlatform(options: PlatformOptions): Platform {
     });
   };
 
+  /** "Show": scrolls to the newest compaction divider, which sits before the first kept message. */
+  const showCompaction = (): ToastAction => ({
+    label: l10n.t("Show"),
+    run: () => {
+      const row = store.getState().snapshot.rows.findLast((candidate) => candidate.kind === "compaction");
+      if (row) uiActions.emit({ t: "scrollToRow", rowId: row.id });
+    },
+  });
+
   const onUiAction = (action: UiAction) => {
     switch (action.t) {
       case "toast": {
@@ -211,11 +220,12 @@ export function createPlatform(options: PlatformOptions): Platform {
           showUndoToast();
           break;
         }
-        const text = hostToastText(toast);
+        const text = hostToastText(toast, store.getState().host.locale);
         toasts.show({
           level: toast.level,
           ...text,
           ...(toast.sticky === undefined ? {} : { sticky: toast.sticky }),
+          ...(toast.code === "compacted" ? { action: showCompaction() } : {}),
         });
         break;
       }

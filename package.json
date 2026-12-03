@@ -1202,6 +1202,7 @@
     "test:e2e": "vitest run --config vitest.e2e.config.mts",
     "test:pi-compat": "node scripts/pi-compat.mjs",
     "test:integration": "vscode-test",
+    "test:live": "vscode-test --config .vscode-test.live.mjs",
     "test:webview": "playwright test",
     "build": "node scripts/gen-manifest.mjs && node esbuild.mjs && vite build",
     "build:host": "node esbuild.mjs",

@@ -248,6 +248,11 @@ export interface ServerProbe {
   origin: string;
   v1Models: HttpProbe<OpenAiModelsResponse>;
   llamaProps?: HttpProbe<LlamaCppProps>;
+  /**
+   * llama.cpp router mode: `GET /props?model=<id>` of each loaded model, keyed by model id (as Pi's own llama.cpp
+   * provider reads them). The bare `/props` of a router describes the router, not a model.
+   */
+  llamaModelProps?: Record<string, HttpProbe<LlamaCppProps>>;
   ollamaVersion?: HttpProbe<OllamaVersionResponse>;
   ollamaTags?: HttpProbe<OllamaTagsResponse>;
   ollamaPs?: HttpProbe<OllamaPsResponse>;
@@ -353,27 +358,54 @@ function llamaReasoning(props: LlamaCppProps | undefined): ReasoningDetection {
   return { mode: "none" };
 }
 
+/** A `/props` answer that describes one loaded model (its template or its generation settings). */
+function describesModel(props: LlamaCppProps | undefined): props is LlamaCppProps {
+  if (!isRecord(props)) return false;
+  return (
+    isRecord(props.default_generation_settings) ||
+    isRecord(props.chat_template_caps) ||
+    typeof props.chat_template === "string"
+  );
+}
+
+/**
+ * The `/props` that describes `entry`: in router mode its own `/props?model=<id>`; a router-shaped server that
+ * lists one model and whose bare `/props` describes a model (servers that copy llama.cpp's router fields, for
+ * example Strata) uses that; a single-model server always uses the bare `/props`.
+ */
+function propsFor(
+  entry: OpenAiModelEntry,
+  entries: readonly OpenAiModelEntry[],
+  props: LlamaCppProps | undefined,
+  modelProps: Record<string, LlamaCppProps | undefined>,
+  router: boolean,
+): LlamaCppProps | undefined {
+  if (!router) return entries.length === 1 ? props : undefined;
+  const own = modelProps[entry.id];
+  if (describesModel(own)) return own;
+  return entries.length === 1 && describesModel(props) ? props : undefined;
+}
+
 function classifyLlamaCpp(
   entries: OpenAiModelEntry[],
   props: LlamaCppProps | undefined,
   router: boolean,
+  modelProps: Record<string, LlamaCppProps | undefined> = {},
 ): { models: DetectedModel[]; warnings: ModelWarning[] } {
   const warnings: ModelWarning[] = [];
   if (router) warnings.push({ code: "router-mode" });
-  const single = !router && entries.length === 1;
-  const settings = props?.default_generation_settings;
-  const reasoningFormat = settings?.params?.reasoning_format ?? settings?.reasoning_format;
-  const caps = props?.chat_template_caps;
 
   const models = entries.map((entry): DetectedModel => {
     const loaded = router ? entry.status?.value === "loaded" : true;
-    // /props describes the one loaded model, so it only applies to single-model servers.
-    const runtime = (single ? positiveInt(settings?.n_ctx) : undefined) ?? positiveInt(entry.meta?.n_ctx);
-    const reasoning: ReasoningDetection = single ? llamaReasoning(props) : { mode: "none" };
-    const vision =
-      (single && props?.modalities?.vision === true) ||
-      entry.architecture?.input_modalities?.includes("image") === true;
-    const tools = single ? (caps?.supports_tools ?? caps?.supports_tool_calls) : undefined;
+    // Only a /props that describes this very model says anything about its template, context and modalities.
+    const own = propsFor(entry, entries, props, modelProps, router);
+    const settings = own?.default_generation_settings;
+    const reasoningFormat = settings?.params?.reasoning_format ?? settings?.reasoning_format;
+    const caps = own?.chat_template_caps;
+    const runtime = positiveInt(settings?.n_ctx) ?? positiveInt(entry.meta?.n_ctx);
+    const reasoning: ReasoningDetection = own ? llamaReasoning(own) : { mode: "none" };
+    const vision = own?.modalities?.vision === true || entry.architecture?.input_modalities?.includes("image") === true;
+    const tools = own ? (caps?.supports_tools ?? caps?.supports_tool_calls) : undefined;
 
     const model: DetectedModel = { id: entry.id, vision, reasoning, loaded };
     if (runtime !== undefined) {
@@ -387,7 +419,7 @@ function classifyLlamaCpp(
     if (!loaded) warnings.push({ code: "model-not-loaded", modelId: entry.id });
     else if (runtime === undefined) warnings.push({ code: "context-unknown", modelId: entry.id });
     if (tools === false) warnings.push({ code: "no-tool-support", modelId: entry.id });
-    if (single && reasoning.mode !== "none" && reasoningFormat === "none") {
+    if (reasoning.mode !== "none" && reasoningFormat === "none") {
       warnings.push({ code: "reasoning-in-content", modelId: entry.id });
     }
     return model;
@@ -515,7 +547,9 @@ export function classifyServer(probe: ServerProbe): ServerClassification {
   const props = ok(probe.llamaProps);
   const router = entries.some((e) => isRecord(e.status) && typeof e.status.value === "string");
   if (isLlamaProps(props) || router) {
-    const { models, warnings } = classifyLlamaCpp(entries, isLlamaProps(props) ? props : undefined, router);
+    const modelProps: Record<string, LlamaCppProps | undefined> = {};
+    for (const [id, answer] of Object.entries(probe.llamaModelProps ?? {})) modelProps[id] = ok(answer);
+    const { models, warnings } = classifyLlamaCpp(entries, props, router, modelProps);
     return { status: "ok", kind: "llamacpp", router, models, warnings };
   }
   if (typeof ok(probe.ollamaVersion)?.version === "string") {

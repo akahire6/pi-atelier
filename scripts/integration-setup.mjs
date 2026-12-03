@@ -92,11 +92,16 @@ export function resolveVsCode() {
   return { version: "stable" };
 }
 
-/** Bundles the tests. Throws (and the run stops) when they do not compile. */
-export function buildTests() {
+/**
+ * Bundles the tests. Throws (and the run stops) when they do not compile.
+ * `entry` and `outfile` (relative to the repository) select another suite: the live suite uses them.
+ */
+export function buildTests({ entry = "test/integration/index.ts", outfile = TEST_BUNDLE } = {}) {
   esbuild.buildSync({
-    entryPoints: [path.join(REPO_ROOT, "test/integration/index.ts")],
-    outfile: TEST_BUNDLE,
+    entryPoints: [path.join(REPO_ROOT, entry)],
+    outfile: path.resolve(REPO_ROOT, outfile),
+    // jsonc-parser's "main" is a UMD build that requires files esbuild cannot see (as in esbuild.mjs).
+    mainFields: ["module", "main"],
     bundle: true,
     platform: "node",
     format: "cjs",
@@ -108,7 +113,7 @@ export function buildTests() {
     // Provided by the extension host / resolved from the repository's node_modules at run time.
     external: ["vscode", "mocha", "playwright-core"],
   });
-  return TEST_BUNDLE;
+  return path.resolve(REPO_ROOT, outfile);
 }
 
 /**
@@ -116,7 +121,7 @@ export function buildTests() {
  * The mock model server is started by the tests themselves (inside the extension host, port 0), which then
  * rewrite models.json with its address; until then models.json points at a closed port.
  */
-export function createSandbox({ vscodeExecutable } = {}) {
+export function createSandbox({ vscodeExecutable, userSettings = {} } = {}) {
   const piPath = piBinPath();
   const piVersion = piVersionOf(piPath);
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pia-it-")));
@@ -141,7 +146,7 @@ export function createSandbox({ vscodeExecutable } = {}) {
   assertNotRealPiHome(layout.agentDir);
   assertNotRealPiHome(layout.workspace);
 
-  writeProfile(layout);
+  writeProfile(layout, undefined, userSettings);
   fs.writeFileSync(path.join(layout.workspace, "notes.txt"), "hello from the integration workspace\n");
   // The workspace settings carry a marker the tests use to prove that a workspace value of the machine-scoped
   // `piAtelier.pi.*` settings is ignored.
@@ -173,8 +178,9 @@ function piEnvOf(layout) {
  *
  * @param {{ userDataDir: string, agentDir: string, home: string, piPath: string }} layout
  * @param {string} [baseUrl] the mock model (rewritten by the tests once the mock server listens)
+ * @param {Record<string, unknown>} [userSettings] extra VS Code user settings of the profile
  */
-export function writeProfile(layout, baseUrl = "http://127.0.0.1:9/v1") {
+export function writeProfile(layout, baseUrl = "http://127.0.0.1:9/v1", userSettings = {}) {
   // Pi: a mock provider and quick retries.
   writeJson(path.join(layout.agentDir, "models.json"), {
     providers: {
@@ -222,6 +228,7 @@ export function writeProfile(layout, baseUrl = "http://127.0.0.1:9/v1") {
     "extensions.autoUpdate": false,
     "telemetry.telemetryLevel": "off",
     "git.enabled": false,
+    ...userSettings,
   });
 }
 
