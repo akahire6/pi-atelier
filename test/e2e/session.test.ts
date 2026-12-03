@@ -980,3 +980,46 @@ describe("security review regressions on the real Pi", () => {
     r.mirror.expectInSync();
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// 2026-12-03 security audit (.tmp/security-audit, not committed): the PoCs of A-1, A-2 and A-3 on the real Pi.
+// ---------------------------------------------------------------------------------------------------------
+
+describe("audit A-1: whitespace bash does not split on (Ask mode, no rules)", () => {
+  const NBSP = String.fromCharCode(0xa0);
+
+  for (const [name, attack] of [
+    ["CR", "ls\r#; touch pwned-marker"],
+    ["NBSP", `ls${NBSP}#; touch pwned-marker`],
+  ] as const) {
+    it(`ls<${name}>#; touch pwned-marker shows a card that names the hidden character; denied, nothing runs`, async () => {
+      const r = await rig({ files: { "README.md": "hello\n" } });
+      const marker = path.join(r.sandbox.cwd, "pwned-marker");
+      server.enqueue([toolCall("bash", { command: attack }, { id: "call_a1" })], [text("done")]);
+      await send(r, "Look around the project.");
+      const card = await until("the approval card", () => r.session.snapshot().approvals[0]);
+      expect(card).toMatchObject({ kind: "bash", toolCallId: "call_a1", command: attack });
+      expect(card.reasons).toContain("hiddenCharacters");
+      expect(card.suggestedRules).toEqual([]);
+      expect(fs.existsSync(marker)).toBe(false);
+      await r.session.handleIntent({ kind: "approval.resolve", id: card.id, decision: "deny" });
+      const snap = await settled(r);
+      expect(toolOf(snap, "call_a1").phase).toBe("denied");
+      expect(fs.existsSync(marker)).toBe(false);
+      r.mirror.expectInSync();
+    });
+  }
+
+  it("control: `ls; touch control-marker` shows a card; denying it leaves no marker", async () => {
+    const r = await rig();
+    server.enqueue([toolCall("bash", { command: "ls; touch control-marker" }, { id: "call_ctl" })], [text("ok")]);
+    await send(r, "Look around the project.");
+    const card = await until("the approval card", () => r.session.snapshot().approvals[0]);
+    expect(card).toMatchObject({ kind: "bash", toolCallId: "call_ctl" });
+    await r.session.handleIntent({ kind: "approval.resolve", id: card.id, decision: "deny" });
+    const snap = await settled(r);
+    expect(toolOf(snap, "call_ctl").phase).toBe("denied");
+    expect(fs.existsSync(path.join(r.sandbox.cwd, "control-marker"))).toBe(false);
+    r.mirror.expectInSync();
+  });
+});

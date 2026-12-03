@@ -413,6 +413,10 @@ can save the previous content before the write.
 
 **Bash rules** match by prefix. If the command contains `;`, `&`, `|`, `$(`, backticks, `<`, `>` or a
 newline, split it and require every segment to match; command substitution and redirection always ask.
+Words are split on space, tab and newline only, as bash does. A line holding invisible characters (controls other
+than tab and newline, format characters such as bidi controls and zero-width characters, line separators, or an
+unusual space outside quotes) always asks (`BashAnalysis.hiddenCharacters`, reason `hiddenCharacters`), and the
+cards show those characters as `⟨U+XXXX⟩` labels (security audit 2026-12-03, A-1 and C-1).
 State in the UI and the README that this is a convenience, not a security boundary.
 
 ### 5.4 Several calls at once

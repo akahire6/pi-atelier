@@ -19,6 +19,7 @@ import {
   type RuleMatcher,
   type RuleSuggestion,
   readToolPath,
+  splitBashCommand,
   suggestRules,
   type ToolAnnotations,
   toRule,
@@ -543,6 +544,8 @@ export function approvalKind(request: ApprovalRequest): ApprovalKind {
 
 function reasonsFor(code: DecisionCode, request: ApprovalRequest, hints: ToolHints | undefined): ApprovalReason[] {
   const reasons: ApprovalReason[] = [];
+  const shell =
+    request.toolClass === "shell" && request.command !== undefined ? splitBashCommand(request.command) : undefined;
   switch (code) {
     case "outsideWorkspace":
       reasons.push("outsideWorkspace");
@@ -551,7 +554,7 @@ function reasonsFor(code: DecisionCode, request: ApprovalRequest, hints: ToolHin
       reasons.push("protectedPath");
       break;
     case "complexCommand":
-      reasons.push("mode", "shellSyntax");
+      reasons.push("mode");
       break;
     case "urlUnseen":
       reasons.push("modelBuiltUrl");
@@ -566,6 +569,14 @@ function reasonsFor(code: DecisionCode, request: ApprovalRequest, hints: ToolHin
       break;
     default:
       reasons.push("mode");
+  }
+  // Invisible characters first: the user must look at the revealed command before anything else (audit A-1, C-1).
+  if (shell?.hiddenCharacters) reasons.push("hiddenCharacters");
+  if (code === "complexCommand" && shell !== undefined) {
+    const { hasSubstitution, hasRedirection, hasBackground, hasGrouping, unbalanced } = shell;
+    if (hasSubstitution || hasRedirection || hasBackground || hasGrouping || unbalanced) reasons.push("shellSyntax");
+  } else if (code === "complexCommand") {
+    reasons.push("shellSyntax");
   }
   if (request.textPath !== undefined) reasons.push("linkedPath");
   if (request.toolClass === "unknown") reasons.push("unknownTool");

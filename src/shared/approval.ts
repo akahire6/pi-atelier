@@ -11,6 +11,7 @@
 // Bash rules are a convenience, not a security boundary: a shell command can do anything, and the
 // lexical analysis below only decides when it is reasonable to stop asking.
 
+import { hasHiddenCharacters, isUnusualSpace } from "@shared/hiddenChars";
 import type { PermissionMode, ToolCallId, ToolKind } from "@shared/protocol/common";
 
 // ---------------------------------------------------------------------------------------------
@@ -642,12 +643,26 @@ export interface BashAnalysis {
   hasGrouping: boolean;
   /** A quote is never closed. */
   unbalanced: boolean;
+  /**
+   * Holds a character a reader cannot see or that bash reads differently from how it looks: a control character
+   * other than tab and newline (`\r`, `\v`, `\f`, …), a format character (bidirectional controls, zero-width
+   * characters, the BOM), a line separator, or an unusual space (NBSP, U+3000, …) outside quotes. Bash splits words
+   * on space, tab and newline only, so such a line is never judged by its look (security audit A-1, C-1).
+   */
+  hiddenCharacters: boolean;
   /** Rules must not auto-approve this command: it cannot be judged segment by segment. */
   alwaysAsk: boolean;
 }
 
 const REDIRECT_OPERATOR = /^(&>>|&>|>>|>\||>&|<<<|<<-?|<&|<>|>|<)/;
-const WORD_END = "(?=$|[\\s;|&()<>])";
+/** Bash's blanks: space and tab, and the newline that ends a command. Nothing else separates words. */
+const BASH_BLANK = /[ \t\n]/;
+const WORD_END = "(?=$|[ \\t\\n;|&()<>])";
+
+/** `text` without leading and trailing bash blanks (`String.prototype.trim` also drops `\r`, NBSP, U+2028, …). */
+function trimBlanks(text: string): string {
+  return text.replace(/^[ \t\n]+|[ \t\n]+$/g, "");
+}
 const DEV_NULL_TARGET = new RegExp(`^[ \\t]*/dev/null${WORD_END}`);
 const FD_TARGET = new RegExp(`^(?:\\d+|-)${WORD_END}`);
 
@@ -664,10 +679,11 @@ export function splitBashCommand(command: string): BashAnalysis {
   let hasRedirection = false;
   let hasBackground = false;
   let hasGrouping = false;
+  let unusualSpace = false;
   let wordStart = true;
 
   const flush = () => {
-    const segment = current.trim();
+    const segment = trimBlanks(current);
     if (segment !== "") segments.push(segment);
     current = "";
     wordStart = true;
@@ -697,6 +713,7 @@ export function splitBashCommand(command: string): BashAnalysis {
       continue;
     }
 
+    if (isUnusualSpace(c)) unusualSpace = true; // outside quotes: looks like a blank, is part of a word
     if (c === "\\") {
       if (next === "\n") {
         i += 2; // line continuation
@@ -774,15 +791,16 @@ export function splitBashCommand(command: string): BashAnalysis {
     }
     if (c === "(" || c === ")") {
       hasGrouping = true;
-    } else if (c === "{" && wordStart && (next === "" || /\s/.test(next))) {
+    } else if (c === "{" && wordStart && (next === "" || BASH_BLANK.test(next))) {
       hasGrouping = true;
     }
     current += c;
-    wordStart = /\s/.test(c);
+    wordStart = BASH_BLANK.test(c);
     i += 1;
   }
   const unbalanced = quote !== undefined;
   flush();
+  const hiddenCharacters = unusualSpace || hasHiddenCharacters(command);
 
   return {
     segments,
@@ -791,7 +809,8 @@ export function splitBashCommand(command: string): BashAnalysis {
     hasBackground,
     hasGrouping,
     unbalanced,
-    alwaysAsk: hasSubstitution || hasRedirection || hasBackground || hasGrouping || unbalanced,
+    hiddenCharacters,
+    alwaysAsk: hasSubstitution || hasRedirection || hasBackground || hasGrouping || unbalanced || hiddenCharacters,
   };
 }
 
@@ -918,7 +937,7 @@ export function shellWords(segment: string): ShellWord[] | undefined {
   while (i < segment.length) {
     const c = segment.charAt(i);
     const next = segment.charAt(i + 1);
-    if (c === " " || c === "\t" || c === "\n" || c === "\r") {
+    if (c === " " || c === "\t" || c === "\n") {
       finish();
       i += 1;
       continue;
@@ -2512,10 +2531,10 @@ export interface Decision {
 }
 
 function commandMatches(matcher: RuleMatcher, text: string): boolean {
-  const value = text.trim();
-  if (matcher.kind === "bashExact") return value === matcher.command.trim();
+  const value = trimBlanks(text);
+  if (matcher.kind === "bashExact") return value === trimBlanks(matcher.command);
   if (matcher.kind === "bashPrefix") {
-    const prefix = matcher.prefix.trim();
+    const prefix = trimBlanks(matcher.prefix);
     return prefix !== "" && (value === prefix || value.startsWith(`${prefix} `) || value.startsWith(`${prefix}\t`));
   }
   return false;

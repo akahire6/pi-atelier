@@ -22,6 +22,7 @@
 // argument and result stays one click away. Open / closed follows the density (./density) until the user toggles
 // it (`useExpanded`, persisted). The card scrolls into view when its approval is selected in the dock.
 
+import { revealHiddenText } from "@shared/hiddenChars";
 import type { Density } from "@shared/protocol/messages";
 import type { RowId, ToolCallVM } from "@shared/protocol/viewmodel";
 import * as l10n from "@vscode/l10n";
@@ -112,8 +113,9 @@ function PhaseIndicator({ call }: { call: ToolCallVM }) {
 
 function headerTitle(call: ToolCallVM): string {
   if (call.kind === "bash") {
+    // Invisible characters become labels here too: bidi controls must not reorder the title (audit C-1).
     const command = bashCommand(call);
-    return command === undefined ? call.title : `$ ${command}`;
+    return revealHiddenText(command === undefined ? call.title : `$ ${command}`);
   }
   return call.title;
 }
@@ -126,7 +128,7 @@ function ToolHeader({ call }: { call: ToolCallVM }) {
     <>
       <Codicon name={kindIcon(call.kind)} className="pia-tool__icon" />
       <span className="pia-tool__heading">
-        <span className="pia-tool__title pia-truncate" title={call.title}>
+        <span className="pia-tool__title pia-truncate" title={revealHiddenText(call.title)}>
           {headerTitle(call)}
         </span>
         {call.meta && <span className="pia-tool__meta">{call.meta}</span>}

@@ -13,6 +13,7 @@ export { Kbd, type KbdProps } from "./Kbd";
 export { LiveRegions, VisuallyHidden } from "./LiveRegions";
 export { Menu, type MenuItemProps, type MenuPopupProps } from "./Menu";
 export { Popover, type PopoverPopupProps } from "./Popover";
+export { RevealedText } from "./RevealedText";
 export { Spinner, type SpinnerProps } from "./Spinner";
 export { Tabs } from "./Tabs";
 export { TextArea, TextInput } from "./TextInput";

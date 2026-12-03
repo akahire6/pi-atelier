@@ -7,7 +7,7 @@ import * as l10n from "@vscode/l10n";
 import { type Ref, useId, useMemo } from "react";
 import { createCompositionGuard, matchesChord, useHostInfo } from "../platform";
 import { DiffView } from "../tools";
-import { Badge, Button, Codicon, IconButton, Kbd, Menu, Spinner, TextInput } from "../ui";
+import { Badge, Button, Codicon, IconButton, Kbd, Menu, RevealedText, Spinner, TextInput } from "../ui";
 import {
   allowRuleLabel,
   approvalKindIcon,
@@ -91,7 +91,7 @@ function Target({ approval, id }: { approval: ApprovalVM; id: string }) {
     case "bash":
       return (
         <span id={id} className="pia-approval__target pia-sr-only">
-          {approval.command ?? approval.title}
+          <RevealedText text={approval.command ?? approval.title} />
         </span>
       );
     case "webFetch":
@@ -125,7 +125,8 @@ function Body({ approval, onOpenDiff }: { approval: ApprovalVM; onOpenDiff: () =
           <span className="pia-approval__prompt" aria-hidden="true">
             ${" "}
           </span>
-          {approval.command ?? approval.title}
+          {/* Invisible characters are shown as labels: the user approves exactly what runs (audit C-1). */}
+          <RevealedText text={approval.command ?? approval.title} />
         </pre>
         {approval.cwd && <div className="pia-muted pia-approval__cwd">{l10n.t("in {0}", approval.cwd)}</div>}
       </div>

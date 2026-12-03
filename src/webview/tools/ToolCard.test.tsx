@@ -280,6 +280,25 @@ describe("bash", () => {
   });
 });
 
+describe("bash: invisible characters (audit C-1)", () => {
+  it("shows them as labels in the header and in the command, and copies the raw text", () => {
+    const rlo = String.fromCharCode(0x202e);
+    const nbsp = String.fromCharCode(0xa0);
+    const command = `ls${nbsp}#; touch m ${rlo}x`;
+    const call = toolCall("hc", "bash", "bash", { title: command, args: { command } });
+    const view = renderCall(call, "verbose");
+    const el = card(view, "hc");
+    const title = el.querySelector(".pia-tool__title")?.textContent ?? "";
+    expect(title).toBe("$ ls⟨U+00A0⟩#; touch m ⟨U+202E⟩x");
+    expect(el.querySelector(".pia-tool__title")?.getAttribute("title")).toBe("ls⟨U+00A0⟩#; touch m ⟨U+202E⟩x");
+    open(el);
+    const shown = el.querySelector(".pia-tool__command pre")?.textContent ?? "";
+    expect(shown).toBe("$ ls⟨U+00A0⟩#; touch m ⟨U+202E⟩x");
+    expect(shown.includes(rlo) || shown.includes(nbsp)).toBe(false);
+    expect(el.querySelectorAll(".pia-tool__command .pia-hidden-char")).toHaveLength(2);
+  });
+});
+
 describe("edit / write", () => {
   it("renders the diff with old / new line numbers and +/− markers", () => {
     const view = render(runScenario(scenario("edit-approval")), "a1", "t1");

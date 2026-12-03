@@ -2,7 +2,7 @@
 // truncation notice with a link to the full output file.
 
 import * as l10n from "@vscode/l10n";
-import { Badge } from "../../ui";
+import { Badge, RevealedText } from "../../ui";
 import { BodyGate, useBodyBlocks } from "../BodyLoader";
 import { argString, type CardBodyProps, CopyButton, Note, StreamingArgs, useOpenFile } from "../common";
 import { blocksText } from "../parse";
@@ -31,7 +31,7 @@ export function BashCard({ call }: CardBodyProps) {
             <span className="pia-tool__prompt" aria-hidden="true">
               ${" "}
             </span>
-            {command}
+            <RevealedText text={command} />
           </pre>
           <CopyButton text={command} label={l10n.t("Copy command")} />
         </div>

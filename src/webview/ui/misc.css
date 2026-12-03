@@ -102,6 +102,22 @@ body.vscode-reduce-motion .codicon-modifier-spin {
   text-align: center;
 }
 
+/* --- RevealedText: invisible characters made visible (security audit C-1) ------------------- */
+
+.pia-hidden-char {
+  display: inline;
+  margin: 0 1px;
+  padding: 0 2px;
+  border: 1px solid var(--pia-warning-border);
+  border-radius: 3px;
+  background: var(--pia-warning-bg);
+  color: var(--pia-warning);
+  font-size: 0.85em;
+  /* The label itself must never be reordered or hidden by the characters around it. */
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+
 /* --- TextInput ------------------------------------------------------------------------------- */
 
 .pia-input {

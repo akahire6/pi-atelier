@@ -234,3 +234,37 @@ describe("open.file (S13)", () => {
     expect(await h.intent({ kind: "open.file", path: "src/a.ts" })).toMatchObject({ ok: true });
   });
 });
+
+describe("hidden characters in a shell command (2026-12-03 audit A-1, C-1)", () => {
+  const ch = (code: number) => String.fromCharCode(code);
+  const [RLO, LRI, PDI, PDF] = [ch(0x202e), ch(0x2066), ch(0x2069), ch(0x202c)];
+  // Shown as `$ X= #ls -la touch c1-pwned.marker; Y=` in a bidi-aware view; bash runs `touch c1-pwned.marker`.
+  const bidi = `X=${RLO}${LRI} touch c1-pwned.marker; Y=${PDI}${LRI} #ls -la${PDI}${PDF}`;
+
+  it("asks, says why, offers no standing rule, and hands the raw text to the view (which reveals it)", async () => {
+    const h = await createHarness();
+    for (const [id, command] of [
+      ["h1", bidi],
+      ["h2", `ls${ch(0xa0)}#; touch marker`],
+    ] as const) {
+      await oneCall(h, id, "bash", { command });
+      const gate = h.bridge.gate({ toolCallId: id, tool: "bash", input: { command } });
+      expect(gate.reply0).toBeUndefined();
+      expect(h.snap.approvals.at(-1)).toMatchObject({
+        command,
+        reasons: ["mode", "hiddenCharacters"],
+        suggestedRules: [],
+      });
+    }
+    // Other shell syntax next to a hidden character still says so.
+    const both = `ls${ch(0x200b)} > out.txt`;
+    await oneCall(h, "h3", "bash", { command: both });
+    h.bridge.gate({ toolCallId: "h3", tool: "bash", input: { command: both } });
+    expect(h.snap.approvals.at(-1)?.reasons).toEqual(["mode", "hiddenCharacters", "shellSyntax"]);
+    // Untrusted workspaces ask anyway; the reason is still shown.
+    const untrusted = await createHarness({ trusted: false });
+    await oneCall(untrusted, "u1", "bash", { command: bidi });
+    untrusted.bridge.gate({ toolCallId: "u1", tool: "bash", input: { command: bidi } });
+    expect(untrusted.snap.approvals.at(-1)?.reasons).toEqual(["untrustedWorkspace", "hiddenCharacters"]);
+  });
+});

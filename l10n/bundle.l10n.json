@@ -571,6 +571,8 @@
   "in use": "in use",
   "Install Pi, or set the path of the pi executable.": "Install Pi, or set the path of the pi executable.",
   "Installed as {0}.": "Installed as {0}.",
+  "Invisible character {0}": "Invisible character {0}",
+  "Invisible characters: what runs may differ from what you see": "Invisible characters: what runs may differ from what you see",
   "Its settings.yml must list \"json\" in search.formats.": "Its settings.yml must list \"json\" in search.formats.",
   "Jump to latest": "Jump to latest",
   "Keep checkpoints of edited files": "Keep checkpoints of edited files",

@@ -158,7 +158,8 @@ The mode decides what Pi may do without asking. Choose it from the pill at the b
 - **Read-only commands** run without asking in Ask, Auto-edit and Plan when everything they read is in the workspace
   and not a secret: `ls`, `cat`, `head`, `grep`/`rg`, `find` (without `-exec`/`-delete`), `git status`/`log`/`diff`
   and the like, piped together, optionally after `cd` to the workspace itself. Anything else asks: another `cd`, a
-  redirect into a file, command substitution, `env`, a path outside the workspace. These commands do not mark a
+  redirect into a file, command substitution, `env`, a path outside the workspace, or invisible characters (control
+  characters, bidirectional or zero-width characters, unusual spaces), which approval cards show as `⟨U+202E⟩`. These commands do not mark a
   checkpoint as incomplete. To approve every shell command in Ask and Auto-edit, turn off
   `piAtelier.approval.autoAllowReadOnlyShell` (Plan mode keeps running read-only commands).
 - `web_fetch` asks before it opens a URL the model made up (one that did not come from you or a search result), and

@@ -11,6 +11,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - New setting `piAtelier.approval.autoAllowReadOnlyShell` (user settings only, on by default): turn it off to approve
   every shell command in Ask and Auto-edit. The approval policy now receives its switches from the host; before, the
   read-only shortcut could not be turned off. Plan mode is not affected.
+- Shell commands are split on space, tab and newline only, as bash does. A command that holds invisible characters
+  (`\r`, `\v`, `\f`, other control characters, bidirectional and zero-width characters, the BOM, line separators,
+  or an unusual space such as NBSP outside quotes) is never auto-approved, never matched by an allow rule, and is
+  refused in Plan mode. Before, `ls<CR>#; touch x` ran without asking. Approval and tool cards show such characters
+  as visible labels (`⟨U+202E⟩`) and the card says why it asks.
 
 ## [0.1.0] - Unreleased
 

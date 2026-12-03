@@ -89,6 +89,26 @@ describe("ApprovalDock: rendering", () => {
     expect(byText(el ?? document, "button", "Open diff")).toBeUndefined();
   });
 
+  it("reveals invisible characters in a command instead of letting them reorder it (audit C-1)", () => {
+    const ch = (code: number) => String.fromCharCode(code);
+    const [RLO, LRI, PDI, PDF] = [ch(0x202e), ch(0x2066), ch(0x2069), ch(0x202c)];
+    const command = `X=${RLO}${LRI} touch c1-pwned.marker; Y=${PDI}${LRI} #ls -la${PDI}${PDF}`;
+    const hidden = approval("ap9", "t-ap9", "bash", command, {
+      command,
+      reasons: ["mode", "hiddenCharacters"],
+      suggestedRules: [],
+    });
+    const view = mount(readySnapshot("t", { approvals: [hidden] }));
+    const el = card(view);
+    const shown = el?.querySelector(".pia-approval__command")?.textContent ?? "";
+    for (const c of [RLO, LRI, PDI, PDF]) expect(shown.includes(c)).toBe(false);
+    expect(shown).toBe("$ X=⟨U+202E⟩⟨U+2066⟩ touch c1-pwned.marker; Y=⟨U+2069⟩⟨U+2066⟩ #ls -la⟨U+2069⟩⟨U+202C⟩");
+    expect(el?.querySelectorAll(".pia-approval__command .pia-hidden-char")).toHaveLength(6);
+    // The screen-reader target too.
+    expect(el?.querySelector(".pia-approval__target")?.textContent?.includes(RLO)).toBe(false);
+    expect(el?.textContent).toContain("Invisible characters: what runs may differ from what you see");
+  });
+
   it("shows the parent call of a nested approval and the 1/3 pager", () => {
     const scenario = getScenario("multi-approval");
     if (!scenario) throw new Error("fixture");

@@ -639,7 +639,12 @@ export type ApprovalReason =
   | "privateAddress"
   | "untrustedWorkspace"
   /** The path leads through a symbolic link somewhere the written path does not show (`realPath`). */
-  | "linkedPath";
+  | "linkedPath"
+  /**
+   * The shell command holds invisible characters (bidirectional controls, zero-width characters, `\r`, unusual
+   * spaces): what bash runs can differ from how the command looks. The card shows them as visible labels.
+   */
+  | "hiddenCharacters";
 
 export interface ApprovalVM {
   id: ApprovalId;
