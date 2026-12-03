@@ -11,6 +11,7 @@ import {
   BRIDGE_READ_ONLY_TOOLS,
   bridgeAutoAllows,
   extractUrlKeys,
+  mayTouchDisk,
   noDecisionReason,
   type PathInfo,
   READ_PATH_TOOLS,
@@ -89,7 +90,7 @@ import { SessionHistory } from "./intents/history";
 import { BUILTIN_COMMANDS, isThinkingLevel, slashCommands, sortLevels, toModelVM } from "./models";
 import { carryNotices } from "./notices";
 import { type QueuedImage, QueueTracker, takeQueue } from "./queue";
-import { nodeFsView, realPathOf } from "./realPath";
+import { guardFsView, nodeFsView, realPathOf } from "./realPath";
 import { RuleStore } from "./rules";
 import { RunTracker } from "./run";
 import { SnapshotStore } from "./store";
@@ -236,7 +237,13 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       paths,
       store: this.store,
       run: this.run,
-      readFile: internals.readFile ?? readPreviewFile,
+      // Before approval: never open a network or device path outside the workspace (security audit B-1).
+      readFile:
+        internals.readFile ??
+        ((abs) =>
+          mayTouchDisk(abs, { workspaceFolders: this.workspaceFolders() })
+            ? readPreviewFile(abs)
+            : Promise.resolve(undefined)),
       onAssistantEnd: (message) => this.onAssistantEnd(message),
       onToolEnd: (event) => this.onToolEnd(event),
     });
@@ -254,8 +261,9 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       workspaceFolders: () => this.workspaceFolders(),
       readRoots: () => this.deps.piReadRoots?.() ?? [],
       protectedGlobs: hostProtectedGlobs(this.home),
-      realPath: realPathOf,
-      fs: nodeFsView,
+      // The shared policy never touches a network path outside the workspace; these guards hold even if it did.
+      realPath: (p) => (mayTouchDisk(p, { workspaceFolders: this.workspaceFolders() }) ? realPathOf(p) : undefined),
+      fs: guardFsView(nodeFsView, (p) => mayTouchDisk(p, { workspaceFolders: this.workspaceFolders() })),
       apply: (deltas) => this.store.apply(deltas),
       mode: () => this.store.current.mode,
       workspaceTrusted: () => this.deps.isWorkspaceTrusted(),

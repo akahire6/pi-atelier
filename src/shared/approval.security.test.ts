@@ -564,3 +564,130 @@ describe("A-7: recursive searches, globs, git objects and the grep tool reach se
     expect(judgeOn(blind, "grep", { pattern: "x", path: "src" })).toBe("ask/protectedPath");
   });
 });
+
+describe("B-1: Windows network and device paths are never touched before approval", () => {
+  const CWD = "C:/work/app";
+  const INPUTS = [
+    "\\\\attacker.example\\share\\x.txt",
+    "//attacker.example/share/x.txt",
+    "file://attacker.example/share/x.txt",
+    "\\\\?\\UNC\\attacker.example\\share\\x.txt",
+    "\\\\attacker.example@SSL@443\\DavWWWRoot\\x.txt",
+    "\\\\.\\pipe\\x",
+  ];
+
+  /** A context that records every disk access the policy makes. */
+  function recording(cwd = CWD, folders = [cwd]): { ctx: RequestContext; touched: string[] } {
+    const touched: string[] = [];
+    const disk: FsView = {
+      kind: (p) => {
+        touched.push(`kind:${p}`);
+        return undefined;
+      },
+      list: (p) => {
+        touched.push(`list:${p}`);
+        return undefined;
+      },
+      readText: (p) => {
+        touched.push(`readText:${p}`);
+        return undefined;
+      },
+    };
+    const realPath = (p: string) => {
+      touched.push(`realPath:${p}`);
+      return p;
+    };
+    return { ctx: { cwd, home: "C:/Users/dev", workspaceFolders: folders, realPath, fs: disk }, touched };
+  }
+  const network = (touched: string[]) => touched.filter((t) => /:(\/\/|\\\\)/.test(t));
+
+  it("file tools on a network path: no disk access, refused in every mode", () => {
+    for (const raw of INPUTS) {
+      for (const [toolName, input] of [
+        ["write", { path: raw, content: "x" }],
+        ["edit", { path: raw, edits: [] }],
+        ["read", { path: raw }],
+        ["ls", { path: raw }],
+        ["grep", { pattern: "x", path: raw }],
+        ["find", { pattern: "*", path: raw }],
+      ] as const) {
+        const { ctx: c, touched } = recording();
+        const request = createApprovalRequest({ toolCallId: "t", toolName, input }, c);
+        expect({ raw, toolName, touched: network(touched) }).toEqual({ raw, toolName, touched: [] });
+        for (const mode of ["ask", "acceptEdits", "plan", "auto"] as const) {
+          const d = decide(request, { mode, rules: [], workspaceTrusted: true });
+          expect({ raw, toolName, mode, d: fmt(d) }).toEqual({ raw, toolName, mode, d: "deny/networkPath" });
+        }
+        expect(bridgeAutoAllows("readOnly", toolName, true, input, c)).toBe(false);
+      }
+    }
+  });
+
+  it("shell lines that name a network path ask, without touching it", () => {
+    const { ctx: c, touched } = recording();
+    for (const command of [
+      "cat //attacker.example/share/x.txt",
+      "ls //attacker.example/share/*",
+      "cat a/../../..//attacker/s/x",
+      "cd //attacker.example/share && ls",
+      "git -C //attacker.example/share status",
+      "grep -r x //attacker.example/share",
+    ]) {
+      const request = createApprovalRequest({ toolCallId: "t", toolName: "bash", input: { command } }, c);
+      expect(fmt(decide(request, { mode: "ask", rules: [], workspaceTrusted: true }))).toMatch(/^ask\//);
+    }
+    expect(network(touched)).toEqual([]);
+  });
+
+  it("control: a workspace on a network share works as before inside it", () => {
+    // VS Code gives a share's folder in Windows form.
+    const share = `${BS}${BS}server${BS}share${BS}proj`;
+    const { ctx: c, touched } = recording(share, [share]);
+    const request = createApprovalRequest(
+      { toolCallId: "t", toolName: "write", input: { path: "src/a.ts", content: "x" } },
+      c,
+    );
+    expect(touched).toContain("realPath://server/share/proj/src/a.ts");
+    expect(fmt(decide(request, { mode: "acceptEdits", rules: [], workspaceTrusted: true }))).toBe("allow/acceptEdits");
+    // Another share, or a device path, is still refused.
+    const other = createApprovalRequest(
+      { toolCallId: "t", toolName: "read", input: { path: "//attacker.example/share/x.txt" } },
+      c,
+    );
+    expect(fmt(decide(other, { mode: "ask", rules: [], workspaceTrusted: true }))).toBe("deny/networkPath");
+    expect(network(touched).some((t) => t.includes("attacker"))).toBe(false);
+  });
+});
+
+describe("A-11: a line with very many operands is judged quickly", () => {
+  it("is not read-only past the operand limit, and resolves each distinct path once", () => {
+    let calls = 0;
+    const disk = fakeFs({ "/ws/a": "x" });
+    const c: RequestContext = {
+      cwd: "/ws",
+      home: "/home/u",
+      workspaceFolders: ["/ws"],
+      fs: disk,
+      realPath: (p) => {
+        calls += 1;
+        return disk.realPath(p);
+      },
+    };
+    const judgeLine = (command: string) =>
+      fmt(
+        decide(createApprovalRequest({ toolCallId: "t", toolName: "bash", input: { command } }, c), {
+          mode: "ask",
+          rules: [],
+          workspaceTrusted: true,
+        }),
+      );
+    const t0 = performance.now();
+    expect(judgeLine(`cat${" a".repeat(100_000)}`)).toBe("ask/default");
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(calls).toBeLessThanOrEqual(1); // the working directory itself
+    // Below the limit: allowed, and `a` is resolved once however often it is named.
+    calls = 0;
+    expect(judgeLine(`cat${" a".repeat(200)}`)).toBe("allow/readOnlyShell");
+    expect(calls).toBeLessThan(10);
+  });
+});

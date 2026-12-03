@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BRIDGE_READ_ONLY_TOOLS, bridgeAutoAllows, type ReadScope } from "@shared/approval";
+import { BRIDGE_READ_ONLY_TOOLS, bridgeAutoAllows, mayTouchDisk, type ReadScope } from "@shared/approval";
 import type { BridgeAutoAllow, BridgeConfig, BridgeToolInfo, ToolHints } from "@shared/protocol/bridge";
 import type { FsView } from "@shared/treeScan";
 
@@ -74,7 +74,20 @@ export function autoAllows(
 /** Where reads may go without asking: the configured workspace folders (default: the working directory). */
 export function readScope(config: BridgeConfig, cwd: string | undefined): ReadScope | undefined {
   if (cwd === undefined || cwd === "") return undefined;
-  return { cwd, home: os.homedir(), workspaceFolders: config.roots ?? [cwd], realPath: realPathOf, fs: nodeFsView };
+  const workspaceFolders = config.roots ?? [cwd];
+  // The shared policy never touches a network path outside the roots (security audit B-1); these guards hold too.
+  const allowed = (p: string) => mayTouchDisk(p, { workspaceFolders });
+  return {
+    cwd,
+    home: os.homedir(),
+    workspaceFolders,
+    realPath: (p) => (allowed(p) ? realPathOf(p) : undefined),
+    fs: {
+      kind: (p) => (allowed(p) ? nodeFsView.kind(p) : undefined),
+      list: (p) => (allowed(p) ? nodeFsView.list(p) : undefined),
+      readText: (p) => (allowed(p) ? nodeFsView.readText(p) : undefined),
+    },
+  };
 }
 
 /** Ignore files larger than this are not read (their rules are then not followed, which only reads more). */

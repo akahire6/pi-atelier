@@ -156,7 +156,9 @@ The mode decides what Pi may do without asking. Choose it from the pill at the b
   `ls`) outside the workspace or of secret files (`~/.ssh`, `~/.aws`, `.env*`, keys, Pi's `auth.json` …) ask in Ask,
   Auto-edit and Plan; Pi's own skills, prompt templates and docs are read without asking. Paths are judged by where
   symbolic links really lead. A `grep` of a folder also asks when a secret file is within its reach (its `glob`
-  included; files your `.gitignore` excludes are not), and `read` is judged by the name Pi actually opens.
+  included; files your `.gitignore` excludes are not), and `read` is judged by the name Pi actually opens. On
+  Windows, file tools on a network or device path (`\\server\share\…`, `\\?\…`) outside the workspace are refused
+  without being opened, so no credentials go to that server before you decide.
 - **Read-only commands** run without asking in Ask, Auto-edit and Plan when everything they read is in the workspace
   and not a secret: `ls`, `cat`, `head`, `grep`/`rg`, `find` (without `-exec`/`-delete`), `git status`/`log`/`diff`
   and the like, piped together, optionally after `cd` to the workspace itself. Anything else asks: another `cd`, a

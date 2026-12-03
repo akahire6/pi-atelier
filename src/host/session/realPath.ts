@@ -64,3 +64,12 @@ export const nodeFsView: FsView = {
 
 /** Ignore files larger than this are not read (their rules are then not followed, which only reads more). */
 const IGNORE_FILE_MAX_BYTES = 256 * 1024;
+
+/** `view` that answers "missing" wherever `allowed` says no (network paths, security audit B-1). */
+export function guardFsView(view: FsView, allowed: (absolute: string) => boolean): FsView {
+  return {
+    kind: (p) => (allowed(p) ? view.kind(p) : undefined),
+    list: (p) => (allowed(p) ? view.list(p) : undefined),
+    readText: (p) => (allowed(p) ? view.readText(p) : undefined),
+  };
+}

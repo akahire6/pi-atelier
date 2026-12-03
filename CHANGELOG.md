@@ -55,6 +55,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   terminal. Every notification now goes through one function that breaks link syntax and shows invisible characters
   as labels; the approval notice names the tool only; a crash notice gives the exit code, not Pi's stderr; MCP
   sign-in, sign-out and connection errors say "see the log" instead of quoting the server.
+- Windows: a path on a network share or a device (`\\server\share\…`, WebDAV, `\\?\…`) is no longer opened
+  before you approve. Before, the diff preview and the approval check read or resolved it as soon as the model
+  named it, even in Plan mode or when the call was then refused, which can send your Windows credentials to that
+  server. File tools on such a path outside the workspace are now refused without opening it; a workspace on a
+  share keeps working inside it.
+- Judging a shell command takes bounded time: a read-only line of more than 16 KiB or more than 256 paths asks
+  instead of being checked path by path (100 000 operands took about 20 seconds of the extension host).
 
 ## [0.1.0] - Unreleased
 

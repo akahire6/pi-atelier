@@ -413,6 +413,13 @@ A-6 and A-7). The host and the bridge pass node's `fs`; without it these cases a
   before AM/PM, NFD, and `’` for `'` (Pi 1.x `resolveReadPath`).
 - `diff` operands must be files (a folder reads the files inside it through their links); `diff -r` and
   `ls -L` with `-R` are not read-only; `git show <rev>:<path>` also reads `<path>`.
+- **Windows network and device paths** (`\\host\share\…`, WebDAV, `\\?\…`, `\\.\…`; normalized `//…`) are never
+  touched before approval unless they lie in a workspace folder that is itself on that share (`mayTouchDisk`):
+  opening one can send the user's credentials to the host (audit B-1). The policy judges them by their text,
+  the previews (host and bridge) skip them, and a file tool on one outside the workspace is denied in every mode
+  (`networkPath`). A shell line naming one asks.
+- **Bounded work** (A-11): a read-only line longer than 16 KiB or naming more than 256 paths is not judged (it asks);
+  each distinct path is resolved once per request.
 
 `auto` is Pi's native behavior. In an untrusted workspace only `ask` and `plan` are available.
 

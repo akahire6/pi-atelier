@@ -18,7 +18,10 @@ import { createHash } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { access as fsAccess, readFile as fsReadFile } from "node:fs/promises";
 import { join } from "node:path";
+import { mayTouchDisk } from "@shared/approval";
 import { BRIDGE_LIMITS, type GateFilePreview, HASH_ABSENT } from "@shared/protocol/bridge";
+
+const NETWORK_PATH = "No preview: the path is on a network share or a device outside the working directory";
 
 /** The part of a Pi tool definition a dry-run needs. */
 export interface DryRunTool {
@@ -199,11 +202,13 @@ export class PreviewEngine {
       if (tool === "write") {
         const target = await this.runWrite(input);
         if (!target.ok) return target;
+        if (!this.mayRead(target.path)) return { ok: false, error: NETWORK_PATH };
         const before = await this.currentContent(target.path);
         return { ok: true, path: target.path, before, after: target.content };
       }
       const path = await this.resolveEditPath(input);
       if (!path.ok) return path;
+      if (!this.mayRead(path.path)) return { ok: false, error: NETWORK_PATH };
       const before = await this.currentContent(path.path);
       const result = await this.runEdit(input, before, path.path);
       if (!result.ok) return result;
@@ -211,6 +216,14 @@ export class PreviewEngine {
     } catch (error) {
       return { ok: false, error: errorText(error) };
     }
+  }
+
+  /**
+   * A preview reads the file before anyone approves the call: never at a network or device path outside the working
+   * directory, where opening it can send the user's Windows credentials to that host (security audit B-1).
+   */
+  private mayRead(path: string): boolean {
+    return mayTouchDisk(path, { workspaceFolders: [this.cwd] });
   }
 
   /** Current content of a file: the disk with every approved, not yet executed call of this batch applied. */

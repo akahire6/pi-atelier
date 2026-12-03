@@ -186,6 +186,48 @@ describe("policy", () => {
     expect(autoAllows("readOnly", "grep", grep, { pattern: "x", path: ".", glob: "*.ts" }, scope)).toBe(true);
   });
 
+  it("never reads a network or device path for a preview (security audit B-1)", async () => {
+    const touched: string[] = [];
+    const recording = {
+      read: async (p: string) => {
+        touched.push(`read:${p}`);
+        return null;
+      },
+      access: async (p: string) => {
+        touched.push(`access:${p}`);
+      },
+    };
+    // A write tool that resolves its path the way Pi does on Windows (path.win32.resolve).
+    const target = "\\\\attacker.example\\share\\x.txt";
+    const fake: ToolFactories = {
+      createWriteToolDefinition: (_cwd, options) => ({
+        execute: async (_id: string, input: { content: string }) => {
+          await options?.operations?.writeFile?.(target, input.content);
+          return { content: [] };
+        },
+      }),
+    };
+    const engine = new PreviewEngine("C:\\work\\app", fake, recording);
+    const result = await engine.dryRun("write", { path: target, content: "x" });
+    expect(result.ok).toBe(false);
+    expect(touched).toEqual([]);
+    // Control: a path in the working directory is previewed.
+    const local: ToolFactories = {
+      createWriteToolDefinition: (_cwd, options) => ({
+        execute: async (_id: string, input: { content: string }) => {
+          await options?.operations?.writeFile?.("C:\\work\\app\\a.txt", input.content);
+          return { content: [] };
+        },
+      }),
+    };
+    const ok = await new PreviewEngine("C:\\work\\app", local, recording).dryRun("write", {
+      path: "a.txt",
+      content: "x",
+    });
+    expect(ok.ok).toBe(true);
+    expect(touched).toEqual(["read:C:\\work\\app\\a.txt"]);
+  });
+
   it("reports tools with source, exposure and hints", () => {
     expect(
       toolList(

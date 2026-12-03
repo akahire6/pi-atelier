@@ -89,6 +89,37 @@ export function isPathInside(root: string, target: string, style: PathStyle = pa
   return relativePath(root, target, style) !== undefined;
 }
 
+/**
+ * A Windows network or device path: `\\host\share\…` (SMB, WebDAV `host@SSL@443`), `\\?\…`, `\\.\…`, which
+ * normalize to `//host/share/…`, `//?/…`, `//./…`. Opening one can send the user's Windows credentials to the host
+ * (security audit B-1). Normalized POSIX paths never start with `//`.
+ */
+export function isNetworkPath(absolute: string): boolean {
+  return /^[\\/]{2}/.test(absolute);
+}
+
+function isDevicePath(absolute: string): boolean {
+  return /^\/\/[?.]\//.test(normalizePath(absolute, "win32"));
+}
+
+/**
+ * May the policy, or a preview, look at the disk at `absolute` before the user approves? Not at a network or device
+ * path, unless it lies in a workspace folder that is itself on that share (the user opened it).
+ */
+export function mayTouchDisk(absolute: string, ctx: Pick<PathContext, "workspaceFolders">): boolean {
+  if (!isNetworkPath(absolute)) return true;
+  if (isDevicePath(absolute)) return false;
+  const path = normalizePath(absolute, "win32");
+  return ctx.workspaceFolders.some(
+    (folder) => isNetworkPath(folder) && isPathInside(normalizePath(folder, "win32"), path, "win32"),
+  );
+}
+
+/** A network or device path the user did not open as a workspace folder: refused (audit B-1). */
+function remotePath(info: PathInfo | undefined, ctx: Pick<PathContext, "workspaceFolders">): boolean {
+  return info !== undefined && isNetworkPath(info.absolute) && !mayTouchDisk(info.absolute, ctx);
+}
+
 /** Git Bash / MSYS / Cygwin / WSL drive paths (`/c/Users`, `/mnt/c/Users`) to `C:/Users`. Mirrors Pi. */
 function fromShellDrivePath(p: string): string {
   if (!p.startsWith("/") || p.startsWith("//") || p.includes("\\")) return p;
@@ -222,6 +253,8 @@ export interface PathInfo {
    * ("secret"), or the folder holds too much to tell ("unknown"). Either makes the path protected (audit A-7).
    */
   searchReach?: "secret" | "unknown";
+  /** A Windows network or device path outside the workspace folders: never touched, refused (audit B-1). */
+  remote?: boolean;
 }
 
 /** What a tool does with a path: a change is held to the protected globs, a read to the secret globs. */
@@ -440,16 +473,37 @@ export function resolvePathArgument(
 ): ResolvedPath {
   const absolute = resolveToolPath(rawPath, ctx.cwd, ctx.home);
   const physical =
-    options.physical === true && ctx.realPath !== undefined
-      ? physicalPath(joinedToolPath(rawPath, ctx.cwd, ctx.home), ctx.realPath, pathStyleOf(ctx.cwd))
+    options.physical === true && ctx.realPath !== undefined && mayTouchDisk(absolute, ctx)
+      ? physicalPath(joinedToolPath(rawPath, ctx.cwd, ctx.home), guardedRealPath(ctx), pathStyleOf(ctx.cwd))
       : undefined;
   return resolveAbsolute(absolute, ctx, access, physical);
 }
 
+/** `ctx.realPath` that never resolves a network path outside the workspace folders (it answers "unknown"). */
+function guardedRealPath(ctx: PathContext): (p: string) => string | undefined {
+  const realPath = ctx.realPath;
+  return (p) => (realPath !== undefined && mayTouchDisk(p, ctx) ? realPath(p) : undefined);
+}
+
+/** `ctx.fs` that never reads at a network path outside the workspace folders (it answers "missing"). */
+function guardedFs(ctx: PathContext): FsView | undefined {
+  const fs = ctx.fs;
+  if (fs === undefined) return undefined;
+  return {
+    kind: (p) => (mayTouchDisk(p, ctx) ? fs.kind(p) : undefined),
+    list: (p) => (mayTouchDisk(p, ctx) ? fs.list(p) : undefined),
+    readText: (p) => (mayTouchDisk(p, ctx) ? fs.readText(p) : undefined),
+  };
+}
+
 function resolveAbsolute(absolute: string, ctx: PathContext, access: PathAccess, physical?: string): ResolvedPath {
   const text = describeAbsolute(absolute, ctx, access);
+  if (remotePath(text, ctx)) text.remote = true;
   const realPath = ctx.realPath;
-  if (realPath === undefined) return { path: text };
+  // A network path is judged by its text: resolving it would reach the host (audit B-1).
+  if (realPath === undefined || text.remote === true || (physical !== undefined && !mayTouchDisk(physical, ctx))) {
+    return { path: text };
+  }
   const style = pathStyleOf(ctx.cwd);
   const real = realPath(physical ?? text.absolute);
   if (real === undefined) return { path: text };
@@ -715,9 +769,9 @@ function grepToolFilter(input: unknown): TreeFilter {
  * no `ctx.fs`, or a folder too large to walk (security audit A-7). A file is judged by its own name.
  */
 function markSearch(info: PathInfo, filter: TreeFilter, ctx: PathContext): void {
-  const fs = ctx.fs;
+  const fs = guardedFs(ctx);
   let reach: PathInfo["searchReach"];
-  if (fs === undefined) reach = "unknown";
+  if (fs === undefined || info.remote === true) reach = "unknown";
   else if (fs.kind(info.absolute) === "dir") {
     const found = treeReaches(info.absolute, filter, fs, (p) => describeAbsolute(p, ctx, "read").isProtected);
     reach = found === false ? undefined : found === true ? "secret" : "unknown";
@@ -741,7 +795,7 @@ export function resolveReadTool(toolName: string, input: unknown, ctx: PathConte
   if (toolName === "read") {
     const absolute = resolveToolPath(raw, ctx.cwd, ctx.home);
     const variants = readNameVariants(absolute);
-    const fs = ctx.fs;
+    const fs = guardedFs(ctx);
     if (fs !== undefined) {
       const picked = fs.kind(absolute) === undefined ? variants.find((v) => fs.kind(v) !== undefined) : undefined;
       if (picked !== undefined) resolved = resolveAbsolute(picked, ctx, "read");
@@ -761,12 +815,16 @@ export function resolveReadTool(toolName: string, input: unknown, ctx: PathConte
  * read cannot be judged after all: a folder where only files may be named (`diff d e`).
  */
 function resolveShellReads(reads: readonly ShellRead[], ctx: PathContext): ResolvedPath[] | undefined {
+  const fs = guardedFs(ctx);
   const out: ResolvedPath[] = [];
+  // `cat a a a …`: each distinct read is resolved once (audit A-11).
+  const seen = new Set<string>();
   for (const read of reads) {
+    const key = JSON.stringify([read.path, read.tree ?? null, read.fileOnly === true]);
+    if (seen.has(key)) continue;
+    seen.add(key);
     const resolved = resolvePathArgument(read.path, ctx, "read", { physical: true });
-    if (read.fileOnly === true && (ctx.fs === undefined || ctx.fs.kind(resolved.path.absolute) === "dir")) {
-      return undefined;
-    }
+    if (read.fileOnly === true && (fs === undefined || fs.kind(resolved.path.absolute) === "dir")) return undefined;
     if (read.tree !== undefined) markSearch(resolved.path, read.tree, ctx);
     out.push(resolved);
   }
@@ -2769,6 +2827,8 @@ function expandGlobWords(words: readonly ShellWord[], options: ReadOnlyBashOptio
  * (`splitBashCommand(...).alwaysAsk`) are never read-only.
  */
 export function readOnlyBashReads(command: string, options: ReadOnlyBashOptions = {}): ShellRead[] | undefined {
+  // Bounded work before anyone is asked: a huge line is not judged (security audit A-11).
+  if (command.length > MAX_READ_ONLY_COMMAND_CHARS) return undefined;
   const analysis = splitBashCommand(command);
   if (analysis.segments.length === 0 || analysis.alwaysAsk) return undefined;
   // Many commands work on the working directory when they name no path (`ls`, `rg x`, `git status`).
@@ -2781,12 +2841,19 @@ export function readOnlyBashReads(command: string, options: ReadOnlyBashOptions 
     // Models like to start with `cd <the workspace> && …`, which is a no-op here.
     const [first, target] = words;
     if (words.length === 2 && first?.value === "cd" && target && options.isWorkingDirectory?.(target.value)) continue;
+    if (words.length > MAX_SHELL_READS) return undefined;
     const found = readOnlyCommandPaths(words, options);
     if (found === undefined) return undefined;
     reads.push(...found);
+    if (reads.length > MAX_SHELL_READS) return undefined;
   }
   return reads;
 }
+
+/** A read-only line longer than this is not judged: it asks (audit A-11). */
+const MAX_READ_ONLY_COMMAND_CHARS = 16 * 1024;
+/** A read-only line that names more paths than this asks (audit A-11). */
+const MAX_SHELL_READS = 256;
 
 /** `readOnlyBashReads`, paths only. */
 export function readOnlyBashPaths(command: string, options: ReadOnlyBashOptions = {}): string[] | undefined {
@@ -2846,12 +2913,27 @@ function stringField(input: unknown, key: string): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+/** `ctx` with `realPath` answering each path once (a line may name the same file many times, audit A-11). */
+function withMemoizedRealPath<T extends PathContext>(ctx: T): T {
+  const realPath = ctx.realPath;
+  if (realPath === undefined) return ctx;
+  const memo = new Map<string, string | undefined>();
+  return {
+    ...ctx,
+    realPath: (p: string) => {
+      if (!memo.has(p)) memo.set(p, realPath(p));
+      return memo.get(p);
+    },
+  };
+}
+
 /** Builds the request for a tool call from its raw arguments. */
 export function createApprovalRequest(
   call: { toolCallId: ToolCallId; parentToolCallId?: ToolCallId; toolName: string; input: unknown },
   ctx: RequestContext,
 ): ApprovalRequest {
   const toolClass = classifyTool(call.toolName, ctx.annotations);
+  ctx = withMemoizedRealPath(ctx);
   const request: ApprovalRequest = {
     toolCallId: call.toolCallId,
     toolName: call.toolName,
@@ -2879,10 +2961,11 @@ export function createApprovalRequest(
     if (command !== undefined) request.command = command;
     request.shell = call.toolName === "powershell" ? "powershell" : "bash";
     const style = pathStyleOf(ctx.cwd);
-    const real = (p: string) => normalizePath(ctx.realPath?.(p) ?? p, style);
+    const realOf = guardedRealPath(ctx);
+    const real = (p: string) => normalizePath(realOf(p) ?? p, style);
     const cwd = real(ctx.cwd);
     const isWorkingDirectory = (dir: string) => real(resolveToolPath(dir, ctx.cwd, ctx.home)) === cwd;
-    const fs = ctx.fs;
+    const fs = guardedFs(ctx);
     const home = normalizePath(ctx.home, style);
     const expandGlob =
       fs === undefined
@@ -2988,6 +3071,8 @@ export type DecisionCode =
   | "urlUnseen"
   | "privateAddress"
   | "invalidRequest"
+  /** A Windows network or device path outside the workspace folders (audit B-1). */
+  | "networkPath"
   | "default";
 
 export interface Decision {
@@ -3181,6 +3266,11 @@ function decideAfterDenyRules(
   const rules = allowRules(policy);
   const matching = () => rules.filter((r) => matchRule(r, request));
 
+  // A file tool on a network or device path outside the workspace: refused in every mode, untouched (audit B-1).
+  if ((cls === "edit" || (cls === "readOnly" && READ_PATH_TOOLS.has(request.toolName))) && request.path?.remote) {
+    return deny("networkPath", DENY_TEXT.networkPath);
+  }
+
   // Reads: free inside the workspace; outside it or on a secret they ask (auto mode is Pi's native behavior).
   if (cls === "readOnly" && READ_PATH_TOOLS.has(request.toolName)) {
     if (trustedAuto) return allow("autoMode");
@@ -3309,6 +3399,8 @@ export function bridgeAutoAllows(
 
 const DENY_TEXT = {
   invalidUrl: "Blocked: web_fetch only accepts http and https URLs.",
+  networkPath:
+    "Blocked: network and device paths (\\\\server\\share, \\\\?\\…) outside the workspace are not opened. Ask the user to copy the file into the workspace.",
   privateAddress: "Blocked: web_fetch cannot reach local or private network addresses.",
   cancelled: "The approval request was cancelled, so this tool call did not run.",
   unavailable: "Approval could not be obtained (the editor did not answer), so this tool call did not run.",
