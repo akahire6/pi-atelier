@@ -78,6 +78,26 @@ describe("checkpoints and the bridge's allow-list (core.md §5.6)", () => {
     h.expectMirrored();
   });
 
+  // Security audit A-15: the host never passed `flags` to decide(), so nothing could turn the shortcut off.
+  it("piAtelier.approval.autoAllowReadOnlyShell off: Ask asks for read-only lines; Plan still runs them", async () => {
+    const h = await createHarness({ config: { autoAllowReadOnlyShell: false } });
+    await userTurn(h, "Look around");
+    expect(gated(h, "b1", "bash", { command: "ls -la" }).pending).toBe(true);
+    expect(gated(h, "b2", "bash", { command: "git status" }).pending).toBe(true);
+    expect(h.snap.approvals.map((a) => a.command)).toEqual(["ls -la", "git status"]);
+    // Read on every decision: turning it back on lets the next line through.
+    h.config.autoAllowReadOnlyShell = true;
+    expect(gated(h, "b3", "bash", { command: "ls" }).reply0?.d).toBe("allow");
+    await h.intent({ kind: "abort" });
+
+    // Plan mode keeps its own allow-list whatever the setting says (user decision, 2026-12-03).
+    h.config.autoAllowReadOnlyShell = false;
+    await h.intent({ kind: "mode.set", mode: "plan" });
+    await userTurn(h, "Plan it");
+    expect(gated(h, "p1", "bash", { command: "ls -la" }).reply0?.d).toBe("allow");
+    h.expectMirrored();
+  });
+
   it("gates every call in auto mode while a deny rule exists, so the host can enforce it", async () => {
     const h = await createHarness();
     await h.intent({ kind: "mode.set", mode: "auto" });

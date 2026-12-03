@@ -118,6 +118,7 @@ async function rig(sandboxOptions: Omit<PiSandboxOptions, "baseUrl"> = {}): Prom
     notifyWhenHidden: false,
     enterWhileStreaming: "steer",
     checkpointsEnabled: true,
+    autoAllowReadOnlyShell: true,
   };
   const session = createChatSessionFactory({
     launcher,

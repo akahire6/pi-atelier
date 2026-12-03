@@ -159,7 +159,8 @@ The mode decides what Pi may do without asking. Choose it from the pill at the b
   and not a secret: `ls`, `cat`, `head`, `grep`/`rg`, `find` (without `-exec`/`-delete`), `git status`/`log`/`diff`
   and the like, piped together, optionally after `cd` to the workspace itself. Anything else asks: another `cd`, a
   redirect into a file, command substitution, `env`, a path outside the workspace. These commands do not mark a
-  checkpoint as incomplete.
+  checkpoint as incomplete. To approve every shell command in Ask and Auto-edit, turn off
+  `piAtelier.approval.autoAllowReadOnlyShell` (Plan mode keeps running read-only commands).
 - `web_fetch` asks before it opens a URL the model made up (one that did not come from you or a search result), and
   it does not follow redirects to another site on its own.
 - In an untrusted workspace (Restricted Mode) only Ask and Plan are available.

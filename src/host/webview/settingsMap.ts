@@ -17,6 +17,7 @@ export const CONFIG_KEYS = {
   piEnv: "pi.env",
   defaultMode: "approval.defaultMode",
   notifyWhenHidden: "approval.notifyWhenHidden",
+  autoAllowReadOnlyShell: "approval.autoAllowReadOnlyShell",
   checkpointsEnabled: "checkpoints.enabled",
   preferredLocation: "chat.preferredLocation",
   density: "chat.density",
@@ -121,6 +122,8 @@ export function readSessionConfig(get: ConfigGet, getUserOnly: ConfigGet, truste
     ),
     // Read like the mode: in an untrusted workspace a repository must not switch checkpoints off for itself.
     checkpointsEnabled: bool(read(CONFIG_KEYS.checkpointsEnabled), true),
+    // An approval switch: read like the mode (the setting is application-scoped as well).
+    autoAllowReadOnlyShell: bool(read(CONFIG_KEYS.autoAllowReadOnlyShell), true),
   };
 }
 

@@ -5,6 +5,7 @@
 // approval dock and wait for `approval.resolve`. Mode and rule changes re-evaluate what is still waiting.
 
 import {
+  type ApprovalFlags,
   type ApprovalRequest,
   type ApprovalRule,
   createApprovalRequest,
@@ -87,6 +88,8 @@ export interface ApprovalDeps {
   apply(deltas: { t: "set"; key: "approvals"; value: ApprovalVM[] }[]): void;
   mode(): PermissionMode;
   workspaceTrusted(): boolean;
+  /** Switches of the policy, read on every decision (`piAtelier.approval.autoAllowReadOnlyShell`, …). */
+  flags?(): ApprovalFlags;
   /** Session, workspace and user rules. */
   rules: RuleStore;
   /** Tool annotations announced by the bridge's hello / tools event. */
@@ -207,10 +210,12 @@ export class Approvals {
   }
 
   private decideNow(request: ApprovalRequest): Decision {
+    const flags = this.deps.flags?.();
     return decide(request, {
       mode: this.deps.mode(),
       rules: this.rules(),
       workspaceTrusted: this.deps.workspaceTrusted(),
+      ...(flags !== undefined ? { flags } : {}),
     });
   }
 

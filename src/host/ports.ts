@@ -586,6 +586,12 @@ export interface SessionConfig {
    * `auto` mode so the previous content can be saved first (core.md §5.6).
    */
   checkpointsEnabled: boolean;
+  /**
+   * `piAtelier.approval.autoAllowReadOnlyShell` (user settings only). In Ask and Accept-edits, shell lines whose every
+   * command is on the read-only allow-list and that read only inside the workspace run without asking. Plan mode is
+   * not affected (user decision, 2026-12-03).
+   */
+  autoAllowReadOnlyShell: boolean;
 }
 
 /**

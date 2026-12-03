@@ -298,6 +298,7 @@ async function rig(options: RigOptions = {}): Promise<Rig> {
     notifyWhenHidden: true,
     enterWhileStreaming: "steer",
     checkpointsEnabled: true,
+    autoAllowReadOnlyShell: true,
     ...options.config,
   };
   const factory = createChatSessionFactory({
@@ -665,6 +666,20 @@ describe("chat session on the real Pi", () => {
     } finally {
       clearInterval(stop);
     }
+    r.mirror.expectInSync();
+  });
+
+  it("with piAtelier.approval.autoAllowReadOnlyShell off, Ask mode asks before a read-only line (audit A-15)", async () => {
+    const r = await rig({ files: { "notes.txt": "hello notes\n" } });
+    r.config.autoAllowReadOnlyShell = false;
+    server.enqueue([toolCall("bash", { command: "ls -la" }, { id: "call_ls" })], [text("I see notes.txt.")]);
+    await send(r, "Look around");
+    const approval = await until("the ls approval", () => r.session.snapshot().approvals[0]);
+    expect(approval).toMatchObject({ kind: "bash", toolCallId: "call_ls", command: "ls -la" });
+    expect(toolOf(r.session.snapshot(), "call_ls").phase).toBe("approval");
+    await r.session.handleIntent({ kind: "approval.resolve", id: approval.id, decision: "allow" });
+    const snap = await settled(r);
+    expect(toolOf(snap, "call_ls").phase).toBe("done");
     r.mirror.expectInSync();
   });
 

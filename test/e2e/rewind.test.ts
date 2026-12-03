@@ -141,6 +141,7 @@ async function rig(
     notifyWhenHidden: false,
     enterWhileStreaming: "steer",
     checkpointsEnabled: true,
+    autoAllowReadOnlyShell: true,
     ...options.config,
   };
   const factory = createChatSessionFactory({

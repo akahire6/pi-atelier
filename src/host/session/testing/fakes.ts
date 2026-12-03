@@ -585,6 +585,7 @@ export function fakeDeps(options: DepsOptions = {}) {
     notifyWhenHidden: true,
     enterWhileStreaming: "steer",
     checkpointsEnabled: true,
+    autoAllowReadOnlyShell: true,
     ...options.config,
   };
   const trusted = options.trusted;

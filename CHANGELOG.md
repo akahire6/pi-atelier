@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+
+- New setting `piAtelier.approval.autoAllowReadOnlyShell` (user settings only, on by default): turn it off to approve
+  every shell command in Ask and Auto-edit. The approval policy now receives its switches from the host; before, the
+  read-only shortcut could not be turned off. Plan mode is not affected.
+
 ## [0.1.0] - Unreleased
 
 First preview. Requires VS Code 1.100 or newer and Pi 1.0.2 or newer, installed separately.

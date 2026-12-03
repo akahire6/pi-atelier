@@ -40,7 +40,7 @@ const getUserOnly: ConfigGet = (key) => {
 export function createConfigReaders(): ConfigReaders {
   return {
     pi: () => readPiSettings(get),
-    // `approval.defaultMode`, `checkpoints.enabled` and `guard.*` are declared with `"scope": "application"`
+    // `approval.defaultMode`, `approval.autoAllowReadOnlyShell`, `checkpoints.enabled` and `guard.*` are declared with `"scope": "application"`
     // (contrib/chat.json, contrib/models.json): VS Code takes them from user settings only, so a repository's
     // .vscode/settings.json cannot switch a trusted workspace to `auto` or turn checkpoints or the guard off.
     session: () => readSessionConfig(get, getUserOnly, vscode.workspace.isTrusted),

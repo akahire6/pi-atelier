@@ -106,6 +106,7 @@ describe("readSessionConfig", () => {
       notifyWhenHidden: false,
       enterWhileStreaming: "steer",
       checkpointsEnabled: true,
+      autoAllowReadOnlyShell: true,
     });
     expect(
       readSessionConfig(from({ "chat.enterWhileStreaming": "followUp", "checkpoints.enabled": false }), user, true),
@@ -116,6 +117,16 @@ describe("readSessionConfig", () => {
     const off = from({ "checkpoints.enabled": false });
     expect(readSessionConfig(off, from({}), false).checkpointsEnabled).toBe(true);
     expect(readSessionConfig(off, off, false).checkpointsEnabled).toBe(false);
+  });
+
+  it("reads autoAllowReadOnlyShell (default on) like the mode: user settings only when untrusted", () => {
+    const off = from({ "approval.autoAllowReadOnlyShell": false });
+    expect(readSessionConfig(off, from({}), true).autoAllowReadOnlyShell).toBe(false);
+    expect(readSessionConfig(off, from({}), false).autoAllowReadOnlyShell).toBe(true);
+    expect(readSessionConfig(off, off, false).autoAllowReadOnlyShell).toBe(false);
+    expect(
+      readSessionConfig(from({ "approval.autoAllowReadOnlyShell": "no" }), from({}), true).autoAllowReadOnlyShell,
+    ).toBe(true);
   });
 
   it("ignores workspace values and allows only ask and plan in an untrusted workspace", () => {
@@ -130,6 +141,7 @@ describe("readSessionConfig", () => {
       notifyWhenHidden: true,
       enterWhileStreaming: "steer",
       checkpointsEnabled: true,
+      autoAllowReadOnlyShell: true,
     });
     expect(readSessionConfig(from({ "chat.enterWhileStreaming": "later" }), from({}), true).enterWhileStreaming).toBe(
       "steer",

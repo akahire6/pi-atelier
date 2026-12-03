@@ -864,12 +864,19 @@
             "markdownDescription": "%chat.config.notifyWhenHidden%",
             "order": 2
           },
+          "piAtelier.approval.autoAllowReadOnlyShell": {
+            "type": "boolean",
+            "scope": "application",
+            "default": true,
+            "markdownDescription": "%chat.config.autoAllowReadOnlyShell%",
+            "order": 3
+          },
           "piAtelier.checkpoints.enabled": {
             "type": "boolean",
             "scope": "application",
             "default": true,
             "markdownDescription": "%chat.config.checkpointsEnabled%",
-            "order": 3
+            "order": 4
           }
         }
       },
