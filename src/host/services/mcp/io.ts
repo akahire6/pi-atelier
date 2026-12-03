@@ -78,7 +78,9 @@ export function createMcpPiCli(resolve: () => Promise<PiCliEnvironment | undefin
     async run(args, options) {
       const target = await resolve().catch(() => undefined);
       if (!target) return { code: null, stdout: "", stderr: "", timedOut: false, spawnError: "pi-not-found" };
-      const env = { ...target.env, ...(options.env ?? {}) };
+      // Own property only: an `env` inherited from a polluted Object.prototype must never reach Pi (audit B-6).
+      const extra = Object.hasOwn(options, "env") ? options.env : undefined;
+      const env = { ...target.env, ...(extra ?? {}) };
       if (options.onLine) return spawnWithLines(target.cli, args, { ...options, env });
       const result = await runPi(target.cli, args, {
         cwd: options.cwd,

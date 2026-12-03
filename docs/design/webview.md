@@ -238,6 +238,12 @@ These views are implemented by the host lane in Wave 2; the webview only needs t
 ```
 
 - These files are shared with the Pi CLI. Nothing is saved automatically: the user reviews the JSON diff, then saves.
+- The host treats the page as untrusted input (security audit 2026-12-03, B-6, B-7): a payload holding the keys
+  `__proto__`, `constructor` or `prototype` is refused, MCP server names are validated (`isSafeMcpName`), and the
+  JSON editor refuses those keys in any path or value. Changes that run code or loosen the policy (`pi.path`,
+  `pi.extraArgs`, turning off `checkpoints.enabled` or `guard.enabled`, `web.allowLocalFetch: always`, a new
+  `web.searxngUrl`) are made only after a modal dialog in the host (`confirmPrivileged`); otherwise the intent fails
+  with `cancelled`.
   An external change to the file shows a banner with reload / keep mine.
 - MCP tab: server state, exposure (`direct` / `codemode` / `deferred` / `hidden`), per-tool overrides, reconnect,
   sign in. Show the context cost, for example "direct · 12 tools · about 3.4K tok per request".

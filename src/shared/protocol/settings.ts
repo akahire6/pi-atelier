@@ -463,6 +463,8 @@ export interface SettingsError {
     | "read-only"
     | "busy"
     | "timeout"
+    /** The user declined the confirmation the host asked for (security audit B-7). */
+    | "cancelled"
     | "internal";
   message?: string;
 }

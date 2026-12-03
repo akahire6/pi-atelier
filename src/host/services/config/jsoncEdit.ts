@@ -20,6 +20,7 @@
 // with the expected value before it is returned. A UTF-8 BOM is accepted when reading and never written.
 
 import { createHash, randomUUID } from "node:crypto";
+import { hasUnsafeKey, isUnsafeKey, ownValue, setOwn } from "@shared/objectKeys";
 import type {
   ConfigFileFormat,
   ConfigProposal,
@@ -414,18 +415,18 @@ function applyOne(text: string, edit: JsonEdit, fmt: TextFormatting): string {
   return applyEdits(text, modify(text, edit.path, edit.value, { ...options, isArrayInsertion: isArrayAppend }));
 }
 
-/** The same edit on a plain value (what the text must parse to afterwards). */
+/** The same edit on a plain value (what the text must parse to afterwards). Own properties only (audit B-6). */
 function applyToValue(root: Record<string, unknown>, edit: JsonEdit): void {
   let current: unknown = root;
   const path = edit.path;
   for (let i = 0; i < path.length - 1; i++) {
     const segment = path[i] as string | number;
     const container = current as Record<string | number, unknown>;
-    let next = container[segment];
+    let next = ownValue(container, segment);
     if (typeof next !== "object" || next === null) {
       if (edit.value === undefined) return;
       next = {};
-      container[segment] = next;
+      setOwn(container, segment, next);
     }
     current = next;
   }
@@ -441,7 +442,7 @@ function applyToValue(root: Record<string, unknown>, edit: JsonEdit): void {
   }
   const container = current as Record<string, unknown>;
   if (edit.value === undefined) delete container[lastSegment as string];
-  else container[lastSegment as string] = edit.value;
+  else setOwn(container, lastSegment, edit.value);
 }
 
 function deepEqual(a: unknown, b: unknown): boolean {
@@ -466,6 +467,10 @@ export function applyJsonEdits(text: string, edits: readonly JsonEdit[], format:
   const fmt = detectFormatting(text);
   for (const edit of edits) {
     if (edit.path.length === 0) throw new ConfigEditError("invalid-path", "An edit needs a non-empty path");
+    // `__proto__`, `constructor` and `prototype` reach Object.prototype when used as names (audit B-6).
+    if (edit.path.some(isUnsafeKey) || hasUnsafeKey(edit.value)) {
+      throw new ConfigEditError("invalid-path", "An edit cannot use __proto__, constructor or prototype as a key");
+    }
   }
 
   const isNew = stripBom(text).trim() === "";

@@ -120,8 +120,22 @@ export interface CheckpointsPort {
   clear(): Promise<number>;
 }
 
+/** A settings change the host confirms in a modal before making it (security audit B-7). */
+export interface PrivilegedChange {
+  /** The `piAtelier.*` setting. */
+  setting: string;
+  /** The new value, as shown to the user. */
+  value: string;
+}
+
 export interface SettingsControllerDeps {
   logger: Logger;
+  /**
+   * Asks the user in a modal dialog, which a script in the settings page cannot answer, before a change that runs
+   * code or loosens the policy: Pi's path and extra arguments, turning off checkpoints or the output guard, local
+   * fetches to any address, the SearXNG address (security audit B-7). Without it those changes are refused.
+   */
+  confirmPrivileged?(changes: readonly PrivilegedChange[]): Promise<boolean>;
   /** VS Code display language. */
   locale: string;
   models: ModelsPort;
@@ -1123,9 +1137,28 @@ export class SettingsController {
       }
       updates.push([SETTINGS_KEYS.webAllowedDomains, domains]);
     }
+    const privileged: PrivilegedChange[] = [];
+    const url = updates.find(([key]) => key === SETTINGS_KEYS.webSearxngUrl)?.[1];
+    if (typeof url === "string" && url !== "" && url !== this.deps.config.get(SETTINGS_KEYS.webSearxngUrl)) {
+      privileged.push({ setting: `piAtelier.${SETTINGS_KEYS.webSearxngUrl}`, value: url });
+    }
+    if (req.allowLocalFetch === "always" && this.deps.config.get(SETTINGS_KEYS.webAllowLocalFetch) !== "always") {
+      privileged.push({ setting: `piAtelier.${SETTINGS_KEYS.webAllowLocalFetch}`, value: "always" });
+    }
+    if (!(await this.confirmed(privileged))) return fail("cancelled");
     for (const [key, value] of updates) await this.deps.config.update(key, value);
     this.invalidate(["web"]);
     return ok(EMPTY);
+  }
+
+  /** True when there is nothing to confirm, or the user confirmed in the host's modal (audit B-7). */
+  private async confirmed(changes: readonly PrivilegedChange[]): Promise<boolean> {
+    if (changes.length === 0) return true;
+    const answer = (await this.deps.confirmPrivileged?.(changes)) ?? false;
+    this.deps.logger.info(
+      `[settings] ${answer ? "confirmed" : "declined"}: ${changes.map((c) => c.setting).join(", ")}`,
+    );
+    return answer;
   }
 
   private async updateAdvanced(req: Record<string, unknown>): Promise<AnyResult> {
@@ -1153,6 +1186,23 @@ export class SettingsController {
       }
       updates.push([SETTINGS_KEYS.guardCapTokens, cap === null || cap === 0 ? undefined : cap]);
     }
+    const privileged: PrivilegedChange[] = [];
+    const current = (key: string) => this.deps.config.get(key);
+    for (const [key, value] of updates) {
+      if (key === SETTINGS_KEYS.piPath && value !== "" && value !== current(key)) {
+        privileged.push({ setting: `piAtelier.${key}`, value: String(value) });
+      } else if (key === SETTINGS_KEYS.piExtraArgs && JSON.stringify(value) !== JSON.stringify(current(key) ?? [])) {
+        if ((value as string[]).length > 0)
+          privileged.push({ setting: `piAtelier.${key}`, value: (value as string[]).join(" ") });
+      } else if (
+        (key === SETTINGS_KEYS.checkpointsEnabled || key === SETTINGS_KEYS.guardEnabled) &&
+        value === false &&
+        current(key) !== false
+      ) {
+        privileged.push({ setting: `piAtelier.${key}`, value: "false" });
+      }
+    }
+    if (!(await this.confirmed(privileged))) return fail("cancelled");
     for (const [key, value] of updates) await this.deps.config.update(key, value);
     this.invalidate(["advanced", "permissions"]);
     return ok(EMPTY);

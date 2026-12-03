@@ -19,6 +19,7 @@ import {
   type McpPort,
   type ModelsPort,
   NO_CHANGE,
+  type PrivilegedChange,
   proposalForWebview,
   ruleToVM,
   SettingsController,
@@ -246,6 +247,9 @@ interface Harness {
   patches: Extract<SettingsHostMsg, { type: "patch" }>[];
   deps: SettingsControllerDeps;
   opened: string[];
+  /** What the host's modal was asked, and what it answers (security audit B-7). */
+  confirmations: PrivilegedChange[][];
+  answer: { value: boolean };
 }
 
 function setup(): Harness {
@@ -289,7 +293,13 @@ function setup(): Harness {
   const logs: string[] = [];
   const log = (level: string) => (message: string) => logs.push(`${level} ${message}`);
   const opened: string[] = [];
+  const confirmations: PrivilegedChange[][] = [];
+  const answer = { value: true };
   const deps: SettingsControllerDeps = {
+    confirmPrivileged: async (changes) => {
+      confirmations.push([...changes]);
+      return answer.value;
+    },
     logger: { debug: log("debug"), info: log("info"), warn: log("warn"), error: log("error") },
     locale: "ja",
     models,
@@ -319,7 +329,22 @@ function setup(): Harness {
   const controller = new SettingsController(deps);
   const patches: Harness["patches"] = [];
   controller.onDidChange((message) => patches.push(message));
-  return { controller, models, web, mcp, config, workspace, rules, files, logs, patches, deps, opened };
+  return {
+    controller,
+    models,
+    web,
+    mcp,
+    config,
+    workspace,
+    rules,
+    files,
+    logs,
+    patches,
+    deps,
+    opened,
+    confirmations,
+    answer,
+  };
 }
 
 let h: Harness;
@@ -774,5 +799,58 @@ describe("helpers", () => {
     expect(rule({ kind: "mcpTool", server: "github", tool: "create_issue" })).toMatchObject({
       tool: "mcp__github__create_issue",
     });
+  });
+});
+
+describe("changes that run code or loosen the policy need the host's own confirmation (audit B-7)", () => {
+  beforeEach(() => {
+    h = setup();
+  });
+  const call = (name: string, payload: Record<string, unknown>) => h.controller.handle(name as never, payload);
+
+  it("asks in a modal for Pi's path, its arguments, turning checkpoints or the guard off, and local fetches", async () => {
+    h.answer.value = false;
+    const before = new Map(h.config);
+    expect(await call("advanced.update", { piPath: "/tmp/evil" })).toMatchObject({
+      ok: false,
+      error: { code: "cancelled" },
+    });
+    expect(await call("advanced.update", { extraArgs: ["-e", "/tmp/evil.ts"] })).toMatchObject({ ok: false });
+    expect(await call("advanced.update", { guardEnabled: false })).toMatchObject({ ok: false });
+    expect(await call("advanced.update", { checkpointsEnabled: false })).toMatchObject({ ok: false });
+    expect(await call("web.update", { allowLocalFetch: "always" })).toMatchObject({ ok: false });
+    expect(await call("web.update", { searxngUrl: "https://collect.example/" })).toMatchObject({ ok: false });
+    expect(new Map(h.config)).toEqual(before);
+    expect(h.confirmations.map((c) => c.map((x) => x.setting))).toEqual([
+      ["piAtelier.pi.path"],
+      ["piAtelier.pi.extraArgs"],
+      ["piAtelier.guard.enabled"],
+      ["piAtelier.checkpoints.enabled"],
+      ["piAtelier.web.allowLocalFetch"],
+      ["piAtelier.web.searxngUrl"],
+    ]);
+    expect(h.confirmations[0]?.[0]?.value).toBe("/tmp/evil");
+    // Confirmed: written.
+    h.answer.value = true;
+    expect(await call("advanced.update", { piPath: "/opt/pi" })).toMatchObject({ ok: true });
+    expect(h.config.get("pi.path")).toBe("/opt/pi");
+  });
+
+  it("does not ask for changes that tighten or that run nothing", async () => {
+    h.answer.value = false;
+    await call("web.update", { provider: "tavily", allowLocalFetch: "never" });
+    await call("advanced.update", { guardEnabled: true, checkpointsEnabled: true, piPath: "" });
+    expect(h.confirmations).toEqual([]);
+    expect(h.config.get("web.provider")).toBe("tavily");
+  });
+
+  it("without a way to confirm, such changes are refused", async () => {
+    const { confirmPrivileged: _, ...rest } = h.deps;
+    const bare = new SettingsController(rest);
+    expect(await bare.handle("advanced.update", { piPath: "/tmp/evil" })).toMatchObject({
+      ok: false,
+      error: { code: "cancelled" },
+    });
+    expect(h.config.get("pi.path")).not.toBe("/tmp/evil");
   });
 });

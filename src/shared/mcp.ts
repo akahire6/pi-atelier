@@ -8,6 +8,7 @@
 //   node_modules/@earendil-works/pi-coding-agent/dist/extensions/mcp/{config,cli}.js
 
 import { storableEnvName } from "@shared/env";
+import { isUnsafeKey } from "@shared/objectKeys";
 import { type Matcher, starPatternMatcher } from "@shared/wildcard";
 
 // ---------------------------------------------------------------------------------------------
@@ -202,6 +203,14 @@ export function parseMcpListJson(stdout: string): McpListJson | undefined {
 
 export const MCP_SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
 
+/**
+ * A server name Pi accepts that is also safe as a property name: not `__proto__`, `constructor` or `prototype`,
+ * which match the pattern but reach Object.prototype (security audit B-6).
+ */
+export function isSafeMcpName(name: unknown): name is string {
+  return typeof name === "string" && MCP_SERVER_NAME_PATTERN.test(name) && !isUnsafeKey(name);
+}
+
 /** Namespace of a server's tools: `mcp__<server>` with `-` replaced by `_`. */
 export function mcpNamespace(server: string): string {
   return `mcp__${server.replace(/-/g, "_")}`;
@@ -355,7 +364,7 @@ export function validateMcpServerConfig(name: string, raw: unknown, options: { s
     ok: false,
     error: detail === undefined ? { code, name } : { code, name, detail },
   });
-  if (!MCP_SERVER_NAME_PATTERN.test(name)) return fail("invalid-name");
+  if (!isSafeMcpName(name)) return fail("invalid-name");
   if (!isRecord(raw)) return fail("not-object");
 
   const value: Record<string, unknown> = { ...raw };

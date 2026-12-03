@@ -33,6 +33,8 @@ export function settingsErrorText(code: SettingsError["code"] | "disposed", deta
       return l10n.t("Another change is being saved. Try again in a moment.");
     case "timeout":
       return l10n.t("The extension did not answer in time.");
+    case "cancelled":
+      return l10n.t("Not changed: you cancelled the confirmation.");
     case "disposed":
       return l10n.t("The view was closed.");
     case "internal":

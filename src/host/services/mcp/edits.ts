@@ -20,6 +20,7 @@ import {
   type McpValidationError,
   validateMcpServerConfig,
 } from "@shared/mcp";
+import { ownValue, setOwn } from "@shared/objectKeys";
 import type { ConfigProposal, ProposalKind, ProposalSummaryItem } from "@shared/proposals";
 import type { McpServerDraft } from "@shared/protocol/settings";
 import type { JsonPath } from "./ports";
@@ -197,7 +198,7 @@ export function proposeAddServers(
   const existing = rawServers(file);
   const taken = new Set<string>([...Object.keys(existing), ...(options.otherNames ?? [])]);
   for (const { name, entry } of servers) {
-    if (name in existing)
+    if (Object.hasOwn(existing, name))
       return { ok: false, error: { kind: "validation", error: { code: "namespace-clash", name, detail: name } } };
     taken.delete(name);
     const validated = validateEntry(name, entry, scope, taken);
@@ -207,7 +208,7 @@ export function proposeAddServers(
   const summary: ProposalSummaryItem[] = servers.map(({ name }) => ({ code: "mcp-server-added", params: { name } }));
   if (!file.snapshot.exists || file.snapshot.text.trim() === "") {
     const all: Record<string, unknown> = {};
-    for (const { name, entry } of servers) all[name] = entry;
+    for (const { name, entry } of servers) setOwn(all, name, entry);
     return makeProposal(file, options.kind, freshFile(all), summary, ctx);
   }
   let text = file.snapshot.text;
@@ -229,7 +230,7 @@ export function proposeUpdateServer(
   const blocked = editable(file);
   if (blocked) return { ok: false, error: blocked };
   const servers = rawServers(file);
-  const before = servers[name];
+  const before = ownValue(servers, name);
   if (!isRecord(before)) return { ok: false, error: { kind: "not-found", name } };
   const scope = scopeOf(file);
 
@@ -257,7 +258,7 @@ export function proposeUpdateServer(
   const others = new Set<string>([...Object.keys(servers), ...(options.otherNames ?? [])]);
   others.delete(name);
   others.delete(newName);
-  if (newName !== name && newName in servers) {
+  if (newName !== name && Object.hasOwn(servers, newName)) {
     return {
       ok: false,
       error: { kind: "validation", error: { code: "namespace-clash", name: newName, detail: newName } },
@@ -308,7 +309,7 @@ export function proposeServerSettings(
   const blocked = editable(file);
   if (blocked) return { ok: false, error: blocked };
   const servers = rawServers(file);
-  const raw = servers[name];
+  const raw = ownValue(servers, name);
   const creating = raw === undefined && options.createOverride === true && file.kind === "project-mcp.json";
   if (!creating && !isRecord(raw)) return { ok: false, error: { kind: "not-found", name } };
   const before: Record<string, unknown> = isRecord(raw) ? raw : {};

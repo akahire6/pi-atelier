@@ -11,6 +11,7 @@
 import os from "node:os";
 import path from "node:path";
 import { NS } from "@shared/identity";
+import { hasUnsafeKey } from "@shared/objectKeys";
 import type { SettingsTab as ChatSettingsTab } from "@shared/protocol/intents";
 import {
   SETTINGS_SCHEMA,
@@ -21,6 +22,7 @@ import {
   type WorkspaceInfo,
 } from "@shared/protocol/settings";
 import * as vscode from "vscode";
+import { showWarningMessage } from "../notifications";
 import type { KeyValueStore, Logger, PiLauncher } from "../ports";
 import { readProjectTrust } from "../services/mcp/trust";
 import type { McpServicesApi } from "../services/mcp/vscode";
@@ -115,6 +117,8 @@ export function parseSettingsWebMsg(value: unknown): ParsedSettingsMsg {
   if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
     return { kind: "invalid", reqId, reason: "payload is not an object" };
   }
+  // No settings intent ever needs these keys; they reach Object.prototype in the host (security audit B-6).
+  if (hasUnsafeKey(payload)) return { kind: "invalid", reqId, reason: "payload uses a reserved key" };
   return { kind: "intent", reqId, name: msg.name, payload: payload as Record<string, unknown> };
 }
 
@@ -466,6 +470,20 @@ export function activateSettingsPanel(
 
   const controller = new SettingsController({
     logger: deps.logger,
+    confirmPrivileged: async (changes) => {
+      const change = vscode.l10n.t("Change");
+      const choice = await showWarningMessage(
+        vscode.l10n.t("Change these Pi Atelier settings?"),
+        {
+          modal: true,
+          detail: `${changes.map((c) => `${c.setting} = ${c.value}`).join("\n")}\n\n${vscode.l10n.t(
+            "They decide which program runs as Pi, what it loads, or how much runs without asking.",
+          )}`,
+        },
+        change,
+      );
+      return choice === change;
+    },
     locale: vscode.env.language,
     models,
     web,

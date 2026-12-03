@@ -2,7 +2,8 @@
 // The settings controller owns the proposal list and `proposal.apply`; for MCP proposals it calls
 // `McpService.apply(proposal, { consented: true })` so that verification, rollback and session reload happen.
 
-import type { McpValidationError } from "@shared/mcp";
+import { isSafeMcpName, type McpValidationError } from "@shared/mcp";
+import { hasUnsafeKey, isUnsafeKey } from "@shared/objectKeys";
 import type { ConfigProposal } from "@shared/proposals";
 import type {
   SettingsError,
@@ -73,6 +74,21 @@ function proposalOnly(
     : { ok: false, error: settingsErrorFor(outcome.error) };
 }
 
+/** Why an MCP intent's payload is refused, or undefined when it may be handled. */
+function invalidMcpPayload(name: McpIntentName, payload: Record<string, unknown>): string | undefined {
+  if (hasUnsafeKey(payload)) return "the request uses a reserved key";
+  const named = ["mcp.proposeUpdate", "mcp.proposeRemove", "mcp.proposeExposure", "mcp.login", "mcp.logout"];
+  if (named.includes(name) && !isSafeMcpName(payload.name)) return "not a valid server name";
+  // Other invalid draft names come back as a validation error the form can show.
+  const draftName = (payload.draft as { name?: unknown } | undefined)?.name;
+  if (typeof draftName === "string" && isUnsafeKey(draftName)) return "not a valid server name";
+  const names = payload.names;
+  if (names !== undefined && (!Array.isArray(names) || !names.every((n) => isSafeMcpName(n)))) {
+    return "not a valid server name";
+  }
+  return undefined;
+}
+
 export async function handleMcpIntent<K extends McpIntentName>(
   service: McpService,
   name: K,
@@ -81,6 +97,10 @@ export async function handleMcpIntent<K extends McpIntentName>(
 ): Promise<McpIntentResult<K>> {
   // Each branch returns the reply type of its own intent; the map type cannot be narrowed by `name`.
   const reply = async (): Promise<McpIntentResult<McpIntentName>> => {
+    // Names come from the webview: a server name must be one Pi accepts and never `__proto__`, `constructor` or
+    // `prototype`, which reach Object.prototype as property names (security audit B-6).
+    const invalid = invalidMcpPayload(name, payload as Record<string, unknown>);
+    if (invalid !== undefined) return { ok: false, error: { code: "invalid-input", message: invalid } };
     switch (name) {
       case "mcp.refresh": {
         const status = await service.refreshStatus();
