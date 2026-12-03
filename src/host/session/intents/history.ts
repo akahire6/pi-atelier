@@ -186,6 +186,11 @@ export class SessionHistory {
     this.recorder?.noteShell("bash");
   }
 
+  /** The policy allowed an agent's shell call as read-only: it does not make the checkpoint incomplete. */
+  noteReadOnlyShell(toolCallId: ToolCallId): void {
+    this.recorder?.noteReadOnlyShell(toolCallId);
+  }
+
   /** The session tree moved (our navigation or someone else's). */
   noteTreeMoved(): void {
     this.branchy = true;

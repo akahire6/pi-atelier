@@ -67,6 +67,17 @@ describe("checkpoints and the bridge's allow-list (core.md §5.6)", () => {
     expect(h.bridge.configured.at(-1)).toMatchObject({ autoAllow: "readOnly" });
   });
 
+  it("Ask mode: a shell line that only reads in the workspace runs at once; anything else waits", async () => {
+    const h = await createHarness();
+    await userTurn(h, "Look around");
+    expect(gated(h, "b1", "bash", { command: "cd /work/app && ls -la" }).reply0?.d).toBe("allow");
+    expect(gated(h, "b2", "bash", { command: "git status" }).reply0?.d).toBe("allow");
+    expect(gated(h, "b3", "bash", { command: "cat ~/.aws/credentials" }).pending).toBe(true);
+    expect(gated(h, "b4", "bash", { command: "npm test" }).pending).toBe(true);
+    expect(h.snap.approvals.map((a) => a.command)).toEqual(["cat ~/.aws/credentials", "npm test"]);
+    h.expectMirrored();
+  });
+
   it("gates every call in auto mode while a deny rule exists, so the host can enforce it", async () => {
     const h = await createHarness();
     await h.intent({ kind: "mode.set", mode: "auto" });
@@ -83,13 +94,16 @@ describe("approval rules by scope", () => {
   it("applies user rules always and workspace rules only while trusted, from approval.rules.v1", async () => {
     let trusted = true;
     const h = await createHarness({ trusted: () => trusted });
-    h.workspaceStorage.data.set(APPROVAL_RULES_KEY, [rule("w1", "workspace", "npm test"), rule("x", "user", "ls")]);
+    h.workspaceStorage.data.set(APPROVAL_RULES_KEY, [
+      rule("w1", "workspace", "npm test"),
+      rule("x", "user", "cargo build"),
+    ]);
     h.userStorage.data.set(APPROVAL_RULES_KEY, [rule("u1", "user", "make"), { id: "bad" }]);
     await userTurn(h, "Run things");
     expect(gated(h, "b1", "bash", { command: "npm test" }).reply0?.d).toBe("allow");
     expect(gated(h, "b2", "bash", { command: "make" }).reply0?.d).toBe("allow");
     // A user-scope rule in the workspace store is ignored.
-    expect(gated(h, "b3", "bash", { command: "ls" }).pending).toBe(true);
+    expect(gated(h, "b3", "bash", { command: "cargo build" }).pending).toBe(true);
     await h.intent({ kind: "abort" });
 
     trusted = false;

@@ -63,6 +63,8 @@ type Outcome = "succeeded" | "failedAfterRunning";
 export class CheckpointRecorder {
   private readonly pending = new Map<ToolCallId, Pending>();
   private readonly running = new Map<ToolCallId, string>();
+  /** Shell calls the policy allowed as read-only (`noteReadOnlyShell`), until they end. */
+  private readonly readOnlyShells = new Set<ToolCallId>();
   private lastUserTs = 0;
   private lastMarker: { sessionId: string; ts: number } | undefined;
   private chain: Promise<void> = Promise.resolve();
@@ -124,10 +126,19 @@ export class CheckpointRecorder {
     this.pending.delete(toolCallId);
   }
 
+  /**
+   * The policy allowed this shell call because it only reads (`ls`, `cat`, `git status`…): it changes no file, so
+   * it does not make the checkpoint incomplete.
+   */
+  noteReadOnlyShell(toolCallId: ToolCallId): void {
+    this.readOnlyShells.add(toolCallId);
+  }
+
   /** The process is gone: no prepared call can run any more. */
   reset(): void {
     this.pending.clear();
     this.running.clear();
+    this.readOnlyShells.clear();
   }
 
   private async snapshotBefore(
@@ -202,7 +213,7 @@ export class CheckpointRecorder {
           // changed nothing: whatever the file holds now is not the agent's doing.
           if (!event.isError) this.finish(event.toolCallId, pending, "succeeded");
           else if (event.durationMs !== undefined) this.finish(event.toolCallId, pending, "failedAfterRunning");
-        } else if (SHELL_TOOLS.has(name)) {
+        } else if (SHELL_TOOLS.has(name) && !this.readOnlyShells.delete(event.toolCallId)) {
           this.noteShell(name, event.toolCallId);
         }
         return;
@@ -211,6 +222,7 @@ export class CheckpointRecorder {
         // Every call that ran has reported its end by now: what is still prepared never ran (Stop, abort).
         this.pending.clear();
         this.running.clear();
+        this.readOnlyShells.clear();
         return;
       default:
         return;

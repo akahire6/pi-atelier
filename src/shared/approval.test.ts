@@ -127,7 +127,7 @@ describe("decide: mode × tool class (trusted workspace, no rules)", () => {
     {
       name: "bash that only reads",
       request: req("bash", { command: "ls -la | head -5" }),
-      expected: { ask: "ask", acceptEdits: "ask", auto: "allow", plan: "allow" },
+      expected: { ask: "allow", acceptEdits: "allow", auto: "allow", plan: "allow" },
     },
     {
       name: "powershell",
@@ -1444,5 +1444,87 @@ describe("read roots (Pi's own skills, prompts and docs)", () => {
         policy("acceptEdits"),
       ).action,
     ).toBe("ask");
+  });
+});
+
+describe("read-only shell lines in Ask and Accept-edits (user decision, 2026-12-03)", () => {
+  const decision = (command: string, mode: PermissionMode = "ask", extra: Partial<ApprovalPolicy> = {}) =>
+    decide(req("bash", { command }), policy(mode, [], extra));
+
+  it("runs lines that only read inside the workspace without asking, in Ask and Accept-edits", () => {
+    for (const mode of ["ask", "acceptEdits"] as const) {
+      for (const command of [
+        "ls",
+        "ls -la /ws",
+        "ls -a /ws 2>/dev/null | head -30",
+        "git status",
+        "git log --oneline -5",
+        "rg foo src",
+        "cat package.json | head",
+        "find . -name '*.js'",
+      ]) {
+        expect({ command, mode, ...decision(command, mode) }).toMatchObject({ action: "allow", code: "readOnlyShell" });
+      }
+    }
+  });
+
+  it("treats `cd <the working directory>` as a no-op, however it is written, and any other cd as a change", () => {
+    for (const command of [
+      "cd /ws && ls -la",
+      "cd . && cat README.md",
+      "cd /ws/ && git status",
+      'cd "/ws" && ls',
+      "cd /ws; cat README.md",
+      'cd /ws && cat USAGE.md && echo "---" && cat README.md',
+    ]) {
+      expect({ command, ...decision(command) }).toMatchObject({ action: "allow", code: "readOnlyShell" });
+    }
+    for (const command of [
+      "cd /ws/sub && cat x",
+      "cd .. && cat secret.txt",
+      "cd ~ && ls",
+      "cd ~/.ssh && cat id_rsa",
+      "cd /etc && cat passwd",
+      "cd /ws && cd .. && cat x",
+      "cd",
+    ]) {
+      expect({ command, ...decision(command) }).toMatchObject({ action: "ask" });
+    }
+  });
+
+  it("a working directory reached through a symbolic link is still the working directory", () => {
+    const realPath = (p: string) => p.replace(/^\/var\//, "/private/var/");
+    const linked = { cwd: "/var/ws", workspaceFolders: ["/var/ws"], realPath };
+    const request = req("bash", { command: "cd /private/var/ws && ls" }, linked);
+    expect(decide(request, policy("ask"))).toMatchObject({ action: "allow", code: "readOnlyShell" });
+  });
+
+  it("asks when the line reads outside the workspace or a secret, writes, or runs anything else", () => {
+    expect(decision("cat ~/.ssh/id_rsa")).toMatchObject({ action: "ask", code: "protectedPath" });
+    expect(decision("cat .env")).toMatchObject({ action: "ask", code: "protectedPath" });
+    expect(decision("cat /etc/hosts")).toMatchObject({ action: "ask", code: "outsideWorkspace" });
+    expect(decision("cat /ws/../other/x")).toMatchObject({ action: "ask", code: "outsideWorkspace" });
+    for (const command of [
+      "ls > out.txt",
+      "ls 2>err.txt",
+      "cat a >> b",
+      "cd /ws && cat README.md > copy.md",
+      "find . -delete",
+      "node --test",
+      "ls $(echo /)",
+      "env",
+      "printenv",
+      "ps eww",
+    ]) {
+      expect({ command, ...decision(command) }).toMatchObject({ action: "ask" });
+    }
+  });
+
+  it("does not apply in an untrusted workspace, to PowerShell, with the flag off, or against a deny rule", () => {
+    expect(decision("ls", "ask", { workspaceTrusted: false })).toMatchObject({ action: "ask" });
+    expect(decide(req("powershell", { command: "Get-ChildItem" }), policy("ask")).action).toBe("ask");
+    expect(decision("ls", "ask", { flags: { readOnlyShell: false } })).toMatchObject({ action: "ask" });
+    const denyLs = rule({ kind: "bashPrefix", prefix: "ls" }, "deny");
+    expect(decide(req("bash", { command: "ls -la" }), policy("ask", [denyLs]))).toMatchObject({ action: "deny" });
   });
 });

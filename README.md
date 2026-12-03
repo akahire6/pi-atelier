@@ -143,8 +143,8 @@ The mode decides what Pi may do without asking. Choose it from the pill at the b
 
 | Mode                 | Reads in the workspace | Edits in the workspace | Shell commands and other tools |
 | -------------------- | ---------------------- | ---------------------- | ------------------------------ |
-| **Ask** (default)    | run                    | ask, with a diff       | ask                            |
-| **Auto-edit**        | run                    | run                    | ask                            |
+| **Ask** (default)    | run                    | ask, with a diff       | ask (read-only commands run)   |
+| **Auto-edit**        | run                    | run                    | ask (read-only commands run)   |
 | **Auto (Pi native)** | run                    | run                    | run                            |
 | **Plan**             | run                    | refused                | read-only commands only        |
 
@@ -155,6 +155,11 @@ The mode decides what Pi may do without asking. Choose it from the pill at the b
   `ls`) outside the workspace or of secret files (`~/.ssh`, `~/.aws`, `.env*`, keys, Pi's `auth.json` …) ask in Ask,
   Auto-edit and Plan; Pi's own skills, prompt templates and docs are read without asking. Paths are judged by where
   symbolic links really lead.
+- **Read-only commands** run without asking in Ask, Auto-edit and Plan when everything they read is in the workspace
+  and not a secret: `ls`, `cat`, `head`, `grep`/`rg`, `find` (without `-exec`/`-delete`), `git status`/`log`/`diff`
+  and the like, piped together, optionally after `cd` to the workspace itself. Anything else asks: another `cd`, a
+  redirect into a file, command substitution, `env`, a path outside the workspace. These commands do not mark a
+  checkpoint as incomplete.
 - `web_fetch` asks before it opens a URL the model made up (one that did not come from you or a search result), and
   it does not follow redirects to another site on its own.
 - In an untrusted workspace (Restricted Mode) only Ask and Plan are available.

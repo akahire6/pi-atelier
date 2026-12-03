@@ -2285,11 +2285,21 @@ function opaqueWord(word: ShellWord): boolean {
   return word.glob && word.value.split("/").some((segment) => /^\.[^/]*[*?[]/.test(segment));
 }
 
+export interface ReadOnlyBashOptions {
+  /**
+   * True when `dir` (as written) is the working directory itself. `cd <it>` changes nothing, so it is skipped and
+   * relative paths still mean what they say. Any other `cd` makes the line not read-only: what follows it would be
+   * judged against the wrong directory.
+   */
+  isWorkingDirectory?: (dir: string) => boolean;
+}
+
 /**
- * For plan mode: the paths a shell line reads when every simple command is on the read-only allow-list, else
- * undefined. Lines that need a closer look (`splitBashCommand(...).alwaysAsk`) are never read-only.
+ * The paths a shell line reads when every simple command is on the read-only allow-list, else undefined. Used by
+ * plan mode, and by Ask / Accept-edits for lines that read inside the workspace only. Lines that need a closer look
+ * (`splitBashCommand(...).alwaysAsk`) are never read-only.
  */
-export function readOnlyBashPaths(command: string): string[] | undefined {
+export function readOnlyBashPaths(command: string, options: ReadOnlyBashOptions = {}): string[] | undefined {
   const analysis = splitBashCommand(command);
   if (analysis.segments.length === 0 || analysis.alwaysAsk) return undefined;
   // Many commands work on the working directory when they name no path (`ls`, `rg x`, `git status`).
@@ -2297,6 +2307,9 @@ export function readOnlyBashPaths(command: string): string[] | undefined {
   for (const segment of analysis.segments) {
     const words = shellWords(segment)?.filter((w) => !w.redirect);
     if (!words || words.length === 0 || words.some((w) => w.paren || opaqueWord(w))) return undefined;
+    // Models like to start with `cd <the workspace> && …`, which is a no-op here.
+    const [first, target] = words;
+    if (words.length === 2 && first?.value === "cd" && target && options.isWorkingDirectory?.(target.value)) continue;
     const found = readOnlyCommandPaths(words);
     if (found === undefined) return undefined;
     paths.push(...found);
@@ -2332,7 +2345,7 @@ export interface ApprovalRequest {
   /** `bash` / `powershell`: the command line. */
   command?: string;
   shell?: "bash" | "powershell";
-  /** Plan mode: the paths a read-only shell line reads (undefined when the line is not read-only). */
+  /** The paths a read-only shell line reads (undefined when the line is not read-only). */
   shellReads?: ResolvedPath[];
   /** `web_fetch`: the address. */
   url?: UrlInfo;
@@ -2382,7 +2395,14 @@ export function createApprovalRequest(
     const command = stringField(call.input, "command");
     if (command !== undefined) request.command = command;
     request.shell = call.toolName === "powershell" ? "powershell" : "bash";
-    const reads = command !== undefined && request.shell === "bash" ? readOnlyBashPaths(command) : undefined;
+    const style = pathStyleOf(ctx.cwd);
+    const real = (p: string) => normalizePath(ctx.realPath?.(p) ?? p, style);
+    const cwd = real(ctx.cwd);
+    const isWorkingDirectory = (dir: string) => real(resolveToolPath(dir, ctx.cwd, ctx.home)) === cwd;
+    const reads =
+      command !== undefined && request.shell === "bash"
+        ? readOnlyBashPaths(command, { isWorkingDirectory })
+        : undefined;
     if (reads !== undefined) request.shellReads = reads.map((raw) => resolvePathArgument(raw, ctx, "read"));
   } else if (toolClass === "webFetch") {
     const url = stringField(call.input, "url");
@@ -2431,6 +2451,11 @@ export interface ApprovalRule {
 export interface ApprovalFlags {
   /** Plan mode lets read-only shell commands run. Default true. */
   planAllowsReadOnlyShell?: boolean;
+  /**
+   * Ask and Accept-edits modes let read-only shell commands run when everything they read is inside the workspace
+   * and not protected. Default true.
+   */
+  readOnlyShell?: boolean;
   /** `web_search` runs without asking. Default true. */
   autoApproveWebSearch?: boolean;
   /**
@@ -2456,6 +2481,8 @@ export type DecisionCode =
   | "orchestrator"
   | "planMode"
   | "planReadOnlyShell"
+  /** Ask / Accept-edits: a shell line that only reads inside the workspace. */
+  | "readOnlyShell"
   | "untrustedWorkspace"
   | "autoMode"
   | "allowRule"
@@ -2734,6 +2761,16 @@ function decideAfterDenyRules(
     case "shell": {
       const covering = coverShellCommand(request, rules);
       if (covering !== undefined) return allow("allowRule", covering);
+      // A line that only reads (plan mode's judgement: every command on the read-only allow-list) runs without
+      // asking while everything it reads stays inside the workspace and off the secrets. Local models start most
+      // tasks with `ls` (user decision, 2026-12-03).
+      const reads = flags.readOnlyShell !== false && request.shell !== "powershell" ? request.shellReads : undefined;
+      if (reads !== undefined) {
+        const problem = readScopeProblem(
+          reads.flatMap((r) => [r.path, r.textPath?.isProtected === true ? r.textPath : undefined]),
+        );
+        return problem === undefined ? allow("readOnlyShell") : ask(problem);
+      }
       const complex = request.command !== undefined && splitBashCommand(request.command).alwaysAsk;
       return ask(complex ? "complexCommand" : "default");
     }

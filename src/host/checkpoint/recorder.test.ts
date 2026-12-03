@@ -171,6 +171,17 @@ describe("CheckpointRecorder", () => {
     expect(list.some(isFileChange)).toBe(false);
   });
 
+  it("a shell call the policy allowed as read-only leaves no marker; the next shell call of the turn still does", async () => {
+    recorder.onEvent(user(900));
+    recorder.noteReadOnlyShell("r1");
+    recorder.onEvent(start("r1", "bash"));
+    recorder.onEvent(end("r1", "bash"));
+    expect(await records()).toEqual([]);
+    recorder.onEvent(start("b1", "bash"));
+    recorder.onEvent(end("b1", "bash"));
+    expect((await records()).map((r) => [r.kind, r.toolCallId])).toEqual([["untracked", "b1"]]);
+  });
+
   it("checks allowed calls that never ended when the run settles (aborted)", async () => {
     const file = path.join(work, "d.txt");
     fs.writeFileSync(file, "keep");

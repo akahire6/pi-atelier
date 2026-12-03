@@ -106,6 +106,8 @@ export interface ApprovalDeps {
    * for it: the checkpoint of the file the call changes is saved first (core.md §7.1).
    */
   beforeAllow?(gate: PendingGate): Promise<void> | undefined;
+  /** The policy allowed a shell call because it only reads: the checkpoint need not count it as a change. */
+  readOnlyShell?(toolCallId: ToolCallId): void;
   /** True when the VS Code layer can show a proposal in an editable diff editor (`ApprovalVM.canEdit`). */
   editableProposals?(): boolean;
 }
@@ -226,6 +228,9 @@ export class Approvals {
   private answer(gate: PendingGate, request: ApprovalRequest, decision: Decision): void {
     const toolCallId = gate.request.toolCallId;
     if (decision.action === "allow") {
+      if (decision.code === "readOnlyShell" || decision.code === "planReadOnlyShell") {
+        this.deps.readOnlyShell?.(toolCallId);
+      }
       this.sendAllow(gate);
       const call = this.deps.transcript.getTool(toolCallId)?.call;
       if (call?.phase === "approval") {

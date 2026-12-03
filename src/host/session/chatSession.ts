@@ -268,6 +268,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
         this.history?.onApprovals();
       },
       beforeAllow: (gate) => this.history?.beforeAllow(gate),
+      readOnlyShell: (toolCallId) => this.history?.noteReadOnlyShell(toolCallId),
       editableProposals: () => typeof this.deps.actions.closeDiff === "function",
       onAsk: (vm) => this.notifyIfHidden({ kind: "approvalWaiting", tool: vm.toolName, summary: vm.title }),
       stopRun: () => void this.stop(),

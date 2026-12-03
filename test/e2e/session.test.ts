@@ -482,7 +482,7 @@ describe("chat session on the real Pi", () => {
   it("runs read on its own, asks for bash, and sends the user's feedback with a denial", async () => {
     server.enqueue(
       [toolCall("read", { path: "notes.txt" }, { id: "call_read" })],
-      [toolCall("bash", { command: "echo pia-bash-ok" }, { id: "call_bash" })],
+      [toolCall("bash", { command: "sh -c 'echo pia-bash-ok'" }, { id: "call_bash" })],
       [toolCall("bash", { command: "rm -rf build" }, { id: "call_rm" })],
       [text("Understood, I will keep it.")],
     );
@@ -490,7 +490,7 @@ describe("chat session on the real Pi", () => {
     await send(r, "Look around");
 
     const first = await until("the bash approval", () => r.session.snapshot().approvals[0]);
-    expect(first).toMatchObject({ kind: "bash", toolCallId: "call_bash", command: "echo pia-bash-ok" });
+    expect(first).toMatchObject({ kind: "bash", toolCallId: "call_bash", command: "sh -c 'echo pia-bash-ok'" });
     expect(first.cwd).toBe(r.sandbox.cwd);
     const read = toolOf(r.session.snapshot(), "call_read");
     expect(read.phase).toBe("done");
@@ -645,8 +645,31 @@ describe("chat session on the real Pi", () => {
     r.mirror.expectInSync();
   });
 
+  it("Ask mode runs a shell line that only reads in the workspace without asking (cd to the workspace included)", async () => {
+    const r = await rig({ files: { "notes.txt": "hello notes\n" } });
+    server.enqueue(
+      [toolCall("bash", { command: `cd '${r.sandbox.cwd}' && ls -la` }, { id: "call_ls" })],
+      [text("I see notes.txt.")],
+    );
+    let asked = 0;
+    const stop = setInterval(() => {
+      if (r.session.snapshot().approvals.length > 0) asked++;
+    }, 10);
+    try {
+      await send(r, "Look around");
+      const snap = await settled(r);
+      expect(asked).toBe(0);
+      const ls = toolOf(snap, "call_ls");
+      expect(ls.phase).toBe("done");
+      expect(await bodyText(r, ls.result?.body)).toContain("notes.txt");
+    } finally {
+      clearInterval(stop);
+    }
+    r.mirror.expectInSync();
+  });
+
   it("stops while an approval is pending: back to idle and no further model request", async () => {
-    server.enqueue([text("Let me run it."), toolCall("bash", { command: "echo never" }, { id: "call_x" })]);
+    server.enqueue([text("Let me run it."), toolCall("bash", { command: "touch never.txt" }, { id: "call_x" })]);
     const r = await rig();
     await send(r, "Run something");
     await until("the approval", () => r.session.snapshot().approvals[0]);

@@ -22,7 +22,8 @@ First preview. Requires VS Code 1.100 or newer and Pi 1.0.2 or newer, installed 
 - **Approval modes**: Ask, Auto-edit, Auto (Pi native) and Plan. An approval dock with keyboard shortcuts, several
   pending approvals, session rules, and feedback that Pi receives with a denial. Edits are previewed with the diff
   that Pi's own edit tool computes, and can be reviewed, changed or rejected hunk by hunk in VS Code's diff editor.
-  Plan mode ends with a plan card that runs the plan in Ask or Auto-edit.
+  Plan mode ends with a plan card that runs the plan in Ask or Auto-edit. Read-only shell commands (`ls`, `cat`,
+  `git status` …) that read only inside the workspace run without asking.
 - **Permissions**: session, workspace and user rules; in an untrusted workspace only Ask and Plan.
 - **Checkpoints and rewind**: the previous content of every file Pi changes is saved in VS Code's storage; restore
   the code, rewind the conversation, or both, from any of your messages.

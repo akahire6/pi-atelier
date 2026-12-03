@@ -208,8 +208,8 @@ describe("apply to all similar (S13)", () => {
     expect(g3.reply0).toBeUndefined();
     expect(h.snap.approvals).toHaveLength(1);
     // Without the ids, `similar` covers the one approval only.
-    h.emit(toolStart("b4", "bash", { command: "ls" }));
-    const g4 = h.bridge.gate({ toolCallId: "b4", tool: "bash", input: { command: "ls" } });
+    h.emit(toolStart("b4", "bash", { command: "npm ci" }));
+    const g4 = h.bridge.gate({ toolCallId: "b4", tool: "bash", input: { command: "npm ci" } });
     await h.intent({ kind: "approval.resolve", id: h.snap.approvals[0]?.id ?? "", decision: "deny", similar: true });
     expect(g3.reply0?.d).toBe("deny");
     expect(g4.reply0).toBeUndefined();
