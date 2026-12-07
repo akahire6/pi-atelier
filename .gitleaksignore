@@ -1,0 +1,17 @@
+# gitleaks findings that are dummy values in tests (checked by hand; none is a real credential).
+# Format: <commit>:<file>:<rule>:<line>. Regenerate with: gitleaks git --log-opts=main -f json -r <out>
+020e15ebcd39bb8c2c81a250152b28f962150daa:src/host/services/mcp/view.test.ts:generic-api-key:8
+105205081b117553b3a7240ad826db80c06068b1:src/shared/protocol/bridge.test.ts:generic-api-key:33
+3cf76a00d7a1b8469aee8ee57d313be0bcc68050:src/host/logText.test.ts:curl-auth-header:18
+3cf76a00d7a1b8469aee8ee57d313be0bcc68050:src/host/logText.test.ts:curl-auth-user:18
+3cf76a00d7a1b8469aee8ee57d313be0bcc68050:src/host/logText.test.ts:generic-api-key:12
+3cf76a00d7a1b8469aee8ee57d313be0bcc68050:src/host/session/session.approvalLog.test.ts:curl-auth-header:104
+3cf76a00d7a1b8469aee8ee57d313be0bcc68050:test/e2e/incognito.test.ts:generic-api-key:24
+42d5ae5d9db5df5f693ede4f8aeb670d6432c422:test/e2e/web.test.ts:generic-api-key:22
+45c07dcda824067fd680043c1a253c480e15ec6b:test/unit/shell-differential.test.ts:generic-api-key:20
+5ab6f9e0a8acca761289910ac00a252d63c88cf4:test/unit/shell-differential.test.ts:generic-api-key:32
+5ab6f9e0a8acca761289910ac00a252d63c88cf4:test/unit/shell-differential.test.ts:generic-api-key:33
+7c9f443c9fa3126262d90b3e08f6f3fe968104f2:src/host/pi/launcher.test.ts:generic-api-key:273
+7c9f443c9fa3126262d90b3e08f6f3fe968104f2:src/host/pi/launcher.test.ts:generic-api-key:300
+96ea2a96939d20b070b1030b4b8b2928537e3e38:src/host/services/mcp/importScan.test.ts:generic-api-key:214
+c402691a18a485687321f758ae1c1ebe1d0899df:src/host/services/settingsController.test.ts:generic-api-key:29
