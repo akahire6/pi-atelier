@@ -592,7 +592,7 @@ export function fakeDeps(options: DepsOptions = {}) {
     enterWhileStreaming: "steer",
     checkpointsEnabled: true,
     autoAllowReadOnlyShell: true,
-    autoApproveWebSearch: true,
+    autoApproveWebSearch: false,
     webLocalFetch: "never",
     webAllowedDomains: [],
     ...options.config,

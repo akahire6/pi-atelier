@@ -147,7 +147,12 @@ describe("decide: mode × tool class (trusted workspace, no rules)", () => {
       request: req("deploy", {}),
       expected: { ask: "ask", acceptEdits: "ask", auto: "allow", plan: "deny" },
     },
-    { name: "web_search", request: req("web_search", { query: "x" }), expected: all("allow") },
+    {
+      // Off by default (A-14): each search asks, except in Auto.
+      name: "web_search",
+      request: req("web_search", { query: "x" }),
+      expected: { ask: "ask", acceptEdits: "ask", auto: "allow", plan: "ask" },
+    },
     { name: "web_fetch of a seen URL", request: req("web_fetch", { url: SEEN_URL }), expected: all("allow") },
     {
       name: "web_fetch of a URL the model made up",
@@ -440,7 +445,10 @@ describe("decide: web", () => {
     expect(decide(req("web_fetch", {}), policy("auto")).action).toBe("deny");
   });
 
-  it("web_search can be made to ask", () => {
+  it("web_search asks by default and runs unasked when the setting is on (A-14)", () => {
+    expect(decide(req("web_search", { query: "x" }), policy("ask")).action).toBe("ask");
+    const on = policy("ask", [], { flags: { autoApproveWebSearch: true } });
+    expect(decide(req("web_search", { query: "x" }), on)).toMatchObject({ action: "allow", code: "webSearch" });
     const p = policy("ask", [], { flags: { autoApproveWebSearch: false } });
     expect(decide(req("web_search", { query: "x" }), p).action).toBe("ask");
     const withRule = policy("ask", [rule({ kind: "tool", toolName: "web_search" })], {

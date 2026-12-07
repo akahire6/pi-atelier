@@ -387,7 +387,7 @@ Pi は MCP に標準で対応しています。Pi Atelier はその設定(`~/.pi
 | `piAtelier.approval.defaultMode` | `ask` | 新しいチャットの承認モード。信頼されていないワークスペースでは `ask` と `plan` だけが使えます。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。値: `ask`、`acceptEdits`、`auto`、`plan` |
 | `piAtelier.approval.notifyWhenHidden` | `true` | チャットが表示されていないときにエージェントが判断を求めたら通知する。 |
 | `piAtelier.approval.autoAllowReadOnlyShell` | `true` | 「確認あり」と「編集のみ自動」のモードで、ワークスペースの中だけを読むシェルコマンド(`ls`、`cat`、`grep`、`git status` など)を確認なしで実行する。オフにすると、すべてのシェルコマンドで確認します。「プラン」モードではこれらのコマンドを常に実行します。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。 |
-| `piAtelier.approval.autoApproveWebSearch` | `true` | `web_search` を、どのモードでも確認なしで実行します。オフにすると検索のたびに確認します。モデルが検索する内容(クエリ)は、検索プロバイダーに送られます。ユーザー設定からだけ読みます。ワークスペースの `.vscode/settings.json` では変えられません。 |
+| `piAtelier.approval.autoApproveWebSearch` | `false` | `web_search` を、確認あり・編集のみ自動・プランの各モードで確認なしで実行します(全自動はもともとすべてのツールを確認なしで実行します)。既定はオフで、検索のたびに確認します。モデルが検索する内容(クエリ)は、検索プロバイダーに送られるためです。ユーザー設定からだけ読みます。ワークスペースの `.vscode/settings.json` では変えられません。 |
 | `piAtelier.checkpoints.enabled` | `true` | エージェントがファイルを変更する前に内容を保存し、変更を巻き戻せるようにする。オンの間は全自動モードでも編集が Pi Atelier を経由する(確認なしで実行される点は変わらない)。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。 |
 
 **Pi**

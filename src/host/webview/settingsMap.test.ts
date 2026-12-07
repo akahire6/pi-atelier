@@ -107,7 +107,7 @@ describe("readSessionConfig", () => {
       enterWhileStreaming: "steer",
       checkpointsEnabled: true,
       autoAllowReadOnlyShell: true,
-      autoApproveWebSearch: true,
+      autoApproveWebSearch: false,
       webLocalFetch: "never",
       webAllowedDomains: [],
     });
@@ -122,10 +122,10 @@ describe("readSessionConfig", () => {
     expect(readSessionConfig(off, off, false).checkpointsEnabled).toBe(false);
   });
 
-  it("reads autoApproveWebSearch (default on) like autoAllowReadOnlyShell (security audit A-14)", () => {
-    const off = from({ "approval.autoApproveWebSearch": false });
-    expect(readSessionConfig(off, from({}), true).autoApproveWebSearch).toBe(false);
-    expect(readSessionConfig(from({}), from({}), true).autoApproveWebSearch).toBe(true);
+  it("reads autoApproveWebSearch (default off) from user settings only (security audit A-14)", () => {
+    const on = from({ "approval.autoApproveWebSearch": true });
+    expect(readSessionConfig(on, from({}), true).autoApproveWebSearch).toBe(true);
+    expect(readSessionConfig(from({}), from({}), true).autoApproveWebSearch).toBe(false);
   });
 
   it("reads autoAllowReadOnlyShell (default on) like the mode: user settings only when untrusted", () => {
@@ -151,7 +151,7 @@ describe("readSessionConfig", () => {
       enterWhileStreaming: "steer",
       checkpointsEnabled: true,
       autoAllowReadOnlyShell: true,
-      autoApproveWebSearch: true,
+      autoApproveWebSearch: false,
       webLocalFetch: "never",
       webAllowedDomains: [],
     });

@@ -56,7 +56,7 @@
   "chat.config.defaultMode.plan": "Plan: read-only; explore and propose a plan.",
   "chat.config.notifyWhenHidden": "Show a notification when the agent needs your decision while the chat is not visible.",
   "chat.config.autoAllowReadOnlyShell": "In the Ask and Auto-edit modes, run shell commands that only read inside the workspace (`ls`, `cat`, `grep`, `git status`, …) without asking. Turn it off to approve every shell command. Plan mode always runs these commands. Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it.",
-  "chat.config.autoApproveWebSearch": "Run `web_search` without asking, in every mode. Turn it off to approve each search: what the model searches for leaves your machine (the query goes to the search provider). Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it.",
+  "chat.config.autoApproveWebSearch": "Run `web_search` without asking in Ask, Auto-edit and Plan (Auto runs every tool anyway). Off by default, so each search asks: what the model searches for leaves your machine (the query goes to the search provider). Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it.",
   "chat.config.checkpointsEnabled": "Save files before the agent changes them, so that changes can be rewound. While this is on, edits pass through Pi Atelier in the Auto mode too (they still run without asking). Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it.",
 
   "chat.config.pi.title": "Pi",

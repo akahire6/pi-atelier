@@ -461,7 +461,8 @@ Model-facing, fixed English text, thrown so the result is marked as an error (`w
 
 ### 5.11 Approval in "ask" mode
 
-- `web_search`: allowed automatically, within the per-run limit.
+- `web_search`: asks by default; allowed automatically, within the per-run limit, when
+  `piAtelier.approval.autoApproveWebSearch` is on (security audit A-14).
 - `web_fetch`: allowed automatically when the URL appeared in a user message, a search result or a fetched
   page. A URL the model composed itself asks first, because data can leave in a URL's query
   (`webFetchProvenance`, `normalizeUrlForProvenance`, `extractUrls`).

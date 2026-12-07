@@ -126,7 +126,7 @@ export function readSessionConfig(get: ConfigGet, getUserOnly: ConfigGet, truste
     checkpointsEnabled: bool(read(CONFIG_KEYS.checkpointsEnabled), true),
     // An approval switch: read like the mode (the setting is application-scoped as well).
     autoAllowReadOnlyShell: bool(read(CONFIG_KEYS.autoAllowReadOnlyShell), true),
-    autoApproveWebSearch: bool(read(CONFIG_KEYS.autoApproveWebSearch), true),
+    autoApproveWebSearch: bool(read(CONFIG_KEYS.autoApproveWebSearch), false),
     // What may be fetched without asking: never widened by a workspace (application / machine scope, C-3).
     webLocalFetch: readWebSettings(get, getUserOnly).allowLocalFetch,
     webAllowedDomains: readWebSettings(get, getUserOnly).allowedDomains,

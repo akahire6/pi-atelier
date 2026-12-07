@@ -390,7 +390,7 @@
           "piAtelier.approval.autoApproveWebSearch": {
             "type": "boolean",
             "scope": "application",
-            "default": true,
+            "default": false,
             "markdownDescription": "%chat.config.autoApproveWebSearch%",
             "order": 4
           },

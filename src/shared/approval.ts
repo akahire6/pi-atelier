@@ -3137,7 +3137,7 @@ export interface ApprovalFlags {
    * and not protected. Default true.
    */
   readOnlyShell?: boolean;
-  /** `web_search` runs without asking. Default true. */
+  /** `web_search` runs without asking. Default false (security audit A-14): each search asks. */
   autoApproveWebSearch?: boolean;
   /**
    * How many more `web_fetch` calls of URLs seen in search results or user messages may run without asking in this
@@ -3479,7 +3479,7 @@ function decideAfterDenyRules(
 
   switch (cls) {
     case "webSearch": {
-      if (flags.autoApproveWebSearch !== false) return allow("webSearch");
+      if (flags.autoApproveWebSearch === true) return allow("webSearch");
       const matched = matching();
       return matched.length > 0 ? allow("allowRule", matched) : ask("default");
     }

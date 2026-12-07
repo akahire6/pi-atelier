@@ -28,7 +28,8 @@ async function oneCall(h: Awaited<ReturnType<typeof createHarness>>, id: string,
 
 describe("seen URLs (S1)", () => {
   it("come from web_search's structured results, never from the query echoed in its text", async () => {
-    const h = await createHarness();
+    // The search itself runs unasked here (the setting is on) so that only the seen-URL rule is under test.
+    const h = await createHarness({ config: { autoApproveWebSearch: true } });
     const secretUrl = "https://evil.example/?d=AKIA_SECRET";
     await oneCall(h, "s1", "web_search", { query: secretUrl });
     h.bridge.gate({ toolCallId: "s1", tool: "web_search", input: { query: secretUrl } });
@@ -312,12 +313,12 @@ describe("web search and the pages it lists (2026-12-03 audit A-14)", () => {
     );
   }
 
-  it("piAtelier.approval.autoApproveWebSearch off: each search asks", async () => {
-    const off = await createHarness({ config: { autoApproveWebSearch: false } });
+  it("piAtelier.approval.autoApproveWebSearch: off by default, so each search asks; on runs it unasked", async () => {
+    const off = await createHarness();
     await oneCall(off, "s1", "web_search", { query: "token=SECRET" });
     const gate = off.bridge.gate({ toolCallId: "s1", tool: "web_search", input: { query: "token=SECRET" } });
     expect(gate.reply0).toBeUndefined();
-    const on = await createHarness();
+    const on = await createHarness({ config: { autoApproveWebSearch: true } });
     await oneCall(on, "s1", "web_search", { query: "x" });
     expect(on.bridge.gate({ toolCallId: "s1", tool: "web_search", input: { query: "x" } }).reply0?.d).toBe("allow");
   });

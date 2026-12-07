@@ -79,8 +79,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   the extension instead of being allowed by Pi's side alone.
 - `read_mcp_resource` is no longer a plain read: it runs without asking only for a URI that `list_mcp_resources`
   returned in the chat, and asks in Plan mode and untrusted workspaces like other MCP tools.
-- New setting `piAtelier.approval.autoApproveWebSearch` (user settings only, on by default): turn it off to approve
-  each web search, whose query leaves your machine. A run opens at most 20 pages from search results or your
+- New setting `piAtelier.approval.autoApproveWebSearch` (user settings only, **off** by default): each web search
+  asks, because its query leaves your machine; turn it on to let searches run without asking. A run opens at most 20 pages from search results or your
   messages without asking; the card says why when it asks for more.
 - "Allow" for a `web_fetch` now offers the host and the folder of the page (`docs.example.com/guide/…`), not the host
   and all its subdomains. Rules saved before keep their meaning.

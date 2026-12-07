@@ -56,7 +56,7 @@
   "chat.config.defaultMode.plan": "プラン: 読み取り専用。調査してプランを提案する。",
   "chat.config.notifyWhenHidden": "チャットが表示されていないときにエージェントが判断を求めたら通知する。",
   "chat.config.autoAllowReadOnlyShell": "「確認あり」と「編集のみ自動」のモードで、ワークスペースの中だけを読むシェルコマンド(`ls`、`cat`、`grep`、`git status` など)を確認なしで実行する。オフにすると、すべてのシェルコマンドで確認します。「プラン」モードではこれらのコマンドを常に実行します。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。",
-  "chat.config.autoApproveWebSearch": "`web_search` を、どのモードでも確認なしで実行します。オフにすると検索のたびに確認します。モデルが検索する内容(クエリ)は、検索プロバイダーに送られます。ユーザー設定からだけ読みます。ワークスペースの `.vscode/settings.json` では変えられません。",
+  "chat.config.autoApproveWebSearch": "`web_search` を、確認あり・編集のみ自動・プランの各モードで確認なしで実行します(全自動はもともとすべてのツールを確認なしで実行します)。既定はオフで、検索のたびに確認します。モデルが検索する内容(クエリ)は、検索プロバイダーに送られるためです。ユーザー設定からだけ読みます。ワークスペースの `.vscode/settings.json` では変えられません。",
   "chat.config.checkpointsEnabled": "エージェントがファイルを変更する前に内容を保存し、変更を巻き戻せるようにする。オンの間は全自動モードでも編集が Pi Atelier を経由する(確認なしで実行される点は変わらない)。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。",
 
   "chat.config.pi.title": "Pi",

@@ -299,7 +299,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       // Plan mode keeps its own read-only allow-list whatever this says (user decision, 2026-12-03).
       flags: () => ({
         readOnlyShell: this.deps.getConfig().autoAllowReadOnlyShell !== false,
-        autoApproveWebSearch: this.deps.getConfig().autoApproveWebSearch !== false,
+        autoApproveWebSearch: this.deps.getConfig().autoApproveWebSearch === true,
         // The web setting decides local fetches for gated calls too (security audit C-3).
         localFetch: this.deps.getConfig().webLocalFetch ?? "never",
       }),
