@@ -178,7 +178,9 @@ async function sendFromComposer(frame: Frame, prompt: string): Promise<void> {
   const composer = frame.locator("textarea").first();
   await composer.waitFor({ state: "visible", timeout: 30_000 });
   await until("the composer to accept input", () => composer.isEditable(), { timeoutMs: 30_000 });
-  await composer.click();
+  // Focus rather than click: a notification toast of the new window can cover the composer (seen on VS Code 1.100
+  // under xvfb), and a click would land on the toast.
+  await composer.focus();
   await composer.fill(prompt);
   await composer.press("Enter");
 }

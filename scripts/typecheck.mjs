@@ -14,12 +14,13 @@ const projects = [
 ];
 
 const only = process.argv.slice(2);
-const tsc = path.join(root, "node_modules/.bin/tsc");
+// Run TypeScript's own entry with node: node_modules/.bin/tsc is a shell script that Windows cannot spawn directly.
+const tsc = path.join(root, "node_modules/typescript/bin/tsc");
 let failed = 0;
 for (const project of projects) {
   if (only.length > 0 && !only.some((o) => project.includes(o))) continue;
-  const res = spawnSync(tsc, ["-p", project, "--pretty", "false"], { cwd: root, encoding: "utf8" });
-  const out = `${res.stdout ?? ""}${res.stderr ?? ""}`.trim();
+  const res = spawnSync(process.execPath, [tsc, "-p", project, "--pretty", "false"], { cwd: root, encoding: "utf8" });
+  const out = `${res.stdout ?? ""}${res.stderr ?? ""}${res.error ? `\n${res.error.message}` : ""}`.trim();
   if (res.status === 0) {
     console.log(`ok   ${project}`);
   } else {

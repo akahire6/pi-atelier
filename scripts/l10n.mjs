@@ -15,8 +15,12 @@ const mode = process.argv[2] ?? "check";
 const sources = ["src/host", "src/webview"];
 
 function exportTo(outDir) {
-  const bin = path.join(root, "node_modules/.bin/vscode-l10n-dev");
-  execFileSync(bin, ["export", "--outDir", outDir, ...sources], { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
+  // The CLI's own entry, run with node (node_modules/.bin holds shell scripts that Windows cannot spawn directly).
+  const cli = path.join(root, "node_modules/@vscode/l10n-dev/dist/cli.js");
+  execFileSync(process.execPath, [cli, "export", "--outDir", outDir, ...sources], {
+    cwd: root,
+    stdio: ["ignore", "ignore", "inherit"],
+  });
   const file = path.join(outDir, "bundle.l10n.json");
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
 }
