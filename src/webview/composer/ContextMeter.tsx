@@ -149,11 +149,14 @@ export function ContextMeter() {
     <Popover.Root>
       <Popover.Trigger
         render={
-          <button type="button" className="pia-meter" data-tone={tone} aria-label={label} title={label}>
+          // The accessible name is the visible text after a hidden "Context" (WCAG 2.5.3, label in name); the full
+          // sentence is the title, which becomes the description.
+          <button type="button" className="pia-meter" data-tone={tone} title={label}>
             {tone === "error" && <Codicon name="warning" />}
             <span className="pia-meter__bar" aria-hidden="true">
               <span className="pia-meter__fill" style={{ width: `${fill}%` }} />
             </span>
+            <span className="pia-sr-only">{l10n.t("Context")} </span>
             <span className="pia-meter__text">{text}</span>
           </button>
         }

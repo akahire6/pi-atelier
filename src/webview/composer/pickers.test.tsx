@@ -142,9 +142,12 @@ describe("ContextMeter", () => {
       context: { tokens: 18_400, window: 32_768, percent: 57, autoCompact: true },
     });
     const meter = view.container.querySelector(".pia-meter");
-    expect(meter?.textContent).toBe("18.4K / 32.8K · 57%");
+    expect(meter?.querySelector(".pia-meter__text")?.textContent).toBe("18.4K / 32.8K · 57%");
     expect(meter?.getAttribute("data-tone")).toBe("normal");
-    expect(meter?.getAttribute("aria-label")).toContain("18,400 of 32,768");
+    // Accessible name = hidden "Context" + the visible text (label in name); the full sentence is the description.
+    expect(meter?.textContent).toBe("Context 18.4K / 32.8K · 57%");
+    expect(meter?.hasAttribute("aria-label")).toBe(false);
+    expect(meter?.getAttribute("title")).toContain("18,400 of 32,768");
   });
 
   it("changes tone at 70 % and 90 %", () => {
@@ -163,7 +166,7 @@ describe("ContextMeter", () => {
     const view = mount(<ContextMeter />, {
       context: { tokens: null, window: 32_768, percent: null, autoCompact: true },
     });
-    expect(view.container.querySelector(".pia-meter")?.textContent).toBe("— / 32.8K");
+    expect(view.container.querySelector(".pia-meter__text")?.textContent).toBe("— / 32.8K");
   });
 
   it("is hidden without a context and below the threshold", () => {

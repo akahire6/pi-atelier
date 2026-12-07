@@ -559,3 +559,4 @@ VS Code で F5 を押すと拡張機能を実行できます。テストにつ�
 [MIT](LICENSE)。Pi Atelier に同梱しているオープンソースパッケージのライセンスは
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にまとめています。Pi は別のプロジェクトで、独自のライセンスで
 提供されています。
+npm run test:webview   # Webview の状態ギャラリーを Chromium で表示し、axe でアクセシビリティを検査する

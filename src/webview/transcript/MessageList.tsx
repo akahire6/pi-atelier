@@ -400,32 +400,37 @@ export function MessageList() {
               </p>
             </EmptyState>
           )}
-          <div
-            ref={feed}
-            className="pia-transcript__feed"
-            role="feed"
-            aria-label={l10n.t("Messages")}
-            aria-busy={busy}
-            onFocus={onFeedFocus}
-            onKeyDown={onFeedKeyDown}
-          >
-            <TranscriptContext value={view}>
-              {turns.map((turn, i) => {
-                const base = page.hiddenBefore + offset + 1;
-                offset += turn.rows.length;
-                return (
-                  <TurnView
-                    key={turn.key}
-                    turn={turn}
-                    base={base}
-                    activeId={active !== null && turn.rows.some((row) => row.id === active) ? active : null}
-                    density={config.density}
-                    last={i === turns.length - 1}
-                  />
-                );
-              })}
-            </TranscriptContext>
-          </div>
+          {turns.length > 0 ? (
+            <div
+              ref={feed}
+              className="pia-transcript__feed"
+              role="feed"
+              aria-label={l10n.t("Messages")}
+              aria-busy={busy}
+              onFocus={onFeedFocus}
+              onKeyDown={onFeedKeyDown}
+            >
+              <TranscriptContext value={view}>
+                {turns.map((turn, i) => {
+                  const base = page.hiddenBefore + offset + 1;
+                  offset += turn.rows.length;
+                  return (
+                    <TurnView
+                      key={turn.key}
+                      turn={turn}
+                      base={base}
+                      activeId={active !== null && turn.rows.some((row) => row.id === active) ? active : null}
+                      density={config.density}
+                      last={i === turns.length - 1}
+                    />
+                  );
+                })}
+              </TranscriptContext>
+            </div>
+          ) : (
+            // A feed must contain articles (axe aria-required-children): an empty transcript keeps only the container.
+            <div ref={feed} className="pia-transcript__feed" />
+          )}
         </div>
       </div>
       {!atBottom && (

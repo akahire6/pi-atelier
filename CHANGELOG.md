@@ -122,6 +122,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Screen readers: an empty chat no longer announces an empty message feed, and the context meter's accessible name
+  now starts with its visible text ("Context 18.4K / 32.8K · 57%"), with the full sentence as its description.
 - **New Session** (the `+` button of the side bar chat, of a chat tab and of the Sessions view, and Ctrl+N / Cmd+N)
   opens the new session in a new editor tab, in the folder of the chat it was started from. The chat you were in
   keeps its session and keeps working; before, it was replaced (and a working agent had to be stopped first).

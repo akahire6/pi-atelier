@@ -5,9 +5,23 @@
 | Unit | `npm test` | Vitest, `vscode` stubbed (`test/mocks/vscode.ts`) |
 | End to end without VS Code | `npm run test:e2e` | Vitest, the real Pi (pinned) against the scripted mock model |
 | Pi compatibility | `npm run test:pi-compat` | The end-to-end suite once per Pi version (default: pinned and `latest`) |
-| Webview | `npm run test:webview` | Playwright on the dev harness |
+| Webview | `npm run test:webview` | Playwright (Chromium) on the state galleries, with axe accessibility checks (below) |
 | **VS Code integration** | `npm run build && npm run test:integration` | A real VS Code window (this document) |
 | Live model | `npm run build && npm run test:live` | A real VS Code window and a **real** model server (below) |
+
+## Webview tests
+
+`npm run test:webview` starts the Vite dev server and opens the two state galleries
+(`src/webview/harness/gallery.html` for the chat, `src/webview/settings/harness/gallery.html` for the settings page) in
+Chromium: every frozen fixture state, rendered by the real components, in the dark, light and both high-contrast
+themes, and in Japanese. For each page, `test/webview/gallery.spec.ts` checks that
+
+- the cells render (no page errors, no `console.error`, no failed request), and
+- axe (`@axe-core/playwright`) finds no **serious** or **critical** WCAG 2.1 A/AA violation inside the cells. Moderate
+  and minor ones are listed as annotations of the test.
+
+A new UI state is covered by adding a gallery entry (see `src/webview/harness/gallery.ts`). Chromium comes from
+`npx playwright install chromium`, or set `PIA_CHROMIUM` to a Chromium or Chrome binary.
 
 ## VS Code integration tests
 

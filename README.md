@@ -545,3 +545,4 @@ Press F5 in VS Code to run the extension. Testing is described in [docs/TESTING.
 
 [MIT](LICENSE). Pi Atelier bundles open source packages whose licenses are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Pi is a separate project with its own license.
+npm run test:webview   # the webview state galleries in Chromium, with axe accessibility checks

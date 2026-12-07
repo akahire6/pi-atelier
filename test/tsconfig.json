@@ -4,5 +4,13 @@
     "lib": ["ES2023", "DOM"],
     "types": ["node"]
   },
-  "include": ["./mocks/**/*.ts", "./unit/**/*.ts", "./e2e/**/*.ts", "./fixtures/**/*.ts", "../src/shared/**/*.ts"]
+  "include": [
+    "./mocks/**/*.ts",
+    "./unit/**/*.ts",
+    "./e2e/**/*.ts",
+    "./fixtures/**/*.ts",
+    "./webview/**/*.ts",
+    "../playwright.config.ts",
+    "../src/shared/**/*.ts"
+  ]
 }

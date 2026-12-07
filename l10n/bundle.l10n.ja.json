@@ -287,6 +287,7 @@
   "Connecting to every enabled server…": "有効なすべてのサーバーに接続中…",
   "Connecting to Pi…": "Pi に接続しています…",
   "Content of {0}": "{0} の内容",
+  "Context": "コンテキスト",
   "context {0}": "コンテキスト {0}",
   "context almost full": "コンテキストが上限に近い",
   "Context compaction": "コンテキストの圧縮",
