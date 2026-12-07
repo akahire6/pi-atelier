@@ -1,6 +1,5 @@
-# Keeps the workflow actions (and the npm lockfile) current. Actions are pinned by tag today; replace each tag with
-# the commit SHA it points to when the repository is published, and Dependabot keeps the SHAs current from then on
-# (security audit 2026-12-03, C-6).
+# Keeps the workflow actions (and the npm lockfile) current. Actions are pinned to commit SHAs with the version in a
+# comment (security audit 2026-12-03, C-6); Dependabot updates the SHA and the comment together.
 version: 2
 updates:
   - package-ecosystem: github-actions

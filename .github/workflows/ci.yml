@@ -21,11 +21,11 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -43,6 +43,10 @@ jobs:
       - name: README settings and shortcut tables match the manifest
         if: runner.os == 'Linux'
         run: npm run readme:check
+
+      - name: Localization bundles are complete
+        if: runner.os == 'Linux'
+        run: npm run l10n:check
 
       - name: Type check
         run: npm run typecheck
@@ -70,12 +74,44 @@ jobs:
         if: runner.os == 'Linux'
         run: npm run check:vsix
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: runner.os == 'Linux'
         with:
           name: vsix
           path: "*.vsix"
           if-no-files-found: error
+
+  # Webview UI tests (docs/TESTING.md): the state galleries in Chromium, with axe accessibility checks.
+  webview:
+    name: Webview (Chromium + axe)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Webview tests
+        run: npm run test:webview
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
 
   # VS Code integration tests (docs/TESTING.md) in a real VS Code under a virtual display: the lowest version in
   # engines.vscode and the current stable. @vscode/test-electron downloads the version into .vscode-test/.
@@ -88,11 +124,11 @@ jobs:
       matrix:
         vscode: ["1.100.0", stable]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
