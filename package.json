@@ -1276,7 +1276,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@base-ui/react": "^1.9.0",
-    "@biomejs/biome": "2.6.9",
+    "@biomejs/biome": "2.6.10",
     "@earendil-works/pi-coding-agent": "1.0.2",
     "@floating-ui/dom": "^1.8.0",
     "@mozilla/readability": "^0.6.0",
