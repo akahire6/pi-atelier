@@ -81,6 +81,14 @@ export async function connectDevTools(userDataDir: string, timeoutMs = 10_000): 
     () => context.pages().find((candidate) => candidate.url().includes("workbench")),
     { timeoutMs },
   );
+  // Under xvfb (CI) the window may not hold the system focus, and then focus moves into webviews unreliably: let the
+  // workbench behave as the focused window. Best effort; a real display does not need it.
+  try {
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  } catch {
+    // Older Chromium or a closed session: the tests still run, as before.
+  }
   const messages: CollectedMessage[] = [];
   const pageErrors: string[] = [];
   page.on("console", (message: ConsoleMessage) => {

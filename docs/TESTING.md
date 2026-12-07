@@ -9,6 +9,14 @@
 | **VS Code integration** | `npm run build && npm run test:integration` | A real VS Code window (this document) |
 | Live model | `npm run build && npm run test:live` | A real VS Code window and a **real** model server (below) |
 
+**Windows**: CI checks the manifest, types, lint and build on Windows, but runs no tests there yet. About 25 unit
+tests in 11 files still assume POSIX paths (for example `/w/repo` as a workspace) and one hangs; the end-to-end
+harness relies on POSIX signals. Making them portable is open work.
+
+In CI (`CI` is set) the VS Code integration tests are retried once: a real VS Code under xvfb on a shared runner is
+sensitive to timing (focus moving into webviews, tab objects). The DevTools connection also turns on focus emulation
+for the workbench page. A test that fails twice fails the job; locally nothing is retried.
+
 ## Webview tests
 
 `npm run test:webview` starts the Vite dev server and opens the two state galleries

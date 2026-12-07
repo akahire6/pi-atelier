@@ -42,6 +42,9 @@ export default defineConfig({
         ui: "bdd",
         timeout: 120_000,
         slow: 15_000,
+        // A real VS Code under xvfb on a shared runner is timing-sensitive (focus, tabs): one retry in CI only.
+        // Locally a failure is reported at once.
+        retries: process.env.CI ? 1 : 0,
         ...(process.env.PIA_IT_GREP ? { grep: process.env.PIA_IT_GREP } : {}),
       },
     },

@@ -74,6 +74,11 @@ Pi が使えるモデルならどれでも動きます。
 - Web 検索を使う場合: [Brave Search](https://brave.com/search/api/)(既定)、[Tavily](https://tavily.com)、
   [Exa](https://exa.ai) のいずれかの API キー、またはセルフホストの [SearXNG](https://docs.searxng.org)(キー不要)。
 
+**Windows** は macOS や Linux ほど確かめられていません。CI では Windows でもビルドと型チェックを行っていますが、
+ユニットテスト、エンドツーエンドテスト、VS Code の結合テストはまだ Linux と macOS でしか実行していません(一部の
+テストが POSIX 形式のパスを前提にしているため)。Windows では不具合があるかもしれません。見つけたらぜひ報告して
+ください。
+
 ## インストール
 
 1. Pi をインストールします([pi.dev](https://pi.dev) を参照)。

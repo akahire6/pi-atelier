@@ -333,17 +333,19 @@ export function chatSuite(): void {
       assert.ok(sidebar, "no sidebar chat with a session");
       const tabsBefore = chatTabs().length;
       const opened: string[] = [];
-      /** The tab a command just opened is the active one. */
-      const assertActiveChatTab = () => {
+      const openedTabs: vscode.Tab[] = [];
+      /** The tab a command just opened is the active one: keep it to close it afterwards. */
+      const keepActiveTab = () => {
         const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
         assert.ok(tab && chatTabs().includes(tab), "the active tab is not a chat tab");
+        openedTabs.push(tab);
       };
       try {
         const known = new Set(testApi.surfaces().map((surface) => surface.slot));
         await vscode.commands.executeCommand("piAtelier.chatView.newSession");
         const fromSidebar = await newPanel(known);
         opened.push(fromSidebar.slot);
-        assertActiveChatTab();
+        keepActiveTab();
         assert.equal(keyOf(sidebar.slot), sidebar.sessionKey, "the sidebar chat lost its session");
         assert.equal(chatTabs().length, tabsBefore + 1);
         assert.equal(testApi.targetSlot(), fromSidebar.slot, "the new tab is not the active chat");
@@ -353,21 +355,26 @@ export function chatSuite(): void {
         await vscode.commands.executeCommand("piAtelier.newSession");
         const fromTab = await newPanel(known);
         opened.push(fromTab.slot);
-        assertActiveChatTab();
+        keepActiveTab();
         assert.equal(keyOf(fromSidebar.slot), fromSidebar.sessionKey, "the tab lost its session");
         assert.notEqual(fromTab.sessionKey, fromSidebar.sessionKey);
         assert.equal(chatTabs().length, tabsBefore + 2);
         assert.equal(testApi.targetSlot(), fromTab.slot, "the newest tab is not the active chat");
       } finally {
-        // Close the new tabs as the active editor, newest first (closing one activates the one opened before it).
-        // A Tab object read earlier can be stale on VS Code 1.100 ("Invalid tab not found"), so none is kept.
-        for (let i = 0; i < opened.length; i++) {
-          const target = testApi.targetSlot();
-          if (target === undefined || !opened.includes(target)) break;
-          await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
-          await until("the active chat tab to close", () =>
-            testApi.surfaces().every((surface) => surface.slot !== target || surface.disposed),
-          );
+        try {
+          if (openedTabs.length > 0) await vscode.window.tabGroups.close(openedTabs);
+        } catch {
+          // VS Code 1.100 can replace a webview tab's object after it was read ("Invalid tab not found"). Close the
+          // new tabs as the active editor instead, newest first: closing one activates the one opened before it.
+          for (let i = 0; i < opened.length; i++) {
+            const target = testApi.targetSlot();
+            const live = testApi.surfaces().some((surface) => surface.slot === target && !surface.disposed);
+            if (target === undefined || !opened.includes(target) || !live) break;
+            await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+            await until("the active chat tab to close", () =>
+              testApi.surfaces().every((surface) => surface.slot !== target || surface.disposed),
+            );
+          }
         }
         await until("the new tabs to close", () =>
           opened.every((slot) => !testApi.surfaces().some((surface) => surface.slot === slot && !surface.disposed)),

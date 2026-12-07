@@ -224,10 +224,13 @@ describe("incognito chat with the real Pi", () => {
     expect(chatLines).toEqual([]);
     expect(r.logLines.join("\n")).not.toContain(SECRET);
 
-    // Code rewind works from memory.
-    const row = users(snap)[1];
-    expect(row?.checkpoint).toMatchObject({ files: 1 });
-    const rewound = await r.session.handleIntent({ kind: "rewind", rowId: row?.id ?? "", what: "code" });
+    // Code rewind works from memory. The row's checkpoint summary can arrive just after the run settles.
+    const row = await until("the checkpoint on the second message", () => {
+      const candidate = users(r.session.snapshot())[1];
+      return candidate?.checkpoint ? candidate : undefined;
+    });
+    expect(row.checkpoint).toMatchObject({ files: 1 });
+    const rewound = await r.session.handleIntent({ kind: "rewind", rowId: row.id, what: "code" });
     expect(rewound).toMatchObject({ ok: true, data: { restoredFiles: 1 } });
     expect(fs.readFileSync(path.join(r.sandbox.cwd, "notes.txt"), "utf8")).toBe("keep me\n");
     expect(filesIn(path.join(storage, "checkpoints"))).toEqual([]);
