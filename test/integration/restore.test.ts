@@ -95,6 +95,9 @@ async function launchSecondVsCode(): Promise<Instance> {
     "--skip-release-notes",
     "--remote-debugging-port=0",
     "--new-window",
+    // GitHub's Ubuntu runners do not allow Chromium's sandbox (unprivileged user namespaces are restricted), and
+    // @vscode/test-electron passes the same flag to the first VS Code.
+    ...(process.platform === "linux" ? ["--no-sandbox"] : []),
     dirs.workspace,
   ];
   const child = spawn(vscodeExecutable(), args, { env: cleanEnv(), stdio: ["ignore", "pipe", "pipe"] });

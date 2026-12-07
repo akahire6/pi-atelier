@@ -141,4 +141,4 @@ jobs:
       - name: Integration tests
         env:
           PIA_IT_VSCODE_VERSION: ${{ matrix.vscode }}
-        run: xvfb-run -a npm run test:integration
+        run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run test:integration

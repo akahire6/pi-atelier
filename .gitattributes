@@ -1,0 +1,5 @@
+# Every text file is checked out with LF line endings, on Windows too: the generated files (package.json,
+# package.nls*.json, the README tables) are compared byte for byte, and Biome formats with LF.
+* text=auto eol=lf
+*.png binary
+*.vsix binary

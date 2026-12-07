@@ -331,7 +331,8 @@ export function chatSuite(): void {
         );
       const sidebar = testApi.surfaces().find((surface) => surface.kind === "sidebar" && surface.sessionKey);
       assert.ok(sidebar, "no sidebar chat with a session");
-      const tabsBefore = chatTabs().length;
+      const tabsBeforeList = chatTabs();
+      const tabsBefore = tabsBeforeList.length;
       const opened: string[] = [];
       const openedTabs: vscode.Tab[] = [];
       /** The tab a command just opened is the active one: keep it to close it afterwards. */
@@ -361,7 +362,15 @@ export function chatSuite(): void {
         assert.equal(chatTabs().length, tabsBefore + 2);
         assert.equal(testApi.targetSlot(), fromTab.slot, "the newest tab is not the active chat");
       } finally {
-        if (openedTabs.length > 0) await vscode.window.tabGroups.close(openedTabs);
+        if (openedTabs.length > 0) {
+          try {
+            await vscode.window.tabGroups.close(openedTabs);
+          } catch {
+            // VS Code 1.100 can replace a webview tab's object after it was read as the active tab ("Invalid tab
+            // not found"): close the chat tabs that were not there before instead.
+            await vscode.window.tabGroups.close(chatTabs().filter((tab) => !tabsBeforeList.includes(tab)));
+          }
+        }
         await until("the new tabs to close", () =>
           opened.every((slot) => !testApi.surfaces().some((surface) => surface.slot === slot && !surface.disposed)),
         );

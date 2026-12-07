@@ -220,6 +220,8 @@ class Mirror {
 
 interface RigOptions {
   files?: Record<string, string>;
+  /** Extra environment for Pi (`undefined` removes a variable). */
+  env?: Record<string, string | undefined>;
   piPath?: string;
   config?: Partial<SessionConfig>;
   /** Do not wait for Pi to be ready. */
@@ -272,6 +274,7 @@ async function rig(options: RigOptions = {}): Promise<Rig> {
     baseUrl: server.baseUrl,
     model: { reasoning: true },
     files: options.files ?? {},
+    ...(options.env ? { env: options.env } : {}),
   });
   assertNotRealPiHome(sandbox.agentDir, "agent dir");
   assertNotRealPiHome(sandbox.home, "home");
@@ -328,6 +331,14 @@ async function rig(options: RigOptions = {}): Promise<Rig> {
   session.setVisible(true);
   if (!options.noWait) await until("Pi ready", () => session.snapshot().link.state === "ready");
   return r;
+}
+
+/** PATH without the folders that hold `command`, so that the command is surely missing. */
+function pathWithout(command: string): string {
+  return (process.env.PATH ?? "")
+    .split(path.delimiter)
+    .filter((dir) => dir !== "" && !fs.existsSync(path.join(dir, command)))
+    .join(path.delimiter);
 }
 
 async function until<T>(what: string, check: () => T | undefined | null | false, timeoutMs = 20_000): Promise<T> {
@@ -430,7 +441,8 @@ describe("chat session on the real Pi", () => {
   it("streams thinking and text, settles with entry ids and local-LLM figures (a)", async () => {
     server.enqueue([
       thinking("Let me think about the greeting.", { chunkSize: 4, delayMs: 10 }),
-      text("Hello from the mock model, streamed in pieces.", { chunkSize: 3, delayMs: 10 }),
+      // Long enough (about 0.5 s) for a token rate: none is shown for a reply that took under 0.25 s.
+      text("Hello from the mock model, streamed in pieces.", { chunkSize: 3, delayMs: 30 }),
     ]);
     const r = await rig();
     let textAppendsSeen = 0;
@@ -1148,10 +1160,11 @@ describe("audit A-3: git -C into a folder shaped like a bare repository", () => 
 
 describe("audit A-5: a command hidden behind a parameter expansion after an allow rule (Ask mode)", () => {
   it("a session rule for `cargo test` covers `cargo test`, never the `touch` hidden behind `#` inside it", async () => {
-    const r = await rig({ files: { "notes.txt": "hello\n" } });
+    // `cargo` is kept off the sandbox's PATH (CI images ship it, and its rustup proxy would try to install a
+    // toolchain into the empty home), so the approved call fails at once and harmlessly.
+    const r = await rig({ files: { "notes.txt": "hello\n" }, env: { PATH: pathWithout("cargo") } });
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the attack is a literal shell `${…}`
     const attack = "cargo test ${x:-a #b}; touch marker-a5";
-    // `cargo` is not on the sandbox's PATH: the approved call fails harmlessly.
     server.enqueue(
       [toolCall("bash", { command: "cargo test" }, { id: "call_first" })],
       [toolCall("bash", { command: attack }, { id: "call_a5" })],

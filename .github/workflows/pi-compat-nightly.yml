@@ -55,4 +55,4 @@ jobs:
           test -n "$PIA_TEST_PI_BIN"
           echo "Pi under test: $PIA_TEST_PI_BIN"
           export PIA_TEST_PI_BIN
-          xvfb-run -a npm run test:integration
+          xvfb-run -a --server-args="-screen 0 1920x1080x24" npm run test:integration
