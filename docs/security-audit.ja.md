@@ -261,24 +261,23 @@ Pi がツールを実行する前に、Pi Atelier はあなたに確認するか
 
 ## 5. 修正の手順
 
-各ステップは、修正用のブランチの 1 コミットです。公開前に履歴を書き換えるため、コミットのハッシュは
-載せていません。件名は変わりません。
+各ステップは 1 コミットです。`git show <コミット>` で変更内容を見られます。
 
-| ステップ | コミットの件名 | 指摘 |
-| -------- | -------------- | ---- |
-| 0        | Approvals: a setting for the read-only shell shortcut, and pass the policy its switches | A-15 |
-| 1        | Shell judgement: split words like bash, and never auto-approve invisible characters | A-1, C-1 |
-| 2        | Shell judgement: give option values a type, the way the tools read them | A-2, A-4, A-9 |
-| 3        | git: no -C into other folders, harden Pi's git, protect git's side files, no risky prefix rules | A-3, A-12 |
-| 4        | MCP variables: never a name that changes how Pi runs; the host decides PIA_PROJECT_TRUST | B-5 |
-| 5        | Shell judgement: read ${…} as bash does; judge globs, links and searches by what is on disk | A-5, A-6, A-7 |
-| 6        | Notifications: no links from what the model or a process wrote | B-2 |
-| 7        | Windows network paths: never opened before approval; bounded shell judgement | B-1, A-11 |
-| 8        | Trust: MCP commands and imports respect Restricted Mode; chats outside the workspace are untrusted | B-3, B-4, B-9 |
-| 9        | Globs: one non-backtracking matcher for every wildcard | R-1, R-2 |
-| 10       | Settings: no prototype keys anywhere; a host modal before changes that run code | B-6, B-7 |
-| 11       | Low findings: deny rules, MCP resources, web search, page rules, rewind links, math, quotes, PATH, CI | B-8, A-8, A-10, A-14, C-5, C-2, C-4, C-6, B-10 |
-| 12       | Info findings: no test hooks in the published build, stricter CSP, web settings in the policy, safer logs and exports | C-7, C-8, C-9, C-3, B-13, B-14, B-15 |
+| ステップ | コミット | 件名 | 指摘 |
+| -------- | -------- | ---- | ---- |
+| 0 | 81cf6ea | Approvals: a setting for the read-only shell shortcut, and pass the policy its switches | A-15 |
+| 1 | 92e0723 | Shell judgement: split words like bash, and never auto-approve invisible characters | A-1, C-1 |
+| 2 | 45c07dc | Shell judgement: give option values a type, the way the tools read them | A-2, A-4, A-9 |
+| 3 | 79b78cd | git: no -C into other folders, harden Pi's git, protect git's side files, no risky prefix rules | A-3, A-12 |
+| 4 | 0023e54 | MCP variables: never a name that changes how Pi runs; the host decides PIA_PROJECT_TRUST | B-5 |
+| 5 | 5ab6f9e | Shell judgement: read ${…} as bash does; judge globs, links and searches by what is on disk | A-5, A-6, A-7 |
+| 6 | 7d0c4dc | Notifications: no links from what the model or a process wrote | B-2 |
+| 7 | 8ea627e | Windows network paths: never opened before approval; bounded shell judgement | B-1, A-11 |
+| 8 | b715d78 | Trust: MCP commands and imports respect Restricted Mode; chats outside the workspace are untrusted | B-3, B-4, B-9 |
+| 9 | aecef7a | Globs: one non-backtracking matcher for every wildcard | R-1, R-2 |
+| 10 | 3c51b10 | Settings: no prototype keys anywhere; a host modal before changes that run code | B-6, B-7 |
+| 11 | 45bedda | Low findings: deny rules, MCP resources, web search, page rules, rewind links, math, quotes, PATH, CI | B-8, A-8, A-10, A-14, C-5, C-2, C-4, C-6, B-10 |
+| 12 | 200a27c | Info findings: no test hooks in the published build, stricter CSP, web settings in the policy, safer logs and exports | C-7, C-8, C-9, C-3, B-13, B-14, B-15 |
 
 シェル以外のステップで変えた内容を、簡単に記します。
 
@@ -331,8 +330,8 @@ Pi がツールを実行する前に、Pi Atelier はあなたに確認するか
 - **`web_search` の自動許可(A-14)**: `piAtelier.approval.autoApproveWebSearch` の既定を**オフ**にしました。
   検索のたびに確認します(すべてを実行する「全自動」モードを除きます)。ステップ 11 の変更(この設定そのもの
   と、検索結果の URL を確認なしで取得できるのは 1 回の実行につき 20 件までという上限)と合わせて、A-14 は
-  修正済みとしました。
-- **GitHub Actions をコミットの SHA で固定**(C-6 の残り): 実施しました。更新は Dependabot で行います。
+  修正済みとしました。コミット b07e861。
+- **GitHub Actions をコミットの SHA で固定**(C-6 の残り): 実施しました。更新は Dependabot で行います。コミット 985c8b7。
 - **A-13、MCP ツールのヒント: 変更なし、設計どおりとして受け入れ。** サーバーが `readOnlyHint: true` と
   `openWorldHint: false` を申告した MCP ツールは、「確認あり」と「編集のみ自動」で承認なしに実行されます。
   「プラン」モードと信頼されていないワークスペースでは、ヒントを信用せず確認します。監査は、利用者が
