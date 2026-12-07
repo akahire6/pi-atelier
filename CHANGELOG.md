@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
+Fixes for the findings of the pre-release security audit of 2026-12-03, summarised in
+[docs/security-audit.md](docs/security-audit.md). No released version was affected.
+
 - New setting `piAtelier.approval.autoAllowReadOnlyShell` (user settings only, on by default): turn it off to approve
   every shell command in Ask and Auto-edit. The approval policy now receives its switches from the host; before, the
   read-only shortcut could not be turned off. Plan mode is not affected.
@@ -119,11 +122,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   ready** with **Execute** first and the reply hidden behind **Revise…**, so questions were easy to skip and the plan
   ran unanswered. The reply field is now always shown on the plan card, and the plan-mode instruction tells Pi to
   ask its questions and end the turn before it writes a plan.
+- Screen readers: an empty chat no longer announces an empty message feed, and the context meter's accessible name
+  now starts with its visible text ("Context 18.4K / 32.8K · 57%"), with the full sentence as its description.
 
 ### Changed
 
-- Screen readers: an empty chat no longer announces an empty message feed, and the context meter's accessible name
-  now starts with its visible text ("Context 18.4K / 32.8K · 57%"), with the full sentence as its description.
 - **New Session** (the `+` button of the side bar chat, of a chat tab and of the Sessions view, and Ctrl+N / Cmd+N)
   opens the new session in a new editor tab, in the folder of the chat it was started from. The chat you were in
   keeps its session and keeps working; before, it was replaced (and a working agent had to be stopped first).
@@ -136,8 +139,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   credentials in commands and URL queries are hidden, and invisible characters are shown as `⟨U+…⟩`. Before, the log
   did not say what was approved, so a call approved in a hurry could not be checked afterwards.
 - **Incognito chats**: **Pi Atelier: New Incognito Session** (the `…` menu of the chat, of a chat tab and of the
-  Sessions view; Ctrl+Shift+N / Cmd+Shift+N with `piAtelier.chat.newSessionShortcut`) opens a chat that leaves
-  nothing on this device. Pi runs with `--no-session`; checkpoints stay in memory; Pi's saved shell output, the
+  Sessions view; Ctrl+Shift+N / Cmd+Shift+N with `piAtelier.chat.newSessionShortcut`) opens a chat of which Pi
+  Atelier and Pi keep nothing on this device. Pi runs with `--no-session`; checkpoints stay in memory; Pi's saved shell output, the
   guard's full outputs and the temporary files of the commands Pi runs go to a private folder deleted with the chat;
   nothing is logged, approvals included; VS Code keeps neither the tab nor its draft, and the tab title never shows
   the prompt. Closing the tab, reloading the window or restarting Pi ends the conversation, so a settings change does

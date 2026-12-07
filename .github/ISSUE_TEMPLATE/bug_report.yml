@@ -1,0 +1,50 @@
+name: Bug report
+description: Something in Pi Atelier does not work as described.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. For a security problem, please use **Report a vulnerability** on the Security tab
+        instead (see SECURITY.md). Remove API keys, private paths and anything else you do not want to publish from
+        logs before you paste them. Japanese is fine too (日本語でもかまいません).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a folder with …
+        2. In Ask mode, send …
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Pi Atelier, Pi (`pi --version`), VS Code (Help › About) and the operating system.
+      placeholder: Pi Atelier 0.1.0, Pi 1.7.0, VS Code 1.106.0, macOS 15
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model and server
+      description: For example llama.cpp with a 32K-context model, Ollama, LM Studio, or a hosted provider.
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Approval mode
+      options: [Ask, Auto-edit, Auto, Plan, Not relevant]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log
+      description: "From **Pi Atelier: Show Logs** (the Pi Atelier output channel), if it helps."
+      render: text

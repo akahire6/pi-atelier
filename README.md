@@ -11,6 +11,9 @@ Built for local models (llama.cpp, Ollama, LM Studio, vLLM) with 32K–131K cont
 model Pi can use.
 
 > **Preview.** Pi Atelier is at version 0.x. Pi is installed separately. Pi Atelier sends **no telemetry**.
+>
+> Pi Atelier is an independent project: it is not made, endorsed or supported by the authors of Pi. Most of its code
+> was written by AI agents; see [How this was built](#how-this-was-built).
 
 ![The chat in the side bar: a read and a failing test run, with token costs, then the answer](media/screenshots/chat-tools.png)
 
@@ -31,8 +34,10 @@ model Pi can use.
 - [Settings](#settings)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Privacy and network](#privacy-and-network)
+- [Security](#security)
 - [How Pi's principles are kept](#how-pis-principles-are-kept)
 - [Troubleshooting](#troubleshooting)
+- [How this was built](#how-this-was-built)
 - [Development](#development)
 - [License](#license)
 
@@ -235,7 +240,7 @@ Every chat is an ordinary Pi session in `~/.pi/agent/sessions`, so you can conti
 
 Run **Pi Atelier: New Incognito Session** (also in the `…` menu of the chat, of a chat tab and of the Sessions view;
 `Ctrl+Shift+N` / `Cmd+Shift+N` in the chat when `piAtelier.chat.newSessionShortcut` is on). The chat opens in a new
-tab marked **Incognito**, and nothing of it is kept on this device:
+tab marked **Incognito**, and Pi Atelier and Pi keep nothing of it on this device:
 
 - Pi runs with `--no-session`: there is no session file, so the chat is not in the Sessions view and cannot be
   continued later.
@@ -491,6 +496,25 @@ They are never in Pi's environment, which the agent's commands could read (for e
 `/proc/<pid>/environ`). MCP variables from secret storage are the exception described under
 [MCP servers](#mcp-servers): they are in Pi's environment.
 
+## Security
+
+Pi Atelier decides when Pi may act without asking you, so its limits matter:
+
+- **The approval gate is not a sandbox.** Anything the model reads (a web page, a file in a repository, MCP output)
+  can carry instructions: prompt injection. Ask, Auto-edit and Plan narrow what such instructions can do without
+  your approval; they cannot rule it out. The read-only shortcut (`piAtelier.approval.autoAllowReadOnlyShell`, on by
+  default) and shell rules work by reading a command line the way bash would, and are conveniences, not a security
+  boundary. Turn the shortcut off to approve every shell command in Ask and Auto-edit.
+- **A program can start another program.** Approving `npm test`, `make` or a script approves whatever it runs.
+- **Auto mode runs everything** without asking, as Pi does in its terminal.
+- **Open repositories you do not trust in isolation**: a dev container, a virtual machine, or a machine without your
+  keys and credentials. Restricted Mode limits Pi Atelier to Ask and Plan, but it is not isolation.
+- **Add only MCP servers you trust**: a server runs code on your machine.
+
+Before its first release, Pi Atelier was audited for security, by AI agents rather than an independent third party.
+The findings, what was fixed and what remains open are in [docs/security-audit.md](docs/security-audit.md). To report
+a vulnerability, see [SECURITY.md](SECURITY.md); please do not open a public issue for it.
+
 ## How Pi's principles are kept
 
 Pi's value is that nothing is hidden and that you stay in control. Pi Atelier keeps it that way:
@@ -525,6 +549,21 @@ Pi's value is that nothing is hidden and that you stay in control. Pi Atelier ke
 | Only Ask and Plan are offered                 | The folder is in Restricted Mode, or the chat works outside the workspace; trust the workspace, or open the chat's folder in its own window. |
 | Anything else                                 | **Pi Atelier: Show Logs**, and **Pi Atelier: Restart Pi**. Please include the log when you report a problem. |
 
+## How this was built
+
+Pi Atelier was built with AI coding agents. Claude (Anthropic's model, running in Claude Code) wrote most of the code,
+the tests and the documentation, as a team of agents working in parallel from the design documents in
+[docs/design/](docs/design/) under the rules in [docs/TEAM.md](docs/TEAM.md). Every commit an agent wrote says so in
+a `Co-Authored-By` line.
+
+The maintainer, [@akahire6](https://github.com/akahire6), decided what to build and how it should behave (the
+approval modes and their defaults, what an incognito chat keeps, how new sessions open, which security findings to
+fix and how), ran it against real local models, reported the problems met in daily use, and had the code audited
+before publishing it. Not every line has been read by a person. The evidence that it works is the test suite (unit,
+end to end with the real Pi, VS Code integration, and webview tests with accessibility checks), the live tests
+against real models and the [security audit](docs/security-audit.md). Reports of anything that does not work are
+welcome.
+
 ## Development
 
 The extension is TypeScript: an extension host bundle (esbuild), Pi extensions loaded into Pi with `-e`, and React
@@ -535,6 +574,7 @@ npm ci
 npm run build          # dist/
 npm run verify         # type check, lint, unit tests, build
 npm run test:e2e       # the real Pi (pinned) against a scripted mock model; no LLM needed
+npm run test:webview   # the webview state galleries in Chromium, with axe accessibility checks
 npm run dev:webview    # the webview harness and state gallery in a browser
 ```
 
@@ -545,4 +585,3 @@ Press F5 in VS Code to run the extension. Testing is described in [docs/TESTING.
 
 [MIT](LICENSE). Pi Atelier bundles open source packages whose licenses are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Pi is a separate project with its own license.
-npm run test:webview   # the webview state galleries in Chromium, with axe accessibility checks

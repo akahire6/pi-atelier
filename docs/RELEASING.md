@@ -13,16 +13,15 @@ tag v0.1.0 ─► build: generated files up to date → verify → e2e → packa
 
 ## 1. Placeholders to replace before the first release
 
-The publisher, the GitHub repository and the copyright holder are not decided yet. Each placeholder is in exactly
-one place:
+The GitHub repository (`akahire6/pi-atelier`) and the copyright holder (`akahire6`) are set. One placeholder is
+left, in exactly one place:
 
-| Placeholder               | Where                                                        | Replace with                                                     |
-| ------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------- |
-| `pi-atelier-dev`          | `package.json` → `publisher`                                 | Your Marketplace publisher ID. Use the same name as the Open VSX namespace |
-| `OWNER` (and `pi-atelier`) | `package.json` → `repository.url` (`https://github.com/OWNER/pi-atelier.git`) | The GitHub owner and repository                                  |
-| `Pi Atelier contributors` | `LICENSE` (copyright line)                                   | The copyright holder, if you want a specific name                |
+| Placeholder      | Where                        | Replace with                                                               |
+| ---------------- | ---------------------------- | -------------------------------------------------------------------------- |
+| `pi-atelier-dev` | `package.json` → `publisher` | Your Marketplace publisher ID. Use the same name as the Open VSX namespace |
 
-Nothing else names them:
+The publisher is named nowhere else. Besides `package.json`, the repository is named only in the reporting links of
+`SECURITY.md` and the maintainer link of the READMEs:
 
 - `vsce` derives the Marketplace's Repository, Issues (`bugs`) and Homepage links from `repository`, so
   `package.json` has no `bugs` or `homepage` field.
@@ -32,7 +31,7 @@ Nothing else names them:
   `../../issues`, which resolve correctly both on GitHub and on the Marketplace.
 - The workflows use `${{ github.repository }}` and never name the owner.
 
-The release workflow refuses to run while `repository.url` still contains `/OWNER/`. After editing `package.json`,
+The release workflow refuses to run while `repository.url` contains `/OWNER/`. After editing `package.json`,
 run `node scripts/gen-manifest.mjs --check` (it must still pass) and package once locally (section 5). To make sure no
 copy of a placeholder is left anywhere (tests that need the extension ID should derive it from `package.json`):
 
