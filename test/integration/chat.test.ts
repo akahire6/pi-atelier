@@ -368,6 +368,73 @@ export function chatSuite(): void {
       }
     });
 
+    it("New Incognito Session opens a tab VS Code does not restore, and Pi writes no session file", async () => {
+      const testApi = await api();
+      const sessionsDir = path.join(run().agentDir, "sessions");
+      const sessionFiles = (): string[] => {
+        const out: string[] = [];
+        const walk = (dir: string) => {
+          for (const entry of fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : []) {
+            if (entry.isDirectory()) walk(path.join(dir, entry.name));
+            else if (entry.name.endsWith(".jsonl")) out.push(path.join(dir, entry.name));
+          }
+        };
+        walk(sessionsDir);
+        return out.sort();
+      };
+      const filesBefore = sessionFiles();
+      const known = new Set(testApi.surfaces().map((surface) => surface.slot));
+      let openedTab: vscode.Tab | undefined;
+      let openedSlot: string | undefined;
+      try {
+        await vscode.commands.executeCommand("piAtelier.newIncognitoSession");
+        const surface = await until("a new incognito tab with a snapshot", () =>
+          testApi
+            .surfaces()
+            .find(
+              (candidate) =>
+                candidate.kind === "panel" &&
+                !known.has(candidate.slot) &&
+                candidate.ready &&
+                (candidate.posted.snapshot ?? 0) > 0,
+            ),
+        );
+        openedSlot = surface.slot;
+        const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+        assert.ok(tab?.input instanceof vscode.TabInputWebview, "the active tab is not a webview");
+        openedTab = tab;
+        assert.ok(tab.input.viewType.endsWith("piAtelier.incognitoPanel"), tab.input.viewType);
+        assert.equal(tab.label, "Incognito chat");
+        const chat = testApi.session(surface.slot);
+        assert.ok(chat?.incognito, "the new chat is not incognito");
+
+        server.enqueue([text("Nothing to keep.", { chunkSize: 6, delayMs: 5 })]);
+        const sent = await chat.handleIntent({ kind: "send", text: "A secret question", delivery: "auto" });
+        assert.equal(sent.ok, true, JSON.stringify(sent));
+        const settled = await until(
+          "the incognito run to settle",
+          () => {
+            const snapshot = chat.snapshot();
+            return snapshot.run.phase === "idle" && assistantText(snapshot).includes("Nothing to keep") && snapshot;
+          },
+          { timeoutMs: 60_000 },
+        );
+        assert.equal(settled.session?.file, undefined);
+        // The tab title never shows the prompt.
+        assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab?.label, "Incognito chat");
+        assert.deepEqual(sessionFiles(), filesBefore, "Pi wrote a session file for the incognito chat");
+      } finally {
+        if (openedTab) await vscode.window.tabGroups.close(openedTab);
+        if (openedSlot) {
+          const slot = openedSlot;
+          await until(
+            "the incognito tab to close",
+            () => !testApi.surfaces().some((surface) => surface.slot === slot && !surface.disposed),
+          );
+        }
+      }
+    });
+
     it("produced no CSP violation and no uncaught error in any webview", async () => {
       const chatFrame = await editorFrame(tools);
       const log = await targetLog(tools, chatFrame.frame);

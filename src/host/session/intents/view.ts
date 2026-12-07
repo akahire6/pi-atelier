@@ -64,6 +64,8 @@ export const viewHandlers = {
   },
 
   "open.terminal": async (ctx) => {
+    // Pi's terminal UI would start a new session with a file: an incognito chat has nothing to continue there.
+    if (ctx.incognito) return fail("refused", "an incognito chat cannot be continued in Pi's terminal UI");
     await ctx.deps.actions.openInTerminal(ctx.cwd, ctx.current().session?.file);
     return done();
   },

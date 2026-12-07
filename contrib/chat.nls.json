@@ -6,6 +6,7 @@
   "chat.command.openInSidebar": "Open in Side Bar",
   "chat.command.openInEditor": "Open Chat in New Tab",
   "chat.command.newSession": "New Session",
+  "chat.command.newIncognitoSession": "New Incognito Session",
   "chat.command.focusInput": "Focus Chat Input",
   "chat.command.openInTerminal": "Continue in Terminal",
   "chat.command.abort": "Stop the Agent",
@@ -43,7 +44,7 @@
   "chat.config.renderMath": "Render math (`$…$`, `$$…$$`) with KaTeX.",
   "chat.config.maxContentWidth": "Maximum width of the transcript column in an editor tab, in pixels. `0` means no limit.",
   "chat.config.showTimestamps": "Show the time of each message.",
-  "chat.config.newSessionShortcut": "Start a new session with Ctrl+N (Cmd+N on macOS) while the chat has focus.",
+  "chat.config.newSessionShortcut": "Start a new session with Ctrl+N (Cmd+N on macOS), and an incognito session with Ctrl+Shift+N (Cmd+Shift+N), while the chat has focus.",
   "chat.config.meterThreshold": "Show the context meter once usage reaches this percentage. `0` shows it always.",
   "chat.config.showPerf": "Show generation speed (tokens per second) and time to first token.",
 

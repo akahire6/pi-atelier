@@ -18,6 +18,8 @@ export interface MountOptions {
   host?: Omit<ScenarioHostOptions, "source" | "config">;
   /** Follow body theme classes (the harness page) or not (gallery cells with their own theme). */
   observeTheme?: boolean;
+  /** Show the chat as an incognito chat (`InitPayload.incognito`). */
+  incognito?: boolean;
 }
 
 export interface Mounted {
@@ -39,6 +41,7 @@ export function mountHarness(options: MountOptions): Mounted {
     productName: "Pi Atelier (harness)",
     extensionVersion: "harness",
   });
+  if (options.incognito) init.incognito = true;
   configureLocalization(init);
   const host = new ScenarioHost({ ...options.host, source: options.source, config });
   const platform = createPlatform({

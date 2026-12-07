@@ -2,6 +2,7 @@
 // into `SessionDeps.checkpoints`. vscode-free.
 
 export { type FileOps, nodeFileOps } from "./files";
+export { MEMORY_CHECKPOINT_MAX_BYTES, MemoryCheckpointStore, memoryCheckpointService } from "./memoryStore";
 export { CheckpointRecorder } from "./recorder";
 export { checkpointAt, planAt, type RestoreOutcome, restoreFiles } from "./restore";
 export {

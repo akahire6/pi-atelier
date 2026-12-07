@@ -66,6 +66,7 @@ export class FakePort implements WebviewPort {
 export class FakeSession implements ChatSession {
   readonly key: string;
   readonly cwd: string;
+  readonly incognito: boolean;
   readonly options: ChatSessionOptions;
   title = "New chat";
   mode: PermissionMode = "ask";
@@ -89,6 +90,7 @@ export class FakeSession implements ChatSession {
     this.options = options;
     this.key = key;
     this.cwd = options.cwd;
+    this.incognito = options.incognito === true;
     this.current = emptySnapshot(key);
   }
 

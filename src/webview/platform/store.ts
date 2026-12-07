@@ -20,6 +20,8 @@ export type ConnectionStatus = "connecting" | "live" | "resyncing";
 export interface HostInfo {
   view: InitPayload["view"];
   location: InitPayload["location"];
+  /** An incognito chat: nothing is written with `setState`, and the chat says it is incognito. */
+  incognito: boolean;
   platform: InitPayload["platform"];
   locale: string;
   productName: string;
@@ -73,6 +75,7 @@ export function hostInfoOf(init: InitPayload): HostInfo {
   return {
     view: init.view,
     location: init.location,
+    incognito: init.incognito === true,
     platform: init.platform,
     locale: init.locale,
     productName: init.productName,

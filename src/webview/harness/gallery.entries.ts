@@ -4,7 +4,14 @@
 import { SCENARIOS } from "@shared/protocol/fixtures";
 import type { GalleryEntry } from "./gallery";
 
-const finals: GalleryEntry[] = SCENARIOS.map((scenario) => ({ id: `final/${scenario.id}`, scenario: scenario.id }));
+/** Scenarios shown as an incognito chat (the flag lives in the init payload, not in the snapshot). */
+const INCOGNITO_SCENARIOS = new Set(["incognito-chat"]);
+
+const finals: GalleryEntry[] = SCENARIOS.map((scenario) => ({
+  id: `final/${scenario.id}`,
+  scenario: scenario.id,
+  ...(INCOGNITO_SCENARIOS.has(scenario.id) ? { incognito: true, location: "editor" as const, width: 600 } : {}),
+}));
 
 const moments: GalleryEntry[] = (
   [
@@ -17,6 +24,15 @@ const moments: GalleryEntry[] = (
       title: "No model, 2 servers found",
     },
     { id: "at/onboarding-server-down/0", scenario: "onboarding-server-down", at: 0, title: "Server down (banner)" },
+    {
+      id: "at/incognito-chat/0",
+      scenario: "incognito-chat",
+      at: 0,
+      incognito: true,
+      location: "editor",
+      width: 600,
+      title: "Incognito chat, empty",
+    },
     { id: "at/process-crashed/0", scenario: "process-crashed", at: 0, title: "Streaming before the crash" },
     { id: "at/stream-thinking-answer/2400", scenario: "stream-thinking-answer", at: 2400, title: "Thinking ticker" },
     {

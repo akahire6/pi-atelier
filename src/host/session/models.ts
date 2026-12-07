@@ -73,9 +73,20 @@ export const BUILTIN_COMMANDS: readonly SlashCommandVM[] = [
   { name: "tree", source: "builtin", supported: true },
 ];
 
+/**
+ * Built-ins an incognito chat does not offer (core.md §9.6): `/export` writes the conversation to a file (and Pi
+ * refuses to export a session it keeps in memory), `/tree` shows the Session tree view, which reads the session file.
+ */
+export const INCOGNITO_UNAVAILABLE_COMMANDS: ReadonlySet<string> = new Set(["export", "tree"]);
+
+/** The built-in commands of a chat. */
+export function builtinCommands(incognito = false): SlashCommandVM[] {
+  return BUILTIN_COMMANDS.filter((command) => !(incognito && INCOGNITO_UNAVAILABLE_COMMANDS.has(command.name)));
+}
+
 /** The `/` popup: our built-ins, then Pi's extension commands, prompt templates and skills (never the bridge). */
-export function slashCommands(commands: readonly RpcSlashCommand[]): SlashCommandVM[] {
-  const out: SlashCommandVM[] = [...BUILTIN_COMMANDS];
+export function slashCommands(commands: readonly RpcSlashCommand[], incognito = false): SlashCommandVM[] {
+  const out: SlashCommandVM[] = builtinCommands(incognito);
   const builtinNames = new Set(BUILTIN_COMMANDS.map((c) => c.name));
   for (const command of commands) {
     if (command.name === BRIDGE_COMMAND || builtinNames.has(command.name)) continue;

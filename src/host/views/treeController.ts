@@ -19,6 +19,8 @@ export type TreeState =
   | { kind: "noChat" }
   /** The focused chat has no session file yet (Pi writes it after the first reply). */
   | { kind: "noFile" }
+  /** The focused chat is incognito: Pi keeps its session in memory only, so there is no file to show. */
+  | { kind: "incognito" }
   | { kind: "loading"; file: string }
   | { kind: "missing"; file: string }
   | { kind: "ready"; file: string; tree: ShapedTree };
@@ -100,7 +102,7 @@ export class SessionTreeController {
       this.leafId = focused.leafId;
       this.detach();
       if (!file) {
-        this.set({ kind: "noFile" });
+        this.set({ kind: focused.session.incognito ? "incognito" : "noFile" });
         return;
       }
       this.source = new SessionTreeFile(file, this.options.homeDir);

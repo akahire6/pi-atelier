@@ -192,6 +192,17 @@ Layout notes:
 - In an editor tab the transcript column is centered and limited by `config.maxContentWidth` when non-zero.
 - The dock, queue strip, widgets and composer form one bottom region; the transcript scrolls above it.
 
+Incognito chats (core.md §9.6) are editor tabs only, with `init.incognito === true`:
+
+- The tab title is always "Incognito chat", never the first prompt. The session header shows an `Incognito` badge
+  (`eye-closed`) whose tooltip says nothing is saved and that closing the tab or reloading the window ends the chat.
+- The empty state is replaced by an explanation: what is not kept (session file, checkpoints on disk, log lines, Pi's
+  temporary files), that closing, reloading or restarting Pi ends the conversation, and what still happens (the model
+  server receives the conversation; Pi remembers the picked model as its default).
+- The tree button and "Continue in Pi's terminal" are hidden; `/export` and `/tree` are not in the command list.
+- The webview never calls `setState` and ignores `getState()`: the draft, scroll anchor and expansion state live in
+  memory only. Two notices are specific to incognito: `incognitoRestartSkipped` and `incognitoRestarted`.
+
 ### 6.2 Activity bar container "Pi Atelier" (native TreeViews, host-owned)
 
 ```
@@ -376,10 +387,16 @@ Shift+Tab cycles modes (as in Claude Code). Pi's own Shift+Tab (cycle thinking) 
 
 ### 8.2 Plan card
 
-When `snapshot.plan` is set, the dock shows the plan actions for the assistant row `plan.rowId`: **Execute (ask)**,
-**Execute (auto-edit)**, **Revise…** (focuses the composer; sending calls `plan.resolve` `revise` with the text as
-`feedback`), **Keep planning**. No extra tool is involved: the plan is the run's final answer. The plan-mode
-instruction that Pi received is a visible `custom` row in the transcript.
+When `snapshot.plan` is set, the dock shows the plan card for the assistant row `plan.rowId`: the answer, a reply
+field (sending calls `plan.resolve` `revise` with the text as `feedback`; Pi stays in plan mode), **Execute (ask)**,
+**Execute (auto-edit)** and **Keep planning**. No extra tool is involved: the plan is the run's final answer. The
+plan-mode instruction that Pi received is a visible `custom` row in the transcript.
+
+A plan-mode answer often asks the user something instead of (or before) a plan. When its prose holds `?` or `？`
+outside code and link targets (`asksUser` in `approval/planText.ts`, a guess that only changes the look), the card is
+titled **Pi is asking you**, the reply field comes before the execute buttons, **Send answer** is the primary button,
+and the field takes focus when the user is not typing elsewhere (nothing focused, or an empty composer). Otherwise
+the card is **Plan ready** with **Execute (ask)** as the primary button and the reply field below it.
 
 ## 9. Composer
 
@@ -568,7 +585,7 @@ type `piAtelier.chatPanel` (serializer registered; `retainContextWhenHidden: tru
 
 **commands** (category "Pi Atelier"; ids are `piAtelier.<name>`)
 
-- Open: `openInSidebar`, `openInEditor`, `newSession`, `focusInput`, `openInTerminal`
+- Open: `openInSidebar`, `openInEditor`, `newSession`, `newIncognitoSession`, `focusInput`, `openInTerminal`
 - Context: `addSelectionToChat`, `addFileToChat`, `addTerminalSelectionToChat`, `fixWithPi` (code action)
 - Run: `abort`, `cycleMode`, `setMode`, `selectModel`, `cycleThinkingLevel`, `compact`, `cycleDensity`,
   `showContextInspector`
@@ -592,6 +609,7 @@ type `piAtelier.chatPanel` (serializer registered; `retainContextWhenHidden: tru
 | `approval.focus`                                | `alt+a`                                       | `piAtelier.approvalPending`                                         |
 | `approval.acceptDiff` / `approval.rejectDiff`   | `ctrl/cmd+enter` / `ctrl/cmd+shift+backspace` | `piAtelier.viewingProposedDiff`                                     |
 | `newSession`                                    | `ctrl/cmd+n`                                  | `piAtelier.chatFocused && config.piAtelier.chat.newSessionShortcut` |
+| `newIncognitoSession`                           | `ctrl/cmd+shift+n`                            | `piAtelier.chatFocused && config.piAtelier.chat.newSessionShortcut` |
 
 Enter, Alt+Enter, Esc, Shift+Tab, `1`/`2`/`3`, `D`, `J`/`K` are handled in the webview's DOM, not as VS Code
 keybindings. A VS Code keybinding also fires while a webview has focus, so anything bound globally must live in

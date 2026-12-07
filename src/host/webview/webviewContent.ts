@@ -53,6 +53,7 @@ export function renderWebview(
   env: WebviewEnvironment,
   entry: WebviewEntry,
   location: InitPayload["location"],
+  options: { incognito?: boolean } = {},
 ): UiState {
   const ui = env.readUi();
   const root = webviewRoot(env.extensionUri);
@@ -76,6 +77,7 @@ export function renderWebview(
     schema: UI_SCHEMA,
     view: entry,
     location,
+    ...(options.incognito ? { incognito: true } : {}),
     locale: vscode.env.language,
     l10n: vscode.l10n.bundle ?? null,
     config: ui.config,

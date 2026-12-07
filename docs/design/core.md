@@ -500,6 +500,34 @@ in src/host goes through src/host/notifications.ts, which passes the message, a 
 through `safeNoticeText` (src/shared/noticeText.ts: no `](`, invisible characters as labels); a test keeps direct
 calls out.
 
+### 5.8 Approval log
+
+Every decision is one `info` line in the **Pi Atelier** output channel, so the user can check afterwards what ran
+and who let it (src/host/session/approvals.ts):
+
+```
+approval: allowed by policy (readOnlyShell): bash "ls -la"
+approval: ap3 waiting for the user (outsideWorkspace): bash "mkdir -p /tmp/x && unzip a.vsix -d /tmp/x"
+approval: ap3 allowed by the user after 6.0 s: bash "mkdir -p /tmp/x && unzip a.vsix -d /tmp/x"
+approval: ap4 allowed by the user and added a session rule prefix "npm test" after 2.1 s: bash "npm test"
+approval: allowed by session rule prefix "npm test" (allowRule): bash "npm test -- auth"
+approval: ap5 denied by the user (with feedback) after 1.4 s: bash "git push --force"
+approval: allowed by the bridge in Auto mode (nonWrites): bash "npm install"
+```
+
+- Who: `policy`, a rule (its scope and pattern), `the user` (with the time the card waited), or `the bridge in Auto
+  mode`. The code in parentheses is the `DecisionCode`. Cards that end unanswered say so (`dropped`, `withdrawn`,
+  `denied because its parent call ended`).
+- The bridge's own `readOnly` pass (built-in reads inside the workspace) is not logged. In Auto mode the bridge also
+  passes commands and, without checkpoints, writes (§5.6); ChatSession logs those at `tool_execution_start` by the
+  bridge's own rule (`requiresGate`), from the text only.
+- What is never logged: the user's feedback text, MCP and other tools' arguments (only server › tool or the path),
+  URL queries and fragments. Shell lines, paths and rule patterns go through `logText` (src/host/logText.ts): one
+  line, invisible characters as `⟨U+…⟩`, credential variables and options (`GH_TOKEN=…`, `--api-key …`, `-u
+  user:pass`), `Bearer …` and URL queries hidden, cut at 300 characters. Best effort: a secret written in another
+  shape stays visible, as it is on the approval card.
+- Incognito chats (§9.6) log nothing at all, approvals included (user decision, 2026-12-04).
+
 ---
 
 ## 6. Diff approval before a file is written
@@ -625,6 +653,9 @@ Pi has no plan mode by design. Ours must not hide anything from the transcript.
 - **From plan to execution**: when the run settles in plan mode, the last assistant message is shown as a
   plan card. The user picks the next mode in the dock and sends a visible, editable user message. No extra
   tool is registered.
+- **Questions before a plan**: the plan notice tells the model to ask what it needs and end its turn; the user
+  answers in the plan card's reply field (a `revise`, so the chat stays in plan mode). The card recognizes a
+  question and offers the reply first (webview.md §8.2).
 
 Risk: with gating only, a model may still attempt an edit and lose a turn. The denial text steers it.
 
@@ -671,6 +702,38 @@ added later; because the bridge is in-band, a relay only has to forward one stdi
   Until then `sessionFile` in `get_state` and in the hello is absent.
 - On load, the leaf is the last entry in the file **[code]** `session-manager.js:732-741`. Navigating
   without writing anything (no summary, no new message) is therefore not remembered across a restart.
+
+### 9.6 Incognito chats
+
+A chat that leaves nothing on the device (user request, 2026-12-04). Started only with **New Incognito Session**
+(`piAtelier.newIncognitoSession`: command palette, the `…` menus of the chat view, a chat tab and the Sessions view;
+`ctrl/cmd+shift+n` when `chat.newSessionShortcut` is on), always in a new editor tab. The flag is fixed for the life
+of the chat (`ChatSessionOptions.incognito`, `ChatSession.incognito`) and is never combined with a session file.
+
+| What a normal chat keeps                                    | Incognito                                                                                                   |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Pi's session file                                           | `pi --no-session` (`SessionManager.inMemory`, Pi 1.0.2 … 1.7.0): no file, nothing to resume                 |
+| Checkpoints in `globalStorage/checkpoints/`                 | `MemoryCheckpointStore` (src/host/checkpoint/memoryStore.ts), one per chat, 100 MB; past the cap a change is recorded untracked. Cleared on dispose. Other chats' rewinds never see these changes (the hash check before a restore still catches a file both changed) |
+| Pi's saved shell output (`$TMPDIR/pi-bash-*.log`, never deleted by Pi), MCP resources, temporary files of the commands Pi runs | `TMPDIR`, `TMP` and `TEMP` point to a private folder `<tmp>/pi-atelier-incognito-<uid>/c-XXXXXX` (0700, `owner.json` with the extension host's pid; src/host/session/incognitoDir.ts). Deleted after Pi exits; on deactivate and process exit; and by the next activation's sweep when the owning process is gone |
+| The guard's full outputs in `globalStorage/tool-output/`    | `<private folder>/tool-output` (`LaunchEnvOptions.tempDir` → `guardLaunchEnv(outputDir)`)                   |
+| The chat record (key, cwd, file, first prompt as title) in workspace state, "recently closed" | No record (`ChatRegistry`): never saved, never restored |
+| The tab, its title and the webview state (draft, scroll) in VS Code's window state | View type `piAtelier.incognitoPanel` without a serializer or activation event, so VS Code does not keep the tab; fixed title "Incognito chat"; the webview never calls `setState` |
+| Log lines (approvals, the launch line, Pi's stderr, bridge messages, refused links, failed commands) | None: the session, its launch and RPC connection, its bridge and its webview link get a silent logger (src/host/session/incognito.ts). Lines about the extension itself, not about a chat (finding Pi, preparing the bundled Pi extensions, settings changes), are unchanged |
+
+Consequences:
+
+- **Restarts lose the conversation**, which lives only in Pi's memory. A settings change that needs a new process
+  (`restart-session`) does not restart an incognito chat that has a conversation: the notice
+  `incognitoRestartSkipped` says so once per process. **Restart Pi** asks first (`HostActions.confirmIncognitoRestart`).
+  After a crash, a confirmed restart, or the restart that recovers a missing bridge (§4.7, never skipped), the next
+  start shows `incognitoRestarted`.
+- Not offered: `/export` (Pi refuses to export an in-memory session anyway), `/tree` and the Session tree view (it
+  reads the file; the view says "An incognito chat has no session tree"), **Continue in Pi's terminal** (`pi` there
+  would start a saved session). Approval cards only add session rules, as in any chat.
+- Still written, outside Pi Atelier's control: the model and thinking level Pi saves as its defaults
+  (`settings.json`), `mcp.log` (MCP servers' own log lines), `trust.json` when the user picks "remember" for a
+  project, VS Code's editor history for files opened from the chat, the clipboard. The model server receives the
+  conversation as in any chat. Incognito is about this device's disk, not about what is sent.
 
 ---
 

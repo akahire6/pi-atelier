@@ -6,6 +6,7 @@
   "chat.command.openInSidebar": "サイドバーで開く",
   "chat.command.openInEditor": "新しいタブでチャットを開く",
   "chat.command.newSession": "新しいセッション",
+  "chat.command.newIncognitoSession": "新しいシークレット セッション",
   "chat.command.focusInput": "チャット入力欄にフォーカス",
   "chat.command.openInTerminal": "ターミナルで続ける",
   "chat.command.abort": "エージェントを停止",
@@ -43,7 +44,7 @@
   "chat.config.renderMath": "数式(`$…$`、`$$…$$`)を KaTeX で表示する。",
   "chat.config.maxContentWidth": "エディタータブでのトランスクリプト列の最大幅(ピクセル)。`0` は制限なし。",
   "chat.config.showTimestamps": "各メッセージの時刻を表示する。",
-  "chat.config.newSessionShortcut": "チャットにフォーカスがあるとき、Ctrl+N(macOS では Cmd+N)で新しいセッションを開始する。",
+  "chat.config.newSessionShortcut": "チャットにフォーカスがあるとき、Ctrl+N(macOS では Cmd+N)で新しいセッションを、Ctrl+Shift+N(Cmd+Shift+N)で新しいシークレット セッションを開始する。",
   "chat.config.meterThreshold": "使用率がこの割合(%)に達したらコンテキストメーターを表示する。`0` なら常に表示。",
   "chat.config.showPerf": "生成速度(トークン/秒)と最初のトークンまでの時間を表示する。",
 

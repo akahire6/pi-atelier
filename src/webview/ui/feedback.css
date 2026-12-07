@@ -102,6 +102,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Paragraphs in the body are spaced by the gap above, not by their own margins. */
+.pia-empty__body > p {
+  margin: 0;
+}
+
 .pia-empty__actions {
   display: flex;
   flex-wrap: wrap;

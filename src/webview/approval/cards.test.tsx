@@ -66,10 +66,13 @@ describe("plan card", () => {
 
   it("revises with feedback typed in the card, IME-safe", async () => {
     const view = mount(readySnapshot("t", { mode: "plan", plan: { rowId: "a2", markdown: PLAN } }));
-    click(byText(view.container, "button", "Revise…"));
-    const field = view.container.querySelector<HTMLTextAreaElement>(".pia-plan__revise textarea");
-    expect(document.activeElement).toBe(field);
+    expect(view.container.querySelector(".pia-plan__title")?.textContent).toBe("Plan ready");
+    // The reply field is always there; a plan without questions leaves focus where it was.
+    const field = view.container.querySelector<HTMLTextAreaElement>(".pia-plan__reply textarea");
     if (!field) throw new Error("no field");
+    expect(document.activeElement).not.toBe(field);
+    expect(field.getAttribute("aria-label")).toBe("Revision request for the plan");
+    focus(field);
     composition(field, "compositionstart");
     typeInto(field, "テストも追加して");
     press(field, { ...KEYS.enter, isComposing: true });
@@ -85,14 +88,54 @@ describe("plan card", () => {
     });
   });
 
-  it("Escape closes the revision field without sending", () => {
+  it("an empty reply sends nothing", () => {
     const view = mount(readySnapshot("t", { mode: "plan", plan: { rowId: "a2", markdown: PLAN } }));
-    click(byText(view.container, "button", "Revise…"));
-    const field = view.container.querySelector<HTMLTextAreaElement>(".pia-plan__revise textarea");
+    const field = view.container.querySelector<HTMLTextAreaElement>(".pia-plan__reply textarea");
     if (!field) throw new Error("no field");
-    press(field, KEYS.escape);
-    expect(view.container.querySelector(".pia-plan__revise")).toBeNull();
+    typeInto(field, "   ");
+    press(field, KEYS.enter);
+    expect(byText<HTMLButtonElement>(view.container, "button", "Send revision")?.disabled).toBe(true);
     expect(view.host.lastIntent("plan.resolve")).toBeUndefined();
+  });
+
+  it("an answer that asks the user is offered as questions to answer", () => {
+    const asking =
+      "## 前提として確認したいこと\n\n1. 1日で完結しますか、それとも空港泊も可ですか？\n2. 韓国と台湾、どちらに寄せますか\n\n" +
+      "## 仮のプラン\n\n1. 成田→釜山\n2. 釜山→台北\n";
+    const view = mount(readySnapshot("t", { mode: "plan", plan: { rowId: "a2", markdown: asking } }));
+    const card = view.container.querySelector(".pia-plan");
+    expect(card?.hasAttribute("data-asks")).toBe(true);
+    expect(view.container.querySelector(".pia-plan__title")?.textContent).toBe("Pi is asking you");
+    // The reply comes before the execute buttons, has the focus, and sending it is the main action.
+    const field = view.container.querySelector<HTMLTextAreaElement>(".pia-plan__reply textarea");
+    if (!field) throw new Error("no field");
+    expect(document.activeElement).toBe(field);
+    expect(field.getAttribute("aria-label")).toBe("Your answer to Pi");
+    const order = [...(card?.children ?? [])].map((el) => el.className);
+    expect(order.indexOf("pia-plan__reply")).toBeLessThan(order.indexOf("pia-plan__actions"));
+    expect(byText(view.container, "button", "Send answer")?.getAttribute("data-variant")).toBe("primary");
+    expect(byText(view.container, "button", "Execute (Ask)")?.getAttribute("data-variant")).toBe("secondary");
+    typeInto(field, "1日で完結、台湾寄りで");
+    click(byText(view.container, "button", "Send answer"));
+    expect(view.host.lastIntent("plan.resolve")?.intent).toEqual({
+      kind: "plan.resolve",
+      action: "revise",
+      feedback: "1日で完結、台湾寄りで",
+    });
+  });
+
+  it("does not take focus from a draft in progress", () => {
+    const outside = document.createElement("textarea");
+    outside.value = "half-typed";
+    document.body.append(outside);
+    try {
+      outside.focus();
+      const view = mount(readySnapshot("t", { mode: "plan", plan: { rowId: "a2", markdown: "Which file?" } }));
+      expect(view.container.querySelector(".pia-plan__title")?.textContent).toBe("Pi is asking you");
+      expect(document.activeElement).toBe(outside);
+    } finally {
+      outside.remove();
+    }
   });
 });
 

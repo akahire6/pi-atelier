@@ -145,6 +145,18 @@
         "icon": "$(add)"
       },
       {
+        "command": "piAtelier.newIncognitoSession",
+        "title": "%chat.command.newIncognitoSession%",
+        "category": "%chat.category%",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "piAtelier.chatView.newIncognitoSession",
+        "title": "%chat.command.newIncognitoSession%",
+        "category": "%chat.category%",
+        "icon": "$(eye-closed)"
+      },
+      {
         "command": "piAtelier.focusInput",
         "title": "%chat.command.focusInput%",
         "category": "%chat.category%"
@@ -433,6 +445,12 @@
         "when": "config.piAtelier.chat.newSessionShortcut && piAtelier.chatFocused && !editorFocus && !inputFocus && !listFocus && !panelFocus && !terminalFocus"
       },
       {
+        "command": "piAtelier.newIncognitoSession",
+        "key": "ctrl+shift+n",
+        "mac": "cmd+shift+n",
+        "when": "config.piAtelier.chat.newSessionShortcut && piAtelier.chatFocused && !editorFocus && !inputFocus && !listFocus && !panelFocus && !terminalFocus"
+      },
+      {
         "command": "piAtelier.approval.acceptDiff",
         "key": "ctrl+enter",
         "mac": "cmd+enter",
@@ -463,6 +481,11 @@
           "group": "navigation@2"
         },
         {
+          "command": "piAtelier.chatView.newIncognitoSession",
+          "when": "view == piAtelier.chat || view == piAtelier.chatPrimary",
+          "group": "1_session@1"
+        },
+        {
           "command": "piAtelier.openSettings",
           "when": "view == piAtelier.chat || view == piAtelier.chatPrimary",
           "group": "9_piAtelier@1"
@@ -488,6 +511,11 @@
           "group": "navigation@3"
         },
         {
+          "command": "piAtelier.newIncognitoSession",
+          "when": "view == piAtelier.sessions",
+          "group": "1_session@1"
+        },
+        {
           "command": "piAtelier.sessions.showOtherProjects",
           "when": "view == piAtelier.sessions",
           "group": "9_piAtelier@1"
@@ -506,12 +534,17 @@
       "editor/title": [
         {
           "command": "piAtelier.newSession",
-          "when": "activeWebviewPanelId == 'piAtelier.chatPanel'",
+          "when": "activeWebviewPanelId == 'piAtelier.chatPanel' || activeWebviewPanelId == 'piAtelier.incognitoPanel'",
           "group": "navigation@1"
         },
         {
+          "command": "piAtelier.newIncognitoSession",
+          "when": "activeWebviewPanelId == 'piAtelier.chatPanel' || activeWebviewPanelId == 'piAtelier.incognitoPanel'",
+          "group": "1_session@1"
+        },
+        {
           "command": "piAtelier.openInEditor",
-          "when": "activeWebviewPanelId != 'piAtelier.chatPanel'",
+          "when": "activeWebviewPanelId != 'piAtelier.chatPanel' && activeWebviewPanelId != 'piAtelier.incognitoPanel'",
           "group": "navigation@100"
         },
         {
@@ -538,6 +571,10 @@
       "commandPalette": [
         {
           "command": "piAtelier.chatView.newSession",
+          "when": "false"
+        },
+        {
+          "command": "piAtelier.chatView.newIncognitoSession",
           "when": "false"
         },
         {

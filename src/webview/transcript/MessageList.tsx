@@ -63,6 +63,7 @@ export function MessageList() {
   const page = useSnapshot((s) => s.page);
   const busy = useSnapshot((s) => s.run.phase !== "idle");
   const epoch = useChat((s) => s.snapshotEpoch);
+  const incognito = useChat((s) => s.host.incognito);
   const config = useConfig();
   const format = useFormat();
   const request = useRequest();
@@ -375,9 +376,28 @@ export function MessageList() {
               </Button>
             </div>
           )}
-          {empty && (
+          {empty && !incognito && (
             <EmptyState icon="comment-discussion" title={l10n.t("Start a conversation")}>
               {l10n.t("Ask Pi to explain, change or review code. Type @ to attach files and / for commands.")}
+            </EmptyState>
+          )}
+          {empty && incognito && (
+            <EmptyState icon="eye-closed" title={l10n.t("Incognito chat")} className="pia-empty--incognito">
+              <p>
+                {l10n.t(
+                  "Nothing from this chat is saved on this device: no session file, no checkpoints on disk, no log lines, and Pi's temporary files are deleted when the chat closes.",
+                )}
+              </p>
+              <p>
+                {l10n.t(
+                  "Closing this tab or reloading the window ends the conversation for good, and so does restarting Pi. Rewinding works while the tab is open.",
+                )}
+              </p>
+              <p>
+                {l10n.t(
+                  "Your model server still receives the conversation, as in any chat, and Pi still remembers the model you pick as its default.",
+                )}
+              </p>
             </EmptyState>
           )}
           <div

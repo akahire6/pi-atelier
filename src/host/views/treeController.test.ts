@@ -87,6 +87,14 @@ describe("SessionTreeController", () => {
     expect(triggers.has(file)).toBe(true);
   });
 
+  it("says that an incognito chat has no tree (Pi keeps it in memory)", () => {
+    const c = make();
+    const chat = new FakeSession({ cwd: "/w", incognito: true }, "k1");
+    focused = { session: chat, file: undefined, leafId: "u1" };
+    c.sync();
+    expect(c.state).toEqual({ kind: "incognito" });
+  });
+
   it("re-reads the file when it changes and reshapes when the leaf moves", async () => {
     const chat = new FakeSession({ cwd: "/w" }, "k1");
     const file = writeSession(dir, "s.jsonl", [

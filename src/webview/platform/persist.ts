@@ -111,6 +111,9 @@ export interface Persister {
   dispose(): void;
 }
 
+/** Writes nothing: an incognito chat keeps no UI state in VS Code. */
+export const NO_PERSISTER: Persister = Object.freeze({ schedule() {}, flush() {}, dispose() {} });
+
 /**
  * Debounced `setState`. The state is read with `read()` at write time, so a write always carries the newest
  * draft and `seq`; at most one write happens per `delayMs` while the user types.

@@ -297,13 +297,13 @@ body.vscode-reduce-motion .pia-dock[data-attention] > *,
   align-items: center;
 }
 
-.pia-plan__revise {
+.pia-plan__reply {
   display: flex;
   flex-direction: column;
   gap: var(--pia-space-2);
 }
 
-.pia-plan__revise-actions {
+.pia-plan__reply-actions {
   display: flex;
   gap: var(--pia-space-3);
   align-items: center;

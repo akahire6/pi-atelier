@@ -66,6 +66,7 @@ import {
   type SessionVM,
   type UserRowVM,
 } from "@shared/protocol/viewmodel";
+import type { MemoryCheckpointStore } from "../checkpoint/memoryStore";
 import { createNodeIdeContext } from "../ide/nodeIde";
 import type { IdeContext } from "../ide/types";
 import {
@@ -74,6 +75,7 @@ import {
   type ChatSessionOptions,
   type HostBridge,
   type HostNotice,
+  type IncognitoFolder,
   type IntentResult,
   isNoModelMessage,
   type Logger,
@@ -89,10 +91,11 @@ import { BodyStore } from "./bodies";
 import { type Clock, realClock } from "./clock";
 import { buildTranscript } from "./entries";
 import { ExtUi } from "./extui";
+import { incognitoDeps } from "./incognito";
 import { dispatchIntent } from "./intents";
 import { done, errorReply, type Failure, fail, type SessionContext } from "./intents/context";
 import { SessionHistory } from "./intents/history";
-import { BUILTIN_COMMANDS, isThinkingLevel, slashCommands, sortLevels, toModelVM } from "./models";
+import { builtinCommands, isThinkingLevel, slashCommands, sortLevels, toModelVM } from "./models";
 import { carryNotices } from "./notices";
 import { type QueuedImage, QueueTracker, takeQueue } from "./queue";
 import { guardFsView, nodeFsView, realPathOf } from "./realPath";
@@ -144,6 +147,9 @@ export function requiresGate(toolName: string, autoAllow: BridgeAutoAllow, input
 export class ChatSessionImpl implements ChatSession, SessionContext {
   readonly key: string;
   readonly cwd: string;
+  readonly incognito: boolean;
+  /** The injected dependencies; for an incognito chat, with a silent logger and memory checkpoints (incognito.ts). */
+  readonly deps: SessionDeps;
   readonly bodies = new BodyStore();
   readonly queue = new QueueTracker();
   readonly transcript: Transcript;
@@ -211,11 +217,27 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   private readonly titleListeners = new Set<(title: string) => void>();
   private readonly uiListeners = new Set<(action: UiAction) => void>();
 
-  constructor(
-    options: ChatSessionOptions,
-    readonly deps: SessionDeps,
-    internals: SessionInternals = {},
-  ) {
+  /** Incognito: the chat's checkpoints, dropped on dispose. */
+  private readonly memoryCheckpoints: MemoryCheckpointStore | undefined;
+  /** Incognito: the private temporary folder Pi runs with (TMPDIR), made on the first start, deleted on dispose. */
+  private incognitoFolder: IncognitoFolder | undefined;
+  /** Incognito: a settings change that needs a new process was not applied (said once per process). */
+  private restartSkipped = false;
+
+  constructor(options: ChatSessionOptions, injected: SessionDeps, internals: SessionInternals = {}) {
+    if (options.incognito && options.sessionFile !== undefined) {
+      throw new Error("an incognito chat cannot resume a session file");
+    }
+    this.incognito = options.incognito === true;
+    if (this.incognito) {
+      const wrapped = incognitoDeps(injected);
+      this.deps = wrapped.deps;
+      this.memoryCheckpoints = wrapped.checkpoints;
+    } else {
+      this.deps = injected;
+      this.memoryCheckpoints = undefined;
+    }
+    const deps = this.deps;
     this.cwd = options.cwd;
     this.key = options.key ?? `chat-${deps.randomHex(8)}`;
     this.sessionFile = options.sessionFile;
@@ -231,7 +253,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       mode: modes.includes(wanted) ? wanted : "ask",
       modes,
       trust: { workspace: trusted, project: "none" },
-      commands: [...BUILTIN_COMMANDS],
+      commands: builtinCommands(this.incognito),
     };
     if (!trusted) initial.onboarding = this.untrustedOnboarding();
     this.store = new SnapshotStore(initial, { clock: this.clock, logger: this.logger });
@@ -430,6 +452,10 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     this.titleListeners.clear();
     this.uiListeners.clear();
     await connection?.dispose().catch((error: unknown) => this.logger.warn("dispose failed", error));
+    // Incognito: Pi has exited, so nothing writes into its temporary folder any more.
+    this.memoryCheckpoints?.clear();
+    await this.incognitoFolder?.dispose();
+    this.incognitoFolder = undefined;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -530,21 +556,36 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     const token = this.deps.randomHex(24);
     const trusted = this.chatTrusted();
     this.launchTrust = trusted ? "ask" : "noApprove";
+    // Incognito: a conversation on screen is lost when a new process starts (it lived in the old one's memory).
+    const lostConversation = this.incognito && this.hasConversation();
+    this.restartSkipped = false;
     let connection: PiConnection;
     try {
+      const tempDir = await this.incognitoTempDir();
+      if (this.isDisposed()) return false;
       // Extra environment from the services (web tool keys and settings). The bridge token always wins.
-      const extraEnv = (await this.deps.getLaunchEnv?.()) ?? {};
+      const extraEnv = (await this.deps.getLaunchEnv?.(tempDir ? { tempDir } : undefined)) ?? {};
       if (this.isDisposed()) return false;
       // The bridge token always wins. PIA_PROJECT_TRUST is always set (empty: ask about a project's own resources),
       // so no other layer — the process, a login shell, a setting, a stored variable — can decide it (audit B-5).
-      const launchEnv = { ...extraEnv, [BRIDGE_ENV.token]: token, [BRIDGE_ENV.projectTrust]: "" };
+      // Incognito: Pi's saved shell output, MCP files and its commands' temporary files go to the private folder.
+      const launchEnv = {
+        ...extraEnv,
+        ...(tempDir ? { TMPDIR: tempDir, TMP: tempDir, TEMP: tempDir } : {}),
+        [BRIDGE_ENV.token]: token,
+        [BRIDGE_ENV.projectTrust]: "",
+      };
       // The token and the web keys reach Pi in a one-time file, not in its environment, which its children could
       // read (`ps eww $PPID`). The file is deleted once Pi answered `get_state` (`launch` resolved) or failed.
       const handoff = this.deps.handOffSecrets ? await this.deps.handOffSecrets(launchEnv) : undefined;
       try {
         connection = await this.deps.launcher.launch({
           cwd: this.cwd,
-          ...(this.sessionFile !== undefined ? { sessionFile: this.sessionFile } : {}),
+          ...(this.incognito
+            ? { noSession: true, logger: this.logger }
+            : this.sessionFile !== undefined
+              ? { sessionFile: this.sessionFile }
+              : {}),
           extensions: this.deps.getExtensionPaths(),
           trust: this.launchTrust,
           env: handoff?.env ?? launchEnv,
@@ -585,9 +626,29 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       if (this.conn !== connection) return false;
     }
     if (this.conn !== connection || !connection.alive) return false;
+    if (lostConversation) this.transcript.addNotice("incognitoRestarted", undefined, "warning");
     this.state = this.agentActive ? "running" : "idle";
     this.setLink({ state: "ready" });
     return true;
+  }
+
+  /** Incognito: the chat's private temporary folder (made once). Undefined for other chats or without the service. */
+  private async incognitoTempDir(): Promise<string | undefined> {
+    if (!this.incognito || !this.deps.incognitoFolders) return undefined;
+    if (!this.incognitoFolder) {
+      const folder = await this.deps.incognitoFolders.create();
+      if (this.isDisposed()) {
+        await folder.dispose();
+        return undefined;
+      }
+      this.incognitoFolder = folder;
+    }
+    return this.incognitoFolder.path;
+  }
+
+  /** The chat shows messages of Pi's session (not only host notices). */
+  private hasConversation(): boolean {
+    return this.store.current.rows.some((row) => row.entryId !== undefined);
   }
 
   private launchFailed(error: unknown): void {
@@ -771,7 +832,8 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     this.pendingConfigChanges = new Set();
     try {
       if (pending.has("restart-session")) {
-        await this.restart();
+        if (this.keepIncognitoConversation()) return;
+        await this.restartProcess();
       } else if (pending.has("reload-session")) {
         await this.bridge?.op({ name: "reload" });
       } else if (pending.has("refresh-models")) {
@@ -780,11 +842,34 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       }
     } catch (error) {
       this.logger.warn("applying a configuration change failed; restarting Pi", error);
-      await this.restart();
+      if (this.keepIncognitoConversation()) return;
+      await this.restartProcess();
     }
   }
 
+  /**
+   * Incognito: a new process would start with an empty conversation, so a settings change does not restart Pi on its
+   * own. The chat says so once; the new settings apply to new chats, or here after Restart Pi (which asks first).
+   */
+  private keepIncognitoConversation(): boolean {
+    if (!this.incognito || !this.hasConversation()) return false;
+    if (!this.restartSkipped) {
+      this.restartSkipped = true;
+      this.transcript.addNotice("incognitoRestartSkipped");
+    }
+    return true;
+  }
+
+  /** Restart Pi (the user asked). An incognito chat asks first when the restart would lose its conversation. */
   async restart(): Promise<IntentResult<"process.restart">> {
+    const confirm = this.deps.actions.confirmIncognitoRestart;
+    if (this.incognito && this.hasConversation() && confirm && !(await confirm.call(this.deps.actions))) {
+      return done();
+    }
+    return this.restartProcess();
+  }
+
+  private async restartProcess(): Promise<IntentResult<"process.restart">> {
     this.crashTimes = [];
     this.clearOnboarding(["crashed", "bridgeConflict"]);
     const connection = this.conn;
@@ -962,7 +1047,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       rows,
       page: page.page,
       queue: this.queue.vm,
-      commands: commands ? slashCommands(commands.commands) : current.commands,
+      commands: commands ? slashCommands(commands.commands, this.incognito) : current.commands,
     };
     delete next.plan;
     if (!model) next.onboarding = { kind: "noModel" };
@@ -1069,6 +1154,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       }
       case "tool_execution_start":
         if (READ_PATH_TOOLS.has(event.toolName)) this.readArgs.set(event.toolCallId, event.args);
+        this.logAutoModeCall(event);
         return;
       default:
         return;
@@ -1186,6 +1272,20 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     if (onboarding?.kind === "serverDown") deltas.push({ t: "unset", key: "onboarding" });
     this.dismissed = this.dismissed === "serverDown" ? undefined : this.dismissed;
     this.store.apply(deltas);
+  }
+
+  /**
+   * In Auto mode the bridge runs commands (and, without checkpoints, writes) without asking the host (core.md §5.6),
+   * so `Approvals` never sees them: log those here, by the bridge's own rule, before they run. Plain reads that pass
+   * in every mode are not logged. Judged from the text only (no real paths), since it decides nothing.
+   */
+  private logAutoModeCall(event: PiEventOf<"tool_execution_start">): void {
+    const autoAllow = this.configuredAutoAllow;
+    if (autoAllow === "readOnly") return;
+    const scope: ReadScope = { cwd: this.cwd, home: this.home, workspaceFolders: this.workspaceFolders() };
+    if (requiresGate(event.toolName, autoAllow, event.args, scope)) return;
+    if (!requiresGate(event.toolName, "readOnly", event.args, scope)) return;
+    this.approvals.logBridgeAllowed(event.toolCallId, event.toolName, event.args, autoAllow);
   }
 
   private onToolEnd(event: PiEventOf<"tool_execution_end">): void {
@@ -1327,7 +1427,8 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       const check = await this.verifyBridge(ready.connection);
       if (check.ok) return { ok: true, connection: ready.connection };
       if (attempt > 0) return this.blockForBridge(check.others);
-      const restarted = await this.restart();
+      // Never without our bridge: an incognito chat restarts too (it says that its conversation was lost).
+      const restarted = await this.restartProcess();
       if (!restarted.ok) return { ok: false, error: restarted.error };
     }
   }
@@ -1386,7 +1487,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       this.logger.warn("get_commands failed", error);
       return { ok: true };
     }
-    const fresh = slashCommands(list);
+    const fresh = slashCommands(list, this.incognito);
     if (JSON.stringify(fresh) !== JSON.stringify(this.store.current.commands)) {
       this.store.apply([{ t: "set", key: "commands", value: fresh }]);
     }

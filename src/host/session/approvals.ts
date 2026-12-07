@@ -3,6 +3,12 @@
 // For each gate from the bridge: build an `ApprovalRequest`, run the pure `decide()` with the current mode,
 // the rules and workspace trust, and answer at once on allow / deny. Otherwise publish an `ApprovalVM` in the
 // approval dock and wait for `approval.resolve`. Mode and rule changes re-evaluate what is still waiting.
+//
+// Every decision gets one line in the log (`approval: …`): who decided (policy, a rule, the user), the decision code,
+// how long the user took, and what the call was. Calls the bridge allows on its own (built-in reads inside the
+// workspace) never reach the host and are not logged. Shell lines and paths go through `logText` (credentials hidden,
+// invisible characters shown); URLs lose their query; MCP and other tools are logged by name only, and the user's
+// feedback text never, because tool arguments and feedback may hold file contents or prompts.
 
 import {
   type ApprovalFlags,
@@ -38,6 +44,7 @@ import type {
   SuggestedRuleVM,
 } from "@shared/protocol/viewmodel";
 import type { FsView } from "@shared/treeScan";
+import { logText, logUrl } from "../logText";
 import type { Logger, PendingGate, Unsubscribe } from "../ports";
 import { safeJson } from "./bodies";
 import type { Clock } from "./clock";
@@ -178,7 +185,7 @@ export class Approvals {
       // A re-issued gate for a call that was waiting replaces the old card.
       const previous = this.idByTool.get(g.toolCallId);
       if (previous !== undefined) this.remove(previous);
-      this.answer(gate, request, decision);
+      this.answer(gate, request, decision, false);
       return;
     }
 
@@ -197,7 +204,10 @@ export class Approvals {
     this.idByTool.set(g.toolCallId, id);
     this.deps.transcript.patchTool(g.toolCallId, { phase: "approval", approvalId: id });
     this.publish();
-    if (!previous) this.deps.onAsk(vm);
+    if (!previous) {
+      this.log(request, `${id} waiting for the user (${decision.code})`);
+      this.deps.onAsk(vm);
+    }
   }
 
   private buildRequest(
@@ -252,9 +262,15 @@ export class Approvals {
     return diffContents(target, preview.before ?? null, preview.after);
   }
 
-  /** Answers a gate the user did not need to see (or whose decision changed while it waited). */
-  private answer(gate: PendingGate, request: ApprovalRequest, decision: Decision): void {
+  /** Answers a gate the user did not need to see (or whose decision changed while it waited: `reevaluated`). */
+  private answer(gate: PendingGate, request: ApprovalRequest, decision: Decision, reevaluated: boolean): void {
     const toolCallId = gate.request.toolCallId;
+    const rules = decision.rules ?? (decision.rule ? [decision.rule] : []);
+    const by =
+      rules.length > 0 ? rules.map((rule) => `${rule.scope} rule ${ruleText(rule.match)}`).join(", ") : "policy";
+    const verb = decision.action === "allow" ? "allowed" : "denied";
+    const when = reevaluated ? " after a mode, trust or rule change" : "";
+    this.log(request, `${verb} by ${by}${when} (${decision.code})`);
     if (decision.action === "allow") {
       if (decision.code === "urlSeen") this.seenFetches += 1;
       if (decision.code === "readOnlyShell" || decision.code === "planReadOnlyShell") {
@@ -277,6 +293,7 @@ export class Approvals {
     const entry = this.pending.get(id);
     if (!entry || entry.gate !== gate) return;
     this.remove(id);
+    this.log(entry.request, `${id} withdrawn before the user answered`);
     const call = this.deps.transcript.getTool(gate.request.toolCallId)?.call;
     if (call?.phase === "approval") this.deps.transcript.patchTool(call.id, { phase: "aborted" }, ["approvalId"]);
     this.publish();
@@ -349,8 +366,9 @@ export class Approvals {
       }
     }
 
+    let suggestion: RuleSuggestion | undefined;
     if (decision === "allowRule") {
-      const suggestion = options.ruleId === undefined ? undefined : entry.suggestions.get(options.ruleId);
+      suggestion = options.ruleId === undefined ? undefined : entry.suggestions.get(options.ruleId);
       if (!suggestion) return { ok: false, error: { code: "invalid", message: `unknown rule ${options.ruleId}` } };
       // Session scope: stored synchronously, so the re-evaluation below already sees it.
       void this.deps.rules.add(
@@ -358,11 +376,17 @@ export class Approvals {
       );
     }
 
+    const now = this.deps.clock.now();
     for (const target of targets) {
       this.remove(target.vm.id);
       const toolCallId = target.vm.toolCallId;
+      const after = ` after ${seconds(now - target.vm.ts)}`;
+      const same = target === entry ? "" : ` (same answer as ${entry.vm.id})`;
       if (decision === "allow" || decision === "allowRule") {
         const content = target === entry ? options.content : undefined;
+        const rule = suggestion && target === entry ? ` and added a session rule ${ruleText(suggestion.match)}` : "";
+        const edited = content !== undefined ? " (with the user's edit)" : "";
+        this.log(target.request, `${target.vm.id} allowed by the user${rule}${edited}${same}${after}`);
         this.sendAllow(target.gate, content);
         this.deps.transcript.patchTool(
           toolCallId,
@@ -371,6 +395,8 @@ export class Approvals {
         );
       } else {
         const feedback = options.feedback?.trim();
+        const how = decision === "denyAndStop" ? "denied by the user and the run stopped" : "denied by the user";
+        this.log(target.request, `${target.vm.id} ${how}${feedback ? " (with feedback)" : ""}${same}${after}`);
         const reason = userRejectedReason(target.request, feedback);
         target.gate.reply({
           t: "gateReply",
@@ -398,7 +424,7 @@ export class Approvals {
       const decision = this.decideNow(entry.request);
       if (decision.action === "ask") continue;
       this.remove(entry.vm.id);
-      this.answer(entry.gate, entry.request, decision);
+      this.answer(entry.gate, entry.request, decision, true);
       changed = true;
     }
     if (changed && publish) this.publish();
@@ -410,6 +436,7 @@ export class Approvals {
     for (const entry of [...this.pending.values()]) {
       if (entry.request.parentToolCallId !== parentId) continue;
       this.remove(entry.vm.id);
+      this.log(entry.request, `${entry.vm.id} denied because its parent call ended`);
       entry.gate.reply({ t: "gateReply", d: "deny", reason: userRejectedReason(entry.request) });
       this.deps.transcript.patchTool(entry.vm.toolCallId, { phase: "aborted" }, ["approvalId"]);
       changed = true;
@@ -422,6 +449,7 @@ export class Approvals {
     if (this.pending.size === 0) return;
     for (const entry of [...this.pending.values()]) {
       this.remove(entry.vm.id);
+      this.log(entry.request, `${entry.vm.id} dropped: the run stopped before the user answered`);
       const call = this.deps.transcript.getTool(entry.vm.toolCallId)?.call;
       if (call?.phase === "approval") this.deps.transcript.patchTool(call.id, { phase: "aborted" }, ["approvalId"]);
     }
@@ -442,6 +470,52 @@ export class Approvals {
   pendingGate(id: ApprovalId): PendingGate | undefined {
     const gate = this.pending.get(id)?.gate;
     return gate?.pending ? gate : undefined;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Log
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * A call the bridge let through on its own because of Auto mode (core.md §5.6: `nonWrites` or `all`). It never
+   * reaches `onGate`, so this is its only line in the log. The request is built from the text alone (no file system,
+   * no symbolic links): it is only described here, never judged.
+   */
+  logBridgeAllowed(toolCallId: ToolCallId, toolName: string, input: unknown, autoAllow: string): void {
+    const mcp = this.deps.mcpOf(toolName);
+    const request = createApprovalRequest(
+      { toolCallId, toolName, input },
+      {
+        cwd: this.deps.paths.cwd,
+        home: this.deps.paths.home,
+        workspaceFolders: this.deps.workspaceFolders(),
+        readRoots: [],
+        protectedGlobs: this.deps.protectedGlobs,
+        ...(mcp ? { mcp } : {}),
+      },
+    );
+    this.log(request, `allowed by the bridge in Auto mode (${autoAllow})`);
+  }
+
+  /** `approval: <what>: <the call>`, one line in the log. */
+  private log(request: ApprovalRequest, what: string): void {
+    this.deps.logger.info(`approval: ${what}: ${this.logSubject(request)}`);
+  }
+
+  /** The call as the log shows it: the shell line, the file, the page without its query, or the tool's name. */
+  private logSubject(request: ApprovalRequest): string {
+    const kind = approvalKind(request);
+    const tool = logText(request.toolName);
+    switch (kind) {
+      case "bash":
+        return `${tool} "${logText(request.command ?? "")}"`;
+      case "webFetch":
+        return request.url ? `${tool} ${logUrl(request.url.href)}` : tool;
+      default: {
+        const title = this.title(request, kind);
+        return title === request.toolName ? tool : `${tool} ${logText(title)}`;
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -547,6 +621,31 @@ function allowReply(
 
 function deniedBy(code: DecisionCode): DeniedVM["by"] {
   return code === "planMode" ? "plan" : "policy";
+}
+
+/** `6.0 s` */
+function seconds(ms: number): string {
+  return `${(Math.max(0, ms) / 1000).toFixed(1)} s`;
+}
+
+/** A rule as the log shows it: `prefix "npm test"`, `glob src/**`, `domain docs.example.com/guide/`, … */
+function ruleText(match: RuleMatcher): string {
+  switch (match.kind) {
+    case "tool":
+      return `tool ${logText(match.toolName)}`;
+    case "bashExact":
+      return `exact "${logText(match.command)}"`;
+    case "bashPrefix":
+      return `prefix "${logText(match.prefix)}"`;
+    case "path":
+      return `${match.tools !== undefined && match.tools.length > 0 ? `${match.tools.join("/")} ` : ""}glob ${logText(match.glob)}`;
+    case "mcpServer":
+      return `MCP server ${logText(match.server)}`;
+    case "mcpTool":
+      return `MCP tool ${logText(`${match.server} › ${match.tool}`)}`;
+    case "webDomain":
+      return `${match.exactHost ? "host" : "domain"} ${logText(`${match.domain}${match.pathPrefix ?? ""}`)}`;
+  }
 }
 
 export function approvalKind(request: ApprovalRequest): ApprovalKind {

@@ -539,6 +539,12 @@ export class RecordingActions implements HostActions {
     this.record("detectModelServers");
     return this.detectedServers;
   }
+  /** What `confirmIncognitoRestart` resolves with (the user agreed to lose the conversation). */
+  incognitoRestartAnswer = true;
+  async confirmIncognitoRestart() {
+    this.record("confirmIncognitoRestart");
+    return this.incognitoRestartAnswer;
+  }
   notices(): HostNotice[] {
     return this.calls.filter((c) => c.name === "notifyNotice").map((c) => c.args[0] as HostNotice);
   }
@@ -594,12 +600,24 @@ export function fakeDeps(options: DepsOptions = {}) {
   const trusted = options.trusted;
   let counter = 0;
   const errors: unknown[][] = [];
+  /** Every `info` line, as text. */
+  const infos: string[] = [];
+  /** Every call at every level (an incognito chat must make none). */
+  const logged: { level: keyof Logger; args: unknown[] }[] = [];
   const logger: Logger = {
-    debug() {},
-    info() {},
-    warn() {},
+    debug(...args: unknown[]) {
+      logged.push({ level: "debug", args });
+    },
+    info(message: string, ...rest: unknown[]) {
+      infos.push(message);
+      logged.push({ level: "info", args: [message, ...rest] });
+    },
+    warn(...args: unknown[]) {
+      logged.push({ level: "warn", args });
+    },
     error(...args: unknown[]) {
       errors.push(args);
+      logged.push({ level: "error", args });
     },
   };
   const deps: SessionDeps = {
@@ -619,5 +637,5 @@ export function fakeDeps(options: DepsOptions = {}) {
       return counter.toString(16).padStart(bytes * 2, "0");
     },
   };
-  return { deps, log, launcher, actions, workspaceStorage, userStorage, config, errors };
+  return { deps, log, launcher, actions, workspaceStorage, userStorage, config, errors, infos, logged };
 }

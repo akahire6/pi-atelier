@@ -85,6 +85,11 @@ export interface InitPayload {
   view: "chat" | "settings";
   /** Where the chat is shown. Layout adapts (the sidebar is narrow). */
   location: "sidebar" | "editor";
+  /**
+   * An incognito chat (an editor tab only): the webview never calls `setState` (no draft or scroll position is kept
+   * by VS Code), shows the incognito badge and explanation, and hides what would write the conversation to a file.
+   */
+  incognito?: boolean;
   /** VS Code display language, for example `ja` or `en`. Used for `<html lang>` and `Intl`. */
   locale: string;
   /**

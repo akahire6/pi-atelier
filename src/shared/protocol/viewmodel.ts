@@ -375,6 +375,13 @@ export type NoticeCode =
   | "rewound"
   /** The approval bridge is not loaded, so tool calls cannot be gated. */
   | "bridgeMissing"
+  /**
+   * Incognito: Pi started again (a crash, or a restart the user confirmed) and the conversation it kept in memory is
+   * gone: the model starts over.
+   */
+  | "incognitoRestarted"
+  /** Incognito: a settings change needs a new Pi process, which would lose the conversation, so Pi was not restarted. */
+  | "incognitoRestartSkipped"
   /** Free-form notice from a Pi extension (`notify`). `text` holds the message. */
   | "notify";
 

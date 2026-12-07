@@ -55,6 +55,7 @@ function GalleryCell({ entry, theme, scoped, locale, width, height }: CellProps)
       config: entry.config ?? {},
       host: { autoplay: false, startAt: entry.at ?? end, latencyMs: 0, tokPerSec: 0 },
       observeTheme: false,
+      ...(entry.incognito ? { incognito: true } : {}),
     });
     if (entry.expanded || entry.draft) {
       for (const [key, open] of Object.entries(entry.expanded ?? {})) next.platform.local.setExpanded(key, open);

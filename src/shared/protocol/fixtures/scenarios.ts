@@ -172,6 +172,42 @@ function untrustedWorkspace(): Scenario {
   };
 }
 
+/**
+ * An incognito chat (core.md §9.6). The snapshot has no session file and no `/export` or `/tree`; the incognito badge
+ * and the empty-state explanation come from the init payload (`incognito: true`), which the gallery entry sets.
+ */
+function incognitoChat(): Scenario {
+  const base = readySnapshot("incognito-chat");
+  const { file: _file, ...session } = base.session ?? { id: "s", cwd: "/home/dev/app", leafId: null };
+  const initial: ChatSnapshot = {
+    ...base,
+    session,
+    commands: base.commands.filter((command) => command.name !== "tree" && command.name !== "export"),
+  };
+  const tl = timeline();
+  tl.wait(500).push({ t: "row.add", row: userRow("u1", "Summarize what src/server.ts does") });
+  tl.wait(1000).push({
+    t: "row.add",
+    row: assistantRow("a1", [textBlock("It starts the HTTP server and registers the three routes.")]),
+  });
+  tl.wait(1000).push({
+    t: "row.add",
+    row: { kind: "notice", id: "n1", level: "info", code: "incognitoRestartSkipped" },
+  });
+  tl.wait(1000).push({
+    t: "row.add",
+    row: { kind: "notice", id: "n2", level: "warning", code: "incognitoRestarted" },
+  });
+  return {
+    id: "incognito-chat",
+    title: "Incognito chat",
+    description:
+      "Mount with `incognito: true`. At 0 ms: the incognito explanation instead of the empty state, the badge in the header, no tree button and no terminal item. Then a short exchange and the two incognito notices (a settings change that was not applied, and Pi started again with an empty conversation).",
+    initial,
+    steps: tl.steps,
+  };
+}
+
 function processCrashed(): Scenario {
   const initial = readySnapshot("process-crashed", {
     rows: [
@@ -1174,6 +1210,29 @@ function planCard(): Scenario {
   };
 }
 
+function planQuestions(): Scenario {
+  const answer =
+    "## 前提として確認したいこと\n\n1. **「泊まる必要はない」の意味**: 1日で完結しますか、それとも空港泊なら複数日でもよいですか？\n" +
+    "2. **地域**: 韓国と台湾、どちらに寄せたいですか？\n\n" +
+    "## 仮のプラン\n\n1. 成田→釜山 (LCC)\n2. 釜山→台北、桃園空港の無料トランジットツアー\n3. 台北→羽田\n";
+  const initial = readySnapshot("plan-questions", {
+    mode: "plan",
+    rows: [
+      userRow("u1", "来年2月にトランジットの多い旅をしたい。予算は5万円。", { ts: T0 }),
+      assistantRow("a1", [textBlock(answer, true)], { status: "stop" }),
+    ],
+    plan: { rowId: "a1", markdown: answer },
+  });
+  return {
+    id: "plan-questions",
+    title: "Plan mode: Pi asks questions",
+    description:
+      "A plan-mode answer that asks the user something: the card says Pi is asking, puts the reply field first and makes sending the answer the main action. Execute stays available for the draft plan.",
+    initial,
+    steps: [],
+  };
+}
+
 function japaneseCjk(): Scenario {
   const initial = readySnapshot("japanese-cjk", {
     rows: [userRow("u1", "トークン更新の不具合を直して、何を変えたか日本語で説明してください。", { ts: T0 })],
@@ -1489,6 +1548,7 @@ export function buildScenarios(): Scenario[] {
     onboardingNoModel(),
     onboardingServerDown(),
     untrustedWorkspace(),
+    incognitoChat(),
     processCrashed(),
     streamThinkingAnswer(),
     toolsReadBash(),
@@ -1500,6 +1560,7 @@ export function buildScenarios(): Scenario[] {
     extDialogs(),
     queueSteerFollowUp(),
     planCard(),
+    planQuestions(),
     japaneseCjk(),
     toolGallery(),
   ];

@@ -131,6 +131,11 @@
           "group": "navigation@3"
         },
         {
+          "command": "piAtelier.newIncognitoSession",
+          "when": "view == piAtelier.sessions",
+          "group": "1_session@1"
+        },
+        {
           "command": "piAtelier.sessions.showOtherProjects",
           "when": "view == piAtelier.sessions",
           "group": "9_piAtelier@1"

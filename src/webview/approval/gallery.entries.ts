@@ -31,6 +31,7 @@ const core: GalleryEntry[] = [
     title: "Nested MCP call from a codemode script",
   },
   { id: "approval/plan-card", scenario: "plan-card", at: 1500, title: "Plan card (mode pill: Plan)" },
+  { id: "approval/plan-questions", scenario: "plan-questions", title: "Plan card: Pi asks questions" },
   { id: "approval/retry", scenario: "error-retry", at: 2000, title: "Retry countdown with cancel" },
   { id: "approval/dialog-select", scenario: "ext-dialogs", at: 1000, title: "Select dialog, 5 s countdown, widget" },
   { id: "approval/dialog-expired", scenario: "ext-dialogs", at: 6600, title: "Expired select + confirm" },

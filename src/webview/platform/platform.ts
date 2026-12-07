@@ -15,7 +15,7 @@ import { type Announcer, createAnnouncer } from "./announcer";
 import { hostToastText, requestErrorText } from "./codes";
 import type { HostConnection } from "./host";
 import { createLocalActions, type LocalActions } from "./local";
-import { createPersister, type PersistedUiState, sanitizePersisted } from "./persist";
+import { createPersister, emptyPersisted, NO_PERSISTER, type PersistedUiState, sanitizePersisted } from "./persist";
 import { isRequestError, type RequestOptions, RequestTracker } from "./requests";
 import { createResourceCache, type ResourceCache } from "./resources";
 import { type ChatStoreApi, createChatStore, persistedOf } from "./store";
@@ -92,11 +92,16 @@ export function createPlatform(options: PlatformOptions): Platform {
   const now = options.now ?? Date.now;
   const doc = options.doc === undefined ? (typeof document === "undefined" ? null : document) : options.doc;
 
-  const persisted: PersistedUiState = sanitizePersisted(host.getState());
+  // An incognito chat neither reads nor writes VS Code's webview state: its draft, scroll position and session key
+  // would be saved with the window's state (core.md §9.6).
+  const incognito = init.incognito === true;
+  const persisted: PersistedUiState = incognito ? emptyPersisted() : sanitizePersisted(host.getState());
   const store = createChatStore(init, persisted, now());
-  const persister = createPersister(host, () => persistedOf(store.getState()), {
-    delayMs: options.persistDelayMs ?? 250,
-  });
+  const persister = incognito
+    ? NO_PERSISTER
+    : createPersister(host, () => persistedOf(store.getState()), {
+        delayMs: options.persistDelayMs ?? 250,
+      });
   const local = createLocalActions(store);
   const toasts = createToastQueue();
   const announcer = createAnnouncer();

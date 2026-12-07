@@ -17,12 +17,13 @@ import { createPiLauncher } from "./pi";
 import { composeLaunchEnv } from "./pi/launchEnv";
 import { piReadRoots } from "./pi/readRoots";
 import { createSecretsHandoff } from "./pi/secretsFile";
-import type { ChatSession, KeyValueStore } from "./ports";
+import type { ChatSession, KeyValueStore, LaunchEnvOptions } from "./ports";
 import { resolveAgentDir } from "./services/agentDir";
 import { activateMcpServices } from "./services/mcp/vscode";
 import { activateModelServices } from "./services/models/vscode";
 import { activateWebServices } from "./services/web";
 import { createChatSessionFactory } from "./session";
+import { createIncognitoFolders } from "./session/incognitoDir";
 import { createTestApi, type PiAtelierTestApi } from "./testApi";
 import { activateSessionViews } from "./views";
 import type { SessionIndex } from "./views/sessionIndex";
@@ -239,11 +240,12 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
   context.subscriptions.push(...settings.disposables);
 
   // MCP variables first: the host's own values win, and reserved names never get through (audit B-5).
-  const getLaunchEnv = async (): Promise<Record<string, string>> =>
+  // An incognito chat's guard saves full outputs in the chat's private temporary folder (core.md §9.6).
+  const getLaunchEnv = async (options?: LaunchEnvOptions): Promise<Record<string, string>> =>
     composeLaunchEnv({
       mcp: await mcp.api.getLaunchEnv(),
       web: await web.getLaunchEnv(),
-      guard: models.api.guardLaunchEnv(),
+      guard: models.api.guardLaunchEnv(options?.tempDir ? path.join(options.tempDir, "tool-output") : undefined),
     });
 
   // Checkpoints (rewind) and the editor context behind attachments and @ mentions.
@@ -268,9 +270,22 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     },
   });
 
+  // Incognito chats: one private temporary folder each, deleted with the chat; a crashed window's are swept here.
+  const incognitoFolders = createIncognitoFolders();
+  void incognitoFolders.sweep();
+  const removeIncognitoFolders = () => incognitoFolders.disposeAllSync();
+  process.once("exit", removeIncognitoFolders);
+  context.subscriptions.push({
+    dispose: () => {
+      process.removeListener("exit", removeIncognitoFolders);
+      removeIncognitoFolders();
+    },
+  });
+
   const factory = createChatSessionFactory({
     getLaunchEnv,
     handOffSecrets: (env) => secretsHandoff.handOff(env),
+    incognitoFolders,
     checkpoints,
     ide,
     launcher,

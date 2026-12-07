@@ -219,6 +219,8 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<TreeNode>, v
         return vscode.l10n.t("Open a chat to see its session tree.");
       case "noFile":
         return vscode.l10n.t("Pi saves the session after the first reply.");
+      case "incognito":
+        return vscode.l10n.t("An incognito chat has no session tree: Pi keeps it in memory only.");
       case "loading":
         return vscode.l10n.t("Loading the session…");
       case "missing":

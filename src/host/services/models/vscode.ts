@@ -134,7 +134,11 @@ export interface ModelServicesApi {
   applyConsented(proposal: ConfigProposal): Promise<ApplyResult>;
   openDiff(proposal: ConfigProposal): Promise<void>;
   /** `{ PIA_GUARD_CONFIG }` for SessionDeps.getLaunchEnv. */
-  guardLaunchEnv(): Record<string, string>;
+  /**
+   * The output guard's launch variables. `outputDir` replaces the folder where full outputs are saved (an incognito
+   * chat's private temporary folder).
+   */
+  guardLaunchEnv(outputDir?: string): Record<string, string>;
 }
 
 function section(): vscode.WorkspaceConfiguration {
@@ -457,10 +461,10 @@ export function activateModelServices(
     applyConsented: async (proposal) =>
       afterApply(proposal, await consent.applyConsented(proposal, applyOptions(proposal))),
     openDiff: (proposal) => consent.openDiff(proposal),
-    guardLaunchEnv: () =>
+    guardLaunchEnv: (outputDir) =>
       guardLaunchEnv(
         readGuardSettings((key) => section().get<unknown>(key)),
-        guardOutputDir,
+        outputDir ?? guardOutputDir,
       ),
   };
 

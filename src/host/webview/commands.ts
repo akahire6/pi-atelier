@@ -14,6 +14,10 @@ export const COMMANDS = {
   openInSidebar: `${NS}.openInSidebar`,
   openInEditor: `${NS}.openInEditor`,
   newSession: `${NS}.newSession`,
+  /** An incognito chat in a new editor tab (core.md §9.6). */
+  newIncognitoSession: `${NS}.newIncognitoSession`,
+  /** The sidebar chat's menu: the incognito tab starts in the sidebar chat's folder. */
+  chatViewNewIncognitoSession: `${NS}.chatView.newIncognitoSession`,
   /** View title button of the sidebar chat: the new tab starts in the sidebar chat's folder, not the active tab's. */
   chatViewNewSession: `${NS}.chatView.newSession`,
   focusInput: `${NS}.focusInput`,
@@ -106,7 +110,9 @@ export function registerChatCommands(deps: ChatCommandDeps): vscode.Disposable[]
       result = { ok: false, error: { code: "failed", message: err instanceof Error ? err.message : String(err) } };
     }
     if (!result.ok) {
-      logger.warn(`command ${intent.kind} failed: ${result.error.code}: ${result.error.message}`);
+      // An incognito chat leaves no log lines (core.md §9.6).
+      if (!session.incognito)
+        logger.warn(`command ${intent.kind} failed: ${result.error.code}: ${result.error.message}`);
       void showWarningMessage(errorText(result.error.code));
     }
     return result;
@@ -126,6 +132,8 @@ export function registerChatCommands(deps: ChatCommandDeps): vscode.Disposable[]
     register(COMMANDS.openInSidebar, () => hub.revealSidebar()),
     register(COMMANDS.openInEditor, () => hub.openPanel()),
     register(COMMANDS.newSession, () => hub.newSession()),
+    register(COMMANDS.newIncognitoSession, () => hub.newIncognitoSession()),
+    register(COMMANDS.chatViewNewIncognitoSession, () => hub.newIncognitoSession(hub.sidebarSurface())),
     register(COMMANDS.chatViewNewSession, () => hub.newSession(hub.sidebarSurface())),
 
     // alt+p toggles: the keybinding passes { toggle: true } when a chat already has focus.
@@ -155,7 +163,17 @@ export function registerChatCommands(deps: ChatCommandDeps): vscode.Disposable[]
       (await hub.ensureChat())?.link.ui({ t: "focusInput" });
     }),
 
-    register(COMMANDS.openInTerminal, () => run({ kind: "open.terminal" })),
+    register(COMMANDS.openInTerminal, () => {
+      if (hub.target()?.link.session?.incognito) {
+        void showInformationMessage(
+          vscode.l10n.t(
+            "An incognito chat cannot be continued in Pi's terminal: Pi would start a saved session there.",
+          ),
+        );
+        return undefined;
+      }
+      return run({ kind: "open.terminal" });
+    }),
     register(COMMANDS.abort, async () => {
       if (hub.target()?.link.session) await run({ kind: "abort" });
     }),

@@ -17,6 +17,8 @@ export interface GalleryEntry {
   width?: number;
   height?: number;
   location?: "sidebar" | "editor";
+  /** Mount as an incognito chat. */
+  incognito?: boolean;
   config?: Partial<UiConfig>;
   /** Manual expand (true) / collapse (false) overrides, keyed by row id or tool call id. */
   expanded?: Record<string, boolean>;

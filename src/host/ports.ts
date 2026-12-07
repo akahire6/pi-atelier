@@ -191,6 +191,11 @@ export interface PiLaunchOptions {
   sessionFile?: string;
   /** Ephemeral session that is never written to disk. */
   noSession?: boolean;
+  /**
+   * Logger for this launch and its connection (an incognito chat passes one that writes nothing). Default: the
+   * launcher's own.
+   */
+  logger?: Logger;
   /** Absolute paths of the bundled Pi extensions to inject with `-e`, in load order. */
   extensions: string[];
   /**
@@ -337,6 +342,11 @@ export interface ChatSession {
   readonly key: string;
   /** Working directory of the chat. */
   readonly cwd: string;
+  /**
+   * An incognito chat (core.md §9.6): Pi runs with `--no-session`, checkpoints stay in memory, temporary files go
+   * to a private folder that is deleted with the chat, and nothing is logged. Fixed for the life of the chat.
+   */
+  readonly incognito: boolean;
 
   /** Current full view model. Cheap: the session keeps it up to date. */
   snapshot(): ChatSnapshot;
@@ -384,6 +394,8 @@ export interface ChatSessionOptions {
   sessionFile?: string;
   /** Key to reuse when a webview tab is being restored. */
   key?: string;
+  /** An incognito chat (`ChatSession.incognito`). Never combined with `sessionFile`. */
+  incognito?: boolean;
 }
 
 export interface ChatSessionFactory {
@@ -454,8 +466,11 @@ export type HostNoticeKind = HostNotice["kind"];
 export interface HostActions {
   /** Opens a file in the editor. Lines are 1-based. Relative paths are resolved by the caller beforehand. */
   openFile(path: string, range?: { line?: number; endLine?: number }): Promise<void>;
-  /** Opens an external link if its scheme is allowed. Resolves false when refused. */
-  openLink(url: string): Promise<boolean>;
+  /**
+   * Opens an external link if its scheme is allowed. Resolves false when refused. `quiet`: a refusal is not logged
+   * (an incognito chat).
+   */
+  openLink(url: string, options?: { quiet?: boolean }): Promise<boolean>;
   copyToClipboard(text: string): Promise<void>;
   openDiff(request: DiffRequest): Promise<void>;
   openSettings(tab?: SettingsTab): Promise<void>;
@@ -507,6 +522,11 @@ export interface HostActions {
   refreshDiff?(request: DiffRequest): boolean;
   /** Reveals and focuses the Session tree view (the `/tree` command). */
   focusSessionTree?(): Promise<void>;
+  /**
+   * Asks before Pi restarts in an incognito chat: the new process starts with an empty conversation. Resolves true
+   * when the user agreed. Without this method the restart goes ahead.
+   */
+  confirmIncognitoRestart?(): Promise<boolean>;
   /**
    * Looks for local model servers and shows the results in the Models tab of the settings view. Resolves with the
    * number of servers that answered with models.
@@ -625,7 +645,7 @@ export interface SessionDeps {
    * settings). Read on every launch so changed keys apply to the next process. Values the bundled Pi extensions
    * read must be removed from `process.env` by those extensions (see docs/design/services.md).
    */
-  getLaunchEnv?(): Promise<Record<string, string>>;
+  getLaunchEnv?(options?: LaunchEnvOptions): Promise<Record<string, string>>;
   /**
    * Moves the secret variables of a launch environment (bridge token, web keys) into a one-time file and returns
    * the environment to launch with (`createSecretsHandoff` in src/host/pi/secretsFile.ts). `dispose()` deletes
@@ -665,6 +685,32 @@ export interface SessionDeps {
    * editor chips and `@` search lists the workspace folders from the disk.
    */
   ide?: IdeContext;
+  /**
+   * Private temporary folders of incognito chats (`createIncognitoFolders` in src/host/session/incognitoDir.ts).
+   * Without it an incognito chat's Pi uses the normal temporary folder (tests).
+   */
+  incognitoFolders?: IncognitoFolders;
+}
+
+/** What a launch environment is for. */
+export interface LaunchEnvOptions {
+  /**
+   * The private temporary folder of an incognito chat: the output guard saves full outputs below it instead of the
+   * extension's storage.
+   */
+  tempDir?: string;
+}
+
+/** One private temporary folder: deleted with `dispose()`. */
+export interface IncognitoFolder {
+  readonly path: string;
+  /** Deletes the folder and everything in it (not to the trash). Idempotent; never throws. */
+  dispose(): Promise<void>;
+}
+
+export interface IncognitoFolders {
+  /** A new private folder (0700) for one incognito chat. */
+  create(): Promise<IncognitoFolder>;
 }
 
 export interface KeyValueStore {

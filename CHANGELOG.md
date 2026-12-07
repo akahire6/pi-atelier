@@ -114,12 +114,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   `models.json`, with `$NAME` from Pi's environment and a `!command` run on the check, as Pi does. Before, they used
   the key stored for detection, so they passed while Pi was refused. They now say whether the server refused Pi's
   key or Pi cannot get one (a variable that is not set, a command that failed).
+- Plan mode: when Pi's answer asks you something, the card says **Pi is asking you**, the reply field is open and
+  focused, and **Send answer** is the main button (Pi stays in plan mode). Before, every answer showed as **Plan
+  ready** with **Execute** first and the reply hidden behind **Revise…**, so questions were easy to skip and the plan
+  ran unanswered. The reply field is now always shown on the plan card, and the plan-mode instruction tells Pi to
+  ask its questions and end the turn before it writes a plan.
 
 ### Changed
 
 - **New Session** (the `+` button of the side bar chat, of a chat tab and of the Sessions view, and Ctrl+N / Cmd+N)
   opens the new session in a new editor tab, in the folder of the chat it was started from. The chat you were in
   keeps its session and keeps working; before, it was replaced (and a working agent had to be stopped first).
+
+### Added
+
+- The approval log: every approval decision is one `approval:` line in the **Pi Atelier** output channel, saying who
+  allowed or denied the call (the policy, a rule, you, or the bridge in Auto mode), the reason code, how long the
+  card waited for you, and the command, file, page or tool. Your feedback text and tool arguments are not logged;
+  credentials in commands and URL queries are hidden, and invisible characters are shown as `⟨U+…⟩`. Before, the log
+  did not say what was approved, so a call approved in a hurry could not be checked afterwards.
+- **Incognito chats**: **Pi Atelier: New Incognito Session** (the `…` menu of the chat, of a chat tab and of the
+  Sessions view; Ctrl+Shift+N / Cmd+Shift+N with `piAtelier.chat.newSessionShortcut`) opens a chat that leaves
+  nothing on this device. Pi runs with `--no-session`; checkpoints stay in memory; Pi's saved shell output, the
+  guard's full outputs and the temporary files of the commands Pi runs go to a private folder deleted with the chat;
+  nothing is logged, approvals included; VS Code keeps neither the tab nor its draft, and the tab title never shows
+  the prompt. Closing the tab, reloading the window or restarting Pi ends the conversation, so a settings change does
+  not restart an incognito chat and **Restart Pi** asks first. `/export`, `/tree` and Continue in Terminal are not
+  offered. The model server still receives the conversation, and Pi still saves the picked model as its default.
 
 ## [0.1.0] - Unreleased
 

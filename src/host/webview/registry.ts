@@ -8,6 +8,8 @@
 //
 // Closing a tab disposes its chat and moves the record to a short "recently closed" list instead of deleting
 // it, because VS Code may dispose panels while the window is shutting down too; a restore looks there as well.
+//
+// An incognito chat (core.md §9.6) has no record at all: nothing about it is stored, and it is never restored.
 
 import type { ChatSession, ChatSessionFactory, KeyValueStore, Logger, Unsubscribe } from "../ports";
 
@@ -127,11 +129,20 @@ export class ChatRegistry {
   /**
    * The chat shown in `slot`. When the slot is empty a chat is created: it resumes `restoreKey` (or, for the
    * sidebar, the sidebar's last chat) when that chat is remembered and not open elsewhere; otherwise it is new
-   * (resuming `sessionFile` when one is given).
+   * (resuming `sessionFile` when one is given). `incognito` makes a new incognito chat (an editor tab only).
    */
-  acquire(slot: string, request: { cwd: string; restoreKey?: string; sessionFile?: string }): ChatSession {
+  acquire(
+    slot: string,
+    request: { cwd: string; restoreKey?: string; sessionFile?: string; incognito?: boolean },
+  ): ChatSession {
     const existing = this.live.get(slot);
     if (existing) return existing.session;
+    if (request.incognito) {
+      if (slot === SIDEBAR_SLOT) throw new Error("the side bar chat cannot be incognito");
+      const session = this.options.factory.create({ cwd: request.cwd, incognito: true });
+      this.attach(slot, session, undefined);
+      return session;
+    }
     const key = request.restoreKey ?? (slot === SIDEBAR_SLOT ? this.sidebarKey : undefined);
     const record = key !== undefined && !this.isLive(key) ? this.record(key) : undefined;
     let session: ChatSession;
@@ -214,6 +225,11 @@ export class ChatRegistry {
     const touch = () => this.touch(live);
     live.subs = [session.onBatch(touch), session.onSnapshotInvalidated(touch), session.onTitleChanged(touch)];
     this.live.set(slot, live);
+    if (session.incognito) {
+      // No record: its title (the first prompt) and its existence stay out of the workspace state.
+      this.emit(slot);
+      return;
+    }
     this.closed = this.closed.filter((record) => record.key !== session.key);
     this.records.set(session.key, {
       key: session.key,

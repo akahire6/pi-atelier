@@ -3,6 +3,7 @@
 import nodePath from "node:path";
 import { mayTouchDisk } from "@shared/approval";
 import { PERMISSION_MODES, type PermissionMode } from "@shared/protocol/common";
+import { INCOGNITO_UNAVAILABLE_COMMANDS } from "../models";
 import { sendWithAttachments } from "./attachments";
 import { done, fail, type HandlerTable, withConnection } from "./context";
 
@@ -38,6 +39,9 @@ export const conversationHandlers = {
 
   "slash.run": async (ctx, intent) => {
     const args = intent.args?.trim() ?? "";
+    if (ctx.incognito && INCOGNITO_UNAVAILABLE_COMMANDS.has(intent.name)) {
+      return fail("refused", `/${intent.name} is not available in an incognito chat`);
+    }
     switch (intent.name) {
       case "compact": {
         const result = await ctx.compact(args === "" ? undefined : args);

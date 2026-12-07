@@ -114,9 +114,11 @@ export function createHostActions(deps: HostActionsDeps): HostActionsHandle {
       await vscode.commands.executeCommand("vscode.open", uri, options);
     },
 
-    async openLink(url) {
+    async openLink(url, options) {
       if (!isAllowedExternalLink(url)) {
-        deps.logger.info(`refused to open a link: only http, https and mailto are allowed (${url.slice(0, 200)})`);
+        if (!options?.quiet) {
+          deps.logger.info(`refused to open a link: only http, https and mailto are allowed (${url.slice(0, 200)})`);
+        }
         return false;
       }
       return vscode.env.openExternal(vscode.Uri.parse(url, true));
@@ -207,6 +209,21 @@ export function createHostActions(deps: HostActionsDeps): HostActionsHandle {
 
     async editDialogText(request) {
       return dialogEditor ? dialogEditor.edit(request) : undefined;
+    },
+
+    async confirmIncognitoRestart() {
+      const restart = vscode.l10n.t("Restart and Lose the Conversation");
+      const choice = await showWarningMessage(
+        vscode.l10n.t("Restart Pi in this incognito chat?"),
+        {
+          modal: true,
+          detail: vscode.l10n.t(
+            "An incognito conversation lives only in Pi's memory. A new Pi process starts with an empty conversation, and the messages so far cannot be brought back.",
+          ),
+        },
+        restart,
+      );
+      return choice === restart;
     },
 
     async openSettings(tab?: SettingsTab) {

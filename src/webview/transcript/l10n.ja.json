@@ -122,5 +122,10 @@
   "Waiting for the model…": "モデルの応答を待っています…",
   "No answer": "回答なし",
   "Output in context": "出力はコンテキスト内",
-  "Output not in context": "出力はコンテキスト外"
+  "Output not in context": "出力はコンテキスト外",
+  "Nothing from this chat is saved on this device: no session file, no checkpoints on disk, no log lines, and Pi's temporary files are deleted when the chat closes.": "このチャットの内容はこのデバイスに保存されません。セッションファイルもディスク上のチェックポイントもログも残らず、Pi の一時ファイルはチャットを閉じると削除されます。",
+  "Closing this tab or reloading the window ends the conversation for good, and so does restarting Pi. Rewinding works while the tab is open.": "このタブを閉じる、ウィンドウを再読み込みする、Pi を再起動する、のいずれでも会話は完全に終了します。巻き戻しはタブを開いている間だけ使えます。",
+  "Your model server still receives the conversation, as in any chat, and Pi still remembers the model you pick as its default.": "モデルサーバーには通常のチャットと同じく会話が送られます。また、選んだモデルは Pi の既定のモデルとして記憶されます。",
+  "Pi started again. An incognito conversation lives only in Pi's memory, so it is gone: the model starts over.": "Pi が再起動しました。シークレットの会話は Pi のメモリ上にだけあったため失われ、モデルは最初からやり直します。",
+  "A settings change needs Pi to restart, which would end this incognito conversation. It applies to new chats; to use it here, run Restart Pi.": "設定の変更を反映するには Pi の再起動が必要ですが、再起動するとこのシークレットの会話は終了します。変更は新しいチャットに反映されます。ここで使うには「Pi を再起動」を実行してください。"
 }

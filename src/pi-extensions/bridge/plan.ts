@@ -11,8 +11,9 @@ export const PLAN_MESSAGE_TYPE = "pia-plan";
 
 export const PLAN_ENTER_TEXT =
   "Plan mode is on. Explore and read as much as you need, but do not change files or run commands that " +
-  "modify anything: such calls will be rejected. Present your plan as a numbered list and wait for the user " +
-  "to approve it.";
+  "modify anything: such calls will be rejected. If you need answers from the user before you can plan, ask " +
+  "your questions and end your turn: the user answers in the next message. When you are ready, present your " +
+  "plan as a numbered list and wait for the user to approve it.";
 
 export const PLAN_LEAVE_TEXT =
   "Plan mode is off. You may change files and run commands again, subject to the user's approval settings.";

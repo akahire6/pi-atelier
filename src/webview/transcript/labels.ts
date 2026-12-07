@@ -53,6 +53,14 @@ export function noticeText(notice: NoticeRowVM): string {
     }
     case "bridgeMissing":
       return l10n.t("The approval bridge is not loaded, so tool calls cannot be gated.");
+    case "incognitoRestarted":
+      return l10n.t(
+        "Pi started again. An incognito conversation lives only in Pi's memory, so it is gone: the model starts over.",
+      );
+    case "incognitoRestartSkipped":
+      return l10n.t(
+        "A settings change needs Pi to restart, which would end this incognito conversation. It applies to new chats; to use it here, run Restart Pi.",
+      );
     case "notify":
       return l10n.t("Message from a Pi extension");
   }

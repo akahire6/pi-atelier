@@ -175,6 +175,10 @@ stable, in English and Japanese (`Configure Display Language`), before a release
 - [ ] "Developer: Reload Window" with a chat tab **in a background tab of its group** (the tests cover the active
       tab): it comes back when selected.
 - [ ] Quit and restart VS Code with a sidebar chat and two chat tabs open: all three come back.
+- [ ] Incognito: open **New Incognito Session**, run a shell command with more than 50 KB of output and an edit, then
+      reload the window. The incognito tab is gone, the others come back; `~/.pi/agent/sessions` has no new file;
+      `$TMPDIR/pi-atelier-incognito-<uid>/` is empty; neither the extension's `globalStorage` (`checkpoints/`,
+      `tool-output/`), the **Pi Atelier** log file nor the workspace's `state.vscdb` contains the prompt or the command.
 - [ ] Remote (SSH / WSL / Dev Container): the extension runs on the remote side and finds Pi there.
 - [ ] Restricted Mode (open an untrusted folder): only Ask and Plan are offered; trusting the folder updates the
       chat without a reload.

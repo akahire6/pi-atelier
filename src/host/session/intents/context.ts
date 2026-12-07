@@ -22,6 +22,8 @@ import type { Transcript } from "../transcript";
 
 export interface SessionContext {
   readonly cwd: string;
+  /** An incognito chat (core.md §9.6): no session file, nothing written that outlives the chat. */
+  readonly incognito: boolean;
   readonly deps: SessionDeps;
   readonly transcript: Transcript;
   readonly approvals: Approvals;

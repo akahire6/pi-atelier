@@ -23,6 +23,7 @@ model Pi can use.
 - [Approval modes and diff review](#approval-modes-and-diff-review)
 - [Checkpoints and rewind](#checkpoints-and-rewind)
 - [Sessions and the session tree](#sessions-and-the-session-tree)
+- [Incognito chats](#incognito-chats)
 - [Attachments and mentions](#attachments-and-mentions)
 - [Local models: detection and small context windows](#local-models-detection-and-small-context-windows)
 - [Web search](#web-search)
@@ -45,6 +46,7 @@ model Pi can use.
   tool would apply; review or change them in VS Code's diff editor before you accept.
 - **Checkpoints and rewind**: restore the files the agent changed, the conversation, or both.
 - **Sessions** shared with the Pi CLI, a **session tree** with branches, labels and forks.
+- **Incognito chats** that leave nothing on this device: no session file, no checkpoints on disk, no log lines.
 - **Editor context**: `@` mentions, the selection attached automatically, the active file as a suggestion, images.
 - **Local models**: detect llama.cpp, Ollama, LM Studio and vLLM servers, add them to Pi's `models.json` after
   reviewing the diff, check their health and speed, and tune compaction for small context windows.
@@ -150,7 +152,8 @@ The mode decides what Pi may do without asking. Choose it from the pill at the b
 
 - **Auto** is how Pi behaves in its terminal. The first switch to it asks once.
 - **Plan** has Pi explore and propose a plan without changing anything. When the plan is ready, run it in Ask or
-  Auto-edit, ask for a revision, or keep planning. The instruction Pi receives for plan mode is shown in the chat.
+  Auto-edit, ask for a revision, or keep planning. When Pi asks you questions first, the card says so and you answer
+  in its reply field; Pi stays in plan mode. The instruction Pi receives for plan mode is shown in the chat.
 - Edits outside the workspace and on protected paths (`.git/`, `.gitattributes`, `.gitmodules`, `.husky/`,
   `.githooks/`, `.pi/`, `.vscode/`, secrets …) always ask, even in Auto-edit. Reads (`read`, `grep`, `find`,
   `ls`) outside the workspace or of secret files (`~/.ssh`, `~/.aws`, `.env*`, keys, Pi's `auth.json` …) ask in Ask,
@@ -227,6 +230,28 @@ Every chat is an ordinary Pi session in `~/.pi/agent/sessions`, so you can conti
 - **Session tree** shows the branches of the current session, filtered the way Pi's `/tree` filters them. Continue
   from any message (with or without a summary of the branch you leave), fork a new session from it, or label it.
 - In the chat, a message with several branches shows a `‹2/3›` pager.
+
+## Incognito chats
+
+Run **Pi Atelier: New Incognito Session** (also in the `…` menu of the chat, of a chat tab and of the Sessions view;
+`Ctrl+Shift+N` / `Cmd+Shift+N` in the chat when `piAtelier.chat.newSessionShortcut` is on). The chat opens in a new
+tab marked **Incognito**, and nothing of it is kept on this device:
+
+- Pi runs with `--no-session`: there is no session file, so the chat is not in the Sessions view and cannot be
+  continued later.
+- Checkpoints stay in memory (up to 100 MB), so rewinding works while the tab is open.
+- Pi's saved shell output, the output guard's full outputs and the temporary files of the commands Pi runs go to a
+  private folder that is deleted when the chat closes (or, after a crash, the next time VS Code starts).
+- Nothing about the chat is written to the **Pi Atelier** log, approvals included, and VS Code keeps neither the tab
+  nor its draft: the tab title never shows your prompt.
+
+Closing the tab, reloading the window or restarting Pi ends the conversation for good. When a setting changes that
+needs Pi to restart, an incognito chat keeps running with the old one and says so; **Restart Pi** asks before it
+throws the conversation away. `/export`, `/tree` and **Continue in Terminal** are not available.
+
+What incognito does not change: your model server receives the conversation as in any chat (a server may keep its
+own logs), Pi saves the model and thinking level you pick as its defaults, MCP servers write their own `mcp.log`, and
+files you open from the chat appear in VS Code's recently opened list.
 
 ## Attachments and mentions
 
@@ -340,7 +365,7 @@ keys, permission rules) are in **Pi Atelier: Open Settings**.
 | `piAtelier.chat.renderMath` | `true` | Render math (`$…$`, `$$…$$`) with KaTeX. |
 | `piAtelier.chat.maxContentWidth` | `0` | Maximum width of the transcript column in an editor tab, in pixels. `0` means no limit. |
 | `piAtelier.chat.showTimestamps` | `false` | Show the time of each message. |
-| `piAtelier.chat.newSessionShortcut` | `false` | Start a new session with Ctrl+N (Cmd+N on macOS) while the chat has focus. |
+| `piAtelier.chat.newSessionShortcut` | `false` | Start a new session with Ctrl+N (Cmd+N on macOS), and an incognito session with Ctrl+Shift+N (Cmd+Shift+N), while the chat has focus. |
 | `piAtelier.context.meterThreshold` | `0` | Show the context meter once usage reaches this percentage. `0` shows it always. |
 | `piAtelier.local.showPerf` | `true` | Show generation speed (tokens per second) and time to first token. |
 
@@ -349,8 +374,9 @@ keys, permission rules) are in **Pi Atelier: Open Settings**.
 | Setting | Default | Description |
 | --- | --- | --- |
 | `piAtelier.approval.defaultMode` | `ask` | Approval mode of new chats. In an untrusted workspace only `ask` and `plan` are available. Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it. Values: `ask`, `acceptEdits`, `auto`, `plan` |
-| `piAtelier.approval.autoApproveWebSearch` | `true` | Run `web_search` without asking. Turn it off to approve each search: its query leaves your machine. User settings only. |
-| `piAtelier.approval.notifyWhenHidden` | `true` | Show a notification when the agent needs your decision while the chat is not visible. The notification names the tool only; the command or path is in the chat. |
+| `piAtelier.approval.notifyWhenHidden` | `true` | Show a notification when the agent needs your decision while the chat is not visible. |
+| `piAtelier.approval.autoAllowReadOnlyShell` | `true` | In the Ask and Auto-edit modes, run shell commands that only read inside the workspace (`ls`, `cat`, `grep`, `git status`, …) without asking. Turn it off to approve every shell command. Plan mode always runs these commands. Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it. |
+| `piAtelier.approval.autoApproveWebSearch` | `true` | Run `web_search` without asking, in every mode. Turn it off to approve each search: what the model searches for leaves your machine (the query goes to the search provider). Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it. |
 | `piAtelier.checkpoints.enabled` | `true` | Save files before the agent changes them, so that changes can be rewound. While this is on, edits pass through Pi Atelier in the Auto mode too (they still run without asking). Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it. |
 
 **Pi**
@@ -393,7 +419,7 @@ keys, permission rules) are in **Pi Atelier: Open Settings**.
 | `piAtelier.web.braveMode` | `web` | Which Brave endpoint `web_search` uses. Values: `web`, `llm-context` |
 | `piAtelier.web.searxngUrl` † | `""` | Base URL of your SearXNG instance, for example `http://127.0.0.1:8888` (port 8080 is often taken by llama.cpp). Its `settings.yml` must list `json` in `search.formats`. |
 | `piAtelier.web.allowLocalFetch` † | `never` | Whether `web_fetch` may reach this computer and private networks (for example a local development server). The SearXNG instance is always allowed. Values: `never`, `ask`, `always` |
-| `piAtelier.web.allowedDomains` | `[]` | Domains whose pages `web_fetch` may load without asking, even when the URL did not come from you or a search result. Subdomains are included. User settings only. |
+| `piAtelier.web.allowedDomains` | `[]` | Domains whose pages `web_fetch` may load without asking, even when the URL did not come from you or a search result. Subdomains are included. |
 
 † Machine-scoped: read from your user (or remote) settings only, never from a workspace's settings.
 
@@ -413,6 +439,7 @@ On macOS, Alt is the Option key. Change any of these in Keyboard Shortcuts (sear
 | Cycle Thinking Level | Alt+T | The chat has focus |
 | Focus Pending Approval | Alt+A | An approval is waiting |
 | New Session | Ctrl+N (macOS: Cmd+N) | The chat has focus and `piAtelier.chat.newSessionShortcut` is on |
+| New Incognito Session | Ctrl+Shift+N (macOS: Cmd+Shift+N) | The chat has focus and `piAtelier.chat.newSessionShortcut` is on |
 | Accept Proposed Change | Ctrl+Enter (macOS: Cmd+Enter) | In the diff editor of a proposed change |
 | Reject Proposed Change | Ctrl+Shift+Backspace (macOS: Cmd+Shift+Backspace) | In the diff editor of a proposed change |
 | Add Selection to Chat | Alt+L | A text editor has focus |
@@ -455,6 +482,8 @@ Where things are kept:
 | Checkpoints                             | VS Code's extension storage, per workspace (200 MB / 30 days by default) |
 | Workspace and user approval rules       | VS Code's extension state, never a file in your repository              |
 | What Pi Atelier changed in Pi's files   | The **Pi Atelier** output channel (**Pi Atelier: Show Logs**); never secret values |
+| Approval decisions                      | The same output channel: one `approval:` line per call — who allowed or denied it (policy, a rule, you, or Auto mode), why, how long the card waited, and the command, file or page (credentials and URL queries hidden) |
+| Incognito chats                         | Nowhere: memory only, and a private temporary folder deleted with the chat ([Incognito chats](#incognito-chats)) |
 
 How secrets reach Pi: the web search key and the approval bridge's token are written to a one-time file that only your
 user can read, in a private temporary folder; Pi's extensions read and delete it as Pi starts, before any tool runs.

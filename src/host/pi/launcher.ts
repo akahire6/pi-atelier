@@ -107,19 +107,8 @@ export function redactArgs(args: readonly string[]): string[] {
   });
 }
 
-/**
- * Text for the log with credentials hidden: `Bearer …`, `token=…`, `api_key: …`, `"access_token": "…"`, and URLs'
- * user info (security audit B-13). Best effort: logs never need these values.
- */
-export function redactSecrets(text: string): string {
-  return text
-    .replace(/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/g, "$1 ***")
-    .replace(
-      /((?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|token|secret|password|code)["']?\s*[:=]\s*["']?)[^"'\s&,}]{4,}/gi,
-      "$1***",
-    )
-    .replace(/(https?:\/\/)[^/@\s:]+:[^/@\s]+@/g, "$1***@");
-}
+/** Text for the log with credentials hidden (security audit B-13). Lives in src/host/logText.ts. */
+export { redactSecrets } from "../logText";
 
 // ---------------------------------------------------------------------------------------------------------
 // Environment
@@ -308,7 +297,7 @@ class Launcher implements PiLauncher {
   }
 
   async launch(options: PiLaunchOptions): Promise<PiConnection> {
-    const { logger } = this.deps;
+    const logger = options.logger ?? this.deps.logger;
     if (options.sessionFile && options.noSession) {
       throw new PiLaunchError("invalidOptions", "sessionFile and noSession cannot be combined");
     }

@@ -9,7 +9,7 @@ import type { AgentMessage, AssistantContent, AssistantMessage, PiEvent, Session
 import type { ChatSnapshot, RowVM } from "@shared/protocol/viewmodel";
 import { expect, vi } from "vitest";
 import type { IdeContext } from "../../ide/types";
-import type { IntentResult } from "../../ports";
+import type { IntentResult, SessionDeps } from "../../ports";
 import { ChatSessionImpl } from "../chatSession";
 import {
   assistantMessage,
@@ -53,6 +53,10 @@ export class Mirror {
 
 export interface HarnessOptions extends DepsOptions {
   sessionFile?: string;
+  /** An incognito chat (core.md §9.6). */
+  incognito?: boolean;
+  /** Extra dependencies (for example `incognitoFolders` or `checkpoints`). */
+  deps?: Partial<SessionDeps>;
   /** Do not make the chat visible (and so do not start Pi) yet. */
   noStart?: boolean;
   /** File contents for provisional previews, by absolute path (missing → new file). */
@@ -67,8 +71,14 @@ export async function createHarness(options: HarnessOptions = {}) {
   if (options.setup) env.launcher.options.setup = options.setup;
   const files = options.files ?? {};
   const session = new ChatSessionImpl(
-    { cwd: "/work/app", key: "k1", ...(options.sessionFile ? { sessionFile: options.sessionFile } : {}) },
-    options.ide ? { ...env.deps, ide: options.ide } : env.deps,
+    {
+      cwd: "/work/app",
+      key: "k1",
+      ...(options.sessionFile ? { sessionFile: options.sessionFile } : {}),
+      ...(options.incognito ? { incognito: true } : {}),
+    },
+    // The same object as `h.deps`: tests change dependencies after the session exists.
+    Object.assign(env.deps, options.ide ? { ide: options.ide } : {}, options.deps),
     { readFile: async (abs) => (abs in files ? (files[abs] ?? null) : null) },
   );
   const mirror = new Mirror(session);

@@ -189,3 +189,49 @@ describe("closing", () => {
     expect(Object.keys(records)).toContain(live.key);
   });
 });
+
+describe("incognito chats (core.md §9.6)", () => {
+  it("are never written to the store, never remembered as closed, and never restored", async () => {
+    const registry = makeRegistry();
+    const normal = registry.acquire("panel:1", { cwd: "/w" });
+    const secret = registry.acquire("panel:2", { cwd: "/w", incognito: true });
+    expect(secret.incognito).toBe(true);
+    expect(factory.created[1]?.options).toEqual({ cwd: "/w", incognito: true });
+    expect(registry.sessions()).toContain(secret);
+    expect(registry.slotOf(secret)).toBe("panel:2");
+
+    // Activity, a title (the first prompt) and a file never reach the record store.
+    (secret as FakeSession).rename("my private question");
+    withFile(secret as FakeSession, undefined);
+    await registry.persist();
+    await flush();
+    const saved = JSON.stringify([...store.data.values()]);
+    expect(saved).not.toContain(secret.key);
+    expect(saved).not.toContain("my private question");
+    expect(registry.record(secret.key)).toBeUndefined();
+
+    await registry.release("panel:2");
+    await flush();
+    expect((secret as FakeSession).disposed).toBe(true);
+    expect(JSON.stringify(store.data.get(REGISTRY_STORE_KEYS.closed) ?? [])).not.toContain(secret.key);
+    expect(registry.record(normal.key)).toBeDefined();
+
+    // A tab that names the incognito chat's key after a reload gets a new, ordinary chat.
+    const reopened = makeRegistry().acquire("panel:9", { cwd: "/w", restoreKey: secret.key });
+    expect(reopened.key).not.toBe(secret.key);
+    expect(reopened.incognito).toBe(false);
+  });
+
+  it("are not kept when the window closes", async () => {
+    const registry = makeRegistry();
+    const secret = registry.acquire("panel:1", { cwd: "/w", incognito: true });
+    await registry.disposeAll();
+    expect((secret as FakeSession).disposed).toBe(true);
+    expect(JSON.stringify([...store.data.values()])).not.toContain(secret.key);
+  });
+
+  it("cannot live in the side bar", () => {
+    const registry = makeRegistry();
+    expect(() => registry.acquire(SIDEBAR_SLOT, { cwd: "/w", incognito: true })).toThrow(/side bar/);
+  });
+});

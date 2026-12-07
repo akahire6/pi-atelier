@@ -4,7 +4,7 @@
 import type { Density } from "@shared/protocol/messages";
 import type { RowVM } from "@shared/protocol/viewmodel";
 import * as l10n from "@vscode/l10n";
-import { useConfig, usePlatform, useSend, useSnapshot } from "../platform";
+import { useConfig, useHostInfo, usePlatform, useSend, useSnapshot } from "../platform";
 import { Badge, IconButton, Menu, Tooltip } from "../ui";
 
 /** The first line of the first user message, used as a title when the session has no name yet. */
@@ -25,6 +25,8 @@ export function SessionHeader() {
   const subtitle = useSnapshot((s) => s.ext.title);
   const externallyModified = useSnapshot((s) => s.session?.externallyModified === true);
   const density = useConfig((c) => c.density);
+  // Incognito (core.md §9.6): no session file, so no tree view and no Pi terminal to continue in.
+  const incognito = useHostInfo().incognito;
 
   const title = name ?? fallbackTitle ?? l10n.t("New session");
 
@@ -40,6 +42,17 @@ export function SessionHeader() {
           </div>
         )}
       </div>
+      {incognito && (
+        <Tooltip
+          content={l10n.t(
+            "Nothing from this chat is saved on this device. Closing the tab or reloading the window ends it for good.",
+          )}
+        >
+          <Badge tone="info" icon="eye-closed" tabIndex={0} className="pia-header__incognito">
+            {l10n.t("Incognito")}
+          </Badge>
+        </Tooltip>
+      )}
       {externallyModified && (
         <Tooltip content={l10n.t("Another program changed this session file.")}>
           <Badge tone="warning" icon="warning" tabIndex={0}>
@@ -48,7 +61,7 @@ export function SessionHeader() {
         </Tooltip>
       )}
       <div className="pia-header__actions">
-        {hasSession && (
+        {hasSession && !incognito && (
           <IconButton
             icon="list-tree"
             label={l10n.t("Show the session tree")}
@@ -68,9 +81,11 @@ export function SessionHeader() {
                 {l10n.t("Open session file")}
               </Menu.Item>
             )}
-            <Menu.Item icon="terminal" onClick={() => send({ kind: "open.terminal" })}>
-              {l10n.t("Continue in Pi's terminal")}
-            </Menu.Item>
+            {!incognito && (
+              <Menu.Item icon="terminal" onClick={() => send({ kind: "open.terminal" })}>
+                {l10n.t("Continue in Pi's terminal")}
+              </Menu.Item>
+            )}
             <Menu.Separator />
             <Menu.Group>
               <Menu.GroupLabel>{l10n.t("Density")}</Menu.GroupLabel>

@@ -1,6 +1,10 @@
 // The chat surfaces: the sidebar chat view (secondary side bar on VS Code >= 1.106, activity bar otherwise)
 // and chat editor tabs (with a serializer so that they come back after a window reload). Each surface has a
 // WebviewLink; the ChatRegistry decides which ChatSession it shows. Also maintains the chat context keys.
+//
+// Incognito chats (core.md §9.6) are editor tabs of their own view type, which has no serializer and no activation
+// event: VS Code keeps neither the tab nor its state, so a window reload closes them. Their title never shows the
+// prompt, and their link logs nothing.
 
 import os from "node:os";
 import path from "node:path";
@@ -9,6 +13,7 @@ import type { UiPrefKey } from "@shared/protocol/intents";
 import * as vscode from "vscode";
 import { showWarningMessage } from "../notifications";
 import type { ChatSession, Logger } from "../ports";
+import { SILENT_LOGGER } from "../session/incognito";
 import { prefLocalIntent, type UiState, WebviewLink, type WebviewLinkOptions, type WebviewPort } from "./link";
 import { type ChatRegistry, SIDEBAR_SLOT } from "./registry";
 import { type ChatLocationPref, chatInPrimary } from "./settingsMap";
@@ -16,6 +21,8 @@ import { renderWebview, type WebviewEnvironment, webviewOptions } from "./webvie
 
 export const VIEW_IDS = { secondary: `${NS}.chat`, primary: `${NS}.chatPrimary` } as const;
 export const PANEL_VIEW_TYPE = `${NS}.chatPanel`;
+/** Incognito chat tabs: deliberately without a serializer. */
+export const INCOGNITO_PANEL_VIEW_TYPE = `${NS}.incognitoPanel`;
 
 export const CONTEXT_KEYS = {
   chatInPrimary: `${NS}.chatInPrimary`,
@@ -229,19 +236,24 @@ export class ChatHub implements vscode.Disposable {
     return this.revealSidebar();
   }
 
-  /** Opens a new chat in an editor tab (resuming `options.sessionFile` when given). */
-  openPanel(options: { cwd?: string; sessionFile?: string } = {}): ChatSurface {
+  /**
+   * Opens a new chat in an editor tab (resuming `options.sessionFile` when given). `incognito`: an incognito chat, in a
+   * tab VS Code does not restore.
+   */
+  openPanel(options: { cwd?: string; sessionFile?: string; incognito?: boolean } = {}): ChatSurface {
+    const incognito = options.incognito === true && options.sessionFile === undefined;
     const panel = vscode.window.createWebviewPanel(
-      PANEL_VIEW_TYPE,
-      PRODUCT_NAME,
+      incognito ? INCOGNITO_PANEL_VIEW_TYPE : PANEL_VIEW_TYPE,
+      incognito ? incognitoTitle() : PRODUCT_NAME,
       { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
       { ...webviewOptions(this.deps.extensionUri), retainContextWhenHidden: true, enableFindWidget: true },
     );
-    const surface = this.setupPanel(panel, undefined);
+    const surface = this.setupPanel(panel, undefined, incognito);
     surface.link.bind(
       this.deps.registry.acquire(surface.slot, {
         cwd: options.cwd ?? defaultCwd(),
         ...(options.sessionFile ? { sessionFile: options.sessionFile } : {}),
+        ...(incognito ? { incognito: true } : {}),
       }),
     );
     return surface;
@@ -309,6 +321,14 @@ export class ChatHub implements vscode.Disposable {
     return surface;
   }
 
+  /** Starts an incognito chat in a new editor tab, in the folder of `from` (or of the chat commands act on). */
+  newIncognitoSession(from: ChatSurface | undefined = this.target()): ChatSurface {
+    const cwd = from?.link.session?.cwd;
+    const surface = this.openPanel({ ...(cwd ? { cwd } : {}), incognito: true });
+    surface.link.ui({ t: "focusInput" });
+    return surface;
+  }
+
   /** Sends changed settings and theme to every webview. */
   refreshUi(): void {
     for (const surface of [...this.sidebars.values(), ...this.panels.values()]) surface.link.refreshUi();
@@ -359,10 +379,11 @@ export class ChatHub implements vscode.Disposable {
     rendered: UiState,
     name: string,
     extra: Pick<WebviewLinkOptions, "onTitle" | "onUnboundReady">,
+    incognito = false,
   ): WebviewLink {
     return new WebviewLink({
       port,
-      logger: this.deps.logger,
+      logger: incognito ? SILENT_LOGGER : this.deps.logger,
       readUi: this.deps.readUi,
       rendered,
       name,
@@ -432,9 +453,9 @@ export class ChatHub implements vscode.Disposable {
     this.setupPanel(panel, hint);
   }
 
-  private setupPanel(panel: vscode.WebviewPanel, restoreHint: string | undefined): MutableSurface {
+  private setupPanel(panel: vscode.WebviewPanel, restoreHint: string | undefined, incognito = false): MutableSurface {
     const slot = `panel:${++this.panelCounter}`;
-    const rendered = renderWebview(panel.webview, this.env, "chat", "editor");
+    const rendered = renderWebview(panel.webview, this.env, "chat", "editor", incognito ? { incognito } : {});
     const surface: MutableSurface = {
       slot,
       kind: "panel",
@@ -447,22 +468,31 @@ export class ChatHub implements vscode.Disposable {
       },
       reveal: (preserveFocus) => panel.reveal(panel.viewColumn, preserveFocus),
     };
-    surface.link = this.createLink(panelPort(panel), rendered, slot, {
-      onTitle: (title) => {
-        panel.title = title || PRODUCT_NAME;
-      },
-      // A restored tab: its webview names the chat it showed before the reload.
-      onUnboundReady: ({ sessionKey }) => {
-        try {
-          const restoreKey = sessionKey ?? restoreHint;
-          surface.link.bind(
-            this.deps.registry.acquire(slot, { cwd: defaultCwd(), ...(restoreKey ? { restoreKey } : {}) }),
-          );
-        } catch (err) {
-          this.deps.logger.error(`could not restore the chat in ${slot}: ${errorMessage(err)}`);
-        }
-      },
-    });
+    surface.link = this.createLink(
+      panelPort(panel),
+      rendered,
+      slot,
+      incognito
+        ? // The tab title (and so the window title) never shows the incognito chat's prompt.
+          { onTitle: () => {} }
+        : {
+            onTitle: (title) => {
+              panel.title = title || PRODUCT_NAME;
+            },
+            // A restored tab: its webview names the chat it showed before the reload.
+            onUnboundReady: ({ sessionKey }) => {
+              try {
+                const restoreKey = sessionKey ?? restoreHint;
+                surface.link.bind(
+                  this.deps.registry.acquire(slot, { cwd: defaultCwd(), ...(restoreKey ? { restoreKey } : {}) }),
+                );
+              } catch (err) {
+                this.deps.logger.error(`could not restore the chat in ${slot}: ${errorMessage(err)}`);
+              }
+            },
+          },
+      incognito,
+    );
     this.panels.set(slot, surface);
     const subscriptions = [
       panel.onDidChangeViewState(() => {
@@ -482,6 +512,11 @@ export class ChatHub implements vscode.Disposable {
     this.updateContext();
     return surface;
   }
+}
+
+/** The fixed title of an incognito chat tab. */
+export function incognitoTitle(): string {
+  return vscode.l10n.t("Incognito chat");
 }
 
 function safeSnapshot(session: ChatSession | undefined): ReturnType<ChatSession["snapshot"]> | undefined {
