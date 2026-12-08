@@ -153,7 +153,9 @@ export interface FileIndexDeps {
 export class FileIndex {
   private readonly fs: WalkFs;
   private readonly now: () => number;
+  /** The last walk that finished, and whether it listed everything (a walk cut by its limits did not). */
   private complete: IdeFileEntry[] | undefined;
+  private completeListsAll = false;
   private completeAt = 0;
   private partial: IdeFileEntry[] = [];
   private walking: Promise<void> | undefined;
@@ -188,7 +190,7 @@ export class FileIndex {
         if (timer !== undefined) clearTimeout(timer);
       }
     }
-    if (this.complete) return { entries: this.complete, complete: true };
+    if (this.complete) return { entries: this.complete, complete: this.completeListsAll };
     return { entries: [...this.partial], complete: false };
   }
 
@@ -210,11 +212,15 @@ export class FileIndex {
       .then((result) => {
         if (generation !== this.generation) {
           // Invalidated while walking: keep the result only if there is nothing better, and walk again next time.
-          if (!this.complete) this.complete = result.entries;
+          if (!this.complete) {
+            this.complete = result.entries;
+            this.completeListsAll = false;
+          }
           this.stale = true;
           return;
         }
         this.complete = result.entries;
+        this.completeListsAll = result.complete;
         this.completeAt = this.now();
       })
       .catch(() => {

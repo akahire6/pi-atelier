@@ -252,4 +252,17 @@ describe("FileIndex", () => {
       path.join("sub", "b.ts"),
     ]);
   });
+
+  it("says a list cut by the entry limit is not complete", async () => {
+    const index = new FileIndex({
+      fs: memoryFs({ "a.ts": "", "b.ts": "", "c.ts": "" }),
+      roots: () => [ROOT],
+      respectGitIgnore: () => false,
+      excludes: () => undefined,
+      maxEntries: 2,
+    });
+    const result = await index.get(Date.now() + 1000);
+    expect(result.entries).toHaveLength(2);
+    expect(result.complete).toBe(false);
+  });
 });
