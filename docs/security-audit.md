@@ -29,6 +29,9 @@ described by class, as an advisory would describe them.
 - **Status now**: 38 findings fixed; 1 accepted as designed (A-13); 1 open, waiting for an upstream fix (UP-1); the
   unverified one (B-11) unchanged. Two of the fixed findings (B-1, C-4) are Windows-only: they were fixed and
   unit-tested, but not run on Windows.
+- **Second audit**: on 2026-12-08, after the repository became public, a second review of the whole repository
+  found 2 High and several Medium issues, fixed in 0.1.1 and published as advisories: see
+  [§10](#10-second-audit-after-publication-2026-12-08).
 - **What this does not mean**: the approval gate is not a sandbox. It reduces the risk of prompt injection; it
   cannot remove it (see [§8](#8-advice-for-users)).
 
@@ -357,7 +360,7 @@ What some of the non-shell steps changed, briefly:
 - **B-11** (unverified): not reproduced and not changed.
 - **Windows-only findings B-1 and C-4** (and the Windows part of B-10): fixed in code and covered by unit tests with
   spies and string checks, but not run on Windows.
-- **UP-1**: waiting for Pi's upstream; Pi Atelier's minimum Pi version will be raised when fixed releases exist.
+- **UP-1**: fixed upstream in Pi 1.8.0; Pi Atelier recommends it (see [§10](#10-second-audit-after-publication-2026-12-08)).
 
 **Other limits recorded during the fixes**
 
@@ -391,3 +394,56 @@ What some of the non-shell steps changed, briefly:
 ## 9. Reporting a vulnerability
 
 Please do not open a public issue for a security problem. See [SECURITY.md](../SECURITY.md) for how to report one.
+
+## 10. Second audit after publication (2026-12-08)
+
+On the day the repository became public and 0.1.0 was released, the maintainer asked for a second review of the
+whole public repository from every angle: the approval gate, the other attack surfaces, information exposure in
+files, history, images and release assets, CI and the supply chain, the correctness of the runtime and the services,
+the webviews (accessibility and localization included), documentation and licensing, and the build and test
+suites. As before, it was carried out by AI agents (one reviewer per area), **not an independent third party**; the
+High findings were reproduced again by the coordinating agent. The fixes were written by AI agents and released in
+**0.1.1**. Because 0.1.0 had been released, the security fixes are published as
+[GitHub security advisories](https://github.com/akahire6/pi-atelier/security/advisories).
+
+**What was found**
+
+- **No exposure**: no personal data, local environment details or secrets in any tracked file, commit, image,
+  CI log or release asset, and no commit from before the history rewrite is reachable on GitHub.
+- **High (2)**
+  - *Secret files through search globs.* The grep tool and `rg --glob` judged a glob that contains `/` against the
+    search folder, while ripgrep matches it against its working folder, so a secret file could be read without an
+    approval card in every mode, Plan included. Globs are now judged as ripgrep applies them, and ask when that
+    cannot be decided.
+  - *MCP servers started through a package runner.* Pi starts user-level stdio MCP servers in the chat's folder. The
+    Brave Search preset started `npx` without a working folder, so a repository could supply its own copy of the
+    package, or its own registry, and have it run when a chat opened, even in Restricted Mode. The preset is now
+    pinned and runs from the home folder; package-runner servers get `"cwd": "~"` when they are added or imported,
+    and the MCP tab offers the same fix for existing ones.
+- **Medium, approval gate**: link resolution that failed open on unusual paths; calls judged on the disk as it was
+  before an earlier call in the same message changed it; `git diff` with folder operands outside a work tree;
+  prefix rules that covered options which run programs or write files; Unicode case folding of protected names on
+  APFS and NTFS; GNU grep's include and exclude order; an approval card that could hide the end of a command; and
+  single-key decisions from outside the card. All fixed.
+- **Medium, other**: a configuration file that is a link to a device could exhaust the extension host's memory; on
+  Windows, the check that keeps workspace-specific MCP servers out of the user-level configuration missed paths with
+  backslashes; a rewind could drop edits made between an approval and the call, or while its conflict question was
+  open; edits made to a proposal in the diff editor could be lost. All fixed.
+- **Low and Info**: relative `PATH` entries, a symbolic link in `.pi`, the ownership of the private secrets folder,
+  links to local addresses, incognito rules, checkpoint reads, and many correctness, accessibility, localization,
+  documentation, licensing and CI items. Fixed, except for the items below.
+- **Repository**: `main` and release tags are protected by rulesets, releases are immutable and carry build
+  provenance, Dependabot security updates and CodeQL are on, and workflows may use only GitHub-owned actions pinned
+  to a commit SHA.
+
+**Still open after 0.1.1**
+
+- **UP-1**: Pi 1.8.0 pins fixed versions of the affected packages. The minimum stays Pi 1.0.2, so that the
+  compatibility tests keep covering it; Pi Atelier recommends 1.8.0 or newer and says so when it finds an older Pi.
+- Pi cannot load extensions from a path that contains Unicode spaces (for example a Windows user name with a
+  full-width space). On Windows the short (8.3) form of the path is used when it exists; otherwise the chat explains
+  why Pi cannot start.
+- A file that changes while its edit waits for approval is not watched (design §6.3); the edit is checked against
+  the file when it runs and asked again if the file changed.
+- Some development-only dependencies, including those pinned by the minimum Pi used in tests, have published
+  advisories; none of them is shipped in the VSIX, which CI checks.
