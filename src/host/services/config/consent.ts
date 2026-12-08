@@ -85,14 +85,32 @@ function logSummary(proposal: ConfigProposal): string {
     .join("; ");
 }
 
+/** Diff texts kept at most (current and proposed of a proposal are two): older ones are dropped first. */
+const MAX_DOCUMENTS = 40;
+
 export class ProposalConsent implements vscode.Disposable {
+  /** Virtual documents of open diffs. Proposals can hold literal keys: each text goes when its editor closes. */
   private readonly documents = new Map<string, string>();
-  private readonly registration: vscode.Disposable;
+  private readonly registrations: vscode.Disposable[];
 
   constructor(private readonly deps: ConsentDeps) {
-    this.registration = vscode.workspace.registerTextDocumentContentProvider(PROPOSAL_SCHEME, {
-      provideTextDocumentContent: (uri) => this.documents.get(uri.path) ?? "",
-    });
+    this.registrations = [
+      vscode.workspace.registerTextDocumentContentProvider(PROPOSAL_SCHEME, {
+        provideTextDocumentContent: (uri) => this.documents.get(uri.path) ?? "",
+      }),
+      vscode.workspace.onDidCloseTextDocument((document) => {
+        if (document.uri.scheme === PROPOSAL_SCHEME) this.documents.delete(document.uri.path);
+      }),
+    ];
+  }
+
+  private keep(documentPath: string, text: string): void {
+    this.documents.delete(documentPath);
+    this.documents.set(documentPath, text);
+    for (const oldest of this.documents.keys()) {
+      if (this.documents.size <= MAX_DOCUMENTS) break;
+      this.documents.delete(oldest);
+    }
   }
 
   /** Shows the proposal in VS Code's diff editor. Nothing is written. */
@@ -100,8 +118,8 @@ export class ProposalConsent implements vscode.Disposable {
     const name = path.basename(proposal.target.path);
     const left = vscode.Uri.from({ scheme: PROPOSAL_SCHEME, path: `/${proposal.id}/current/${name}` });
     const right = vscode.Uri.from({ scheme: PROPOSAL_SCHEME, path: `/${proposal.id}/proposed/${name}` });
-    this.documents.set(left.path, proposal.before);
-    this.documents.set(right.path, proposal.after);
+    this.keep(left.path, proposal.before);
+    this.keep(right.path, proposal.after);
     await vscode.commands.executeCommand("vscode.diff", left, right, vscode.l10n.t("{0}: current ↔ proposed", name), {
       preview: true,
     });
@@ -157,7 +175,7 @@ export class ProposalConsent implements vscode.Disposable {
   }
 
   dispose(): void {
-    this.registration.dispose();
+    for (const registration of this.registrations) registration.dispose();
     this.documents.clear();
   }
 }

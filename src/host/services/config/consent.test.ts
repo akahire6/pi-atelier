@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ConfigFileKind, ProposalSummaryItem } from "@shared/proposals";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as vscode from "vscode";
 import type { Logger } from "../../ports";
 import { applyProposal } from "./apply";
@@ -203,5 +203,49 @@ describe("ProposalConsent", () => {
     consent.dispose();
     expect(unregistered).toHaveBeenCalledTimes(1);
     expect(provider?.provideTextDocumentContent({ path: "/p1/current/models.json" })).toBe("");
+  });
+});
+
+describe("ProposalConsent diff documents", () => {
+  it("keeps a diff's texts only while its editor is open", async () => {
+    let provider: Provider | undefined;
+    let onClose: ((document: { uri: { scheme: string; path: string } }) => void) | undefined;
+    vi.spyOn(vscode.workspace, "registerTextDocumentContentProvider").mockImplementation(((_: string, p: Provider) => {
+      provider = p;
+      return { dispose() {} };
+    }) as never);
+    vi.spyOn(vscode.workspace, "onDidCloseTextDocument").mockImplementation(((listener: typeof onClose) => {
+      onClose = listener;
+      return { dispose() {} };
+    }) as never);
+    const uris: { scheme: string; path: string }[] = [];
+    const originalFrom = vscode.Uri.from;
+    onTestFinished(() => {
+      Object.assign(vscode.Uri, { from: originalFrom });
+    });
+    Object.assign(vscode.Uri, {
+      from: (parts: { scheme: string; path: string }) => {
+        uris.push(parts);
+        return parts;
+      },
+    });
+    const consent = new ProposalConsent({ logger: { debug() {}, info() {}, warn() {}, error() {} }, backupDir: "/b" });
+    const proposal = buildProposal({
+      target: { kind: "models.json", path: "/agent/models.json", scope: "user", exists: true },
+      kind: "add-provider",
+      before: "{}\n",
+      after: '{ "apiKey": "literal" }\n',
+      summary: [],
+    });
+    await consent.openDiff(proposal);
+    const [left, right] = uris;
+    if (!left || !right || !provider || !onClose) throw new Error("not registered");
+    expect(provider.provideTextDocumentContent(right)).toContain("literal");
+    onClose({ uri: right });
+    onClose({ uri: { scheme: "file", path: left.path } });
+    expect(provider.provideTextDocumentContent(right)).toBe("");
+    expect(provider.provideTextDocumentContent(left)).toBe("{}\n");
+    consent.dispose();
+    expect(provider.provideTextDocumentContent(left)).toBe("");
   });
 });
