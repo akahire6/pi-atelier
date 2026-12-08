@@ -143,13 +143,23 @@ Tokens expire: renew `OVSX_PAT` before a release if needed.
 
 ```sh
 npm run package       # production build, then vsce package --no-dependencies → pi-atelier-<version>.vsix
-npm run check:vsix    # required files, nothing extra, size budget (3 MiB)
+npm run check:vsix    # allow-list, required files, no source maps or test hooks, size budget (3 MiB)
+npm run check:vsix -- path/to/other.vsix   # any other VSIX, for example one downloaded from a release
 ```
 
-Add `-- --pre-release` to `npm run package` to build the pre-release flavor. `check:vsix` requires the README files,
-the changelog, the license, `THIRD_PARTY_NOTICES.md`, the icon and every walkthrough page named in the manifest
-(in both languages), and rejects sources, tests, source maps, `node_modules`, the README screenshots and the icon
-source.
+Add `-- --pre-release` to `npm run package` to build the pre-release flavor. `check:vsix` reads the VSIX itself (no
+`unzip` needed) and fails when:
+
+- an entry is not on its allow-list (the manifest, the README files, the changelog, the license, the notices,
+  `dist/` bundles, webview chunks and assets, the l10n bundles, the icon and the walkthrough pages), so sources,
+  tests, docs, scripts, `node_modules`, build metadata and the README screenshots cannot slip in;
+- a required file is missing: the Pi extensions (`bridge.mjs`, `guard.mjs`, `web.mjs`, `web-extract.mjs`), both webview
+  entries (`chat.js`, `settings.js`), both l10n bundles, the package nls files, and every file the manifest names
+  (icon, walkthrough pages in both languages);
+- anything is a source map or refers to one (`sourceMappingURL`);
+- the build has test hooks (the integration-test API in `extension.js`, the test endpoint override in `web.mjs`),
+  which only a development build has (security audit 2026-12-03, C-7);
+- the VSIX is larger than 3 MiB.
 
 ## 6. How the README is published
 
