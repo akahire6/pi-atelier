@@ -372,7 +372,7 @@ Keys (active when focus is inside the dock, or anywhere in the webview while the
 - `reasons` explain why the policy asked (localized list: outside the workspace, shell syntax, destructive hint …).
 - `stale: true` disables the allow buttons and shows "The file changed, recomputing…". A new `rev` replaces the diff.
 - Focus: the dock takes focus automatically only when the webview has focus **and the draft is empty**. Otherwise it
-  pulses once, and `alt+a` (`piAtelier.approval.focus`) moves focus. The host handles badges and notifications when
+  pulses once, and `alt+a` (`ctrl+cmd+a` on macOS, `piAtelier.approval.focus`) moves focus. The host handles badges and notifications when
   the view is hidden.
 - Native diff round trip: the editor title bar has Accept / Reject (host). Either place resolves the same approval;
   the host removes it from `approvals`, and the dock just follows the snapshot.
@@ -388,7 +388,8 @@ A pill at the bottom left shows `snapshot.mode`. Its menu lists `snapshot.modes`
 | `auto`        | Auto (Pi native) | Nothing asks. Shown in a warning color; first use asks once                    |
 | `plan`        | Plan             | Read-only: explore and propose a plan                                          |
 
-Shift+Tab cycles modes (as in Claude Code). Pi's own Shift+Tab (cycle thinking) moves to `alt+t`.
+Shift+Tab cycles modes (as in Claude Code). Pi's own Shift+Tab (cycle thinking) moves to `alt+t` (`ctrl+cmd+t` on
+macOS).
 
 ### 8.2 Plan card
 
@@ -608,15 +609,20 @@ type `piAtelier.chatPanel` (serializer registered; `retainContextWhenHidden: tru
 
 | Command                                         | Key                                           | when                                                                |
 | ----------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------- |
-| `focusInput` (toggles focus back to the editor) | `alt+p`                                       | —                                                                   |
-| `openInEditor`                                  | `alt+shift+p`                                 | —                                                                   |
-| `addSelectionToChat`                            | `alt+l`                                       | `editorTextFocus`                                                   |
+| `focusInput` (toggles focus back to the editor) | `alt+p`, mac `ctrl+cmd+p`                     | —                                                                   |
+| `openInEditor`                                  | `alt+shift+p`, mac `ctrl+shift+cmd+p`         | —                                                                   |
+| `addSelectionToChat`                            | `alt+l`, mac `ctrl+cmd+l`                     | `editorTextFocus`                                                   |
 | `cycleDensity`                                  | mac `ctrl+o`, others `ctrl+alt+o`             | `piAtelier.chatFocused`                                             |
-| `cycleThinkingLevel`                            | `alt+t`                                       | `piAtelier.chatFocused`                                             |
-| `approval.focus`                                | `alt+a`                                       | `piAtelier.approvalPending`                                         |
+| `cycleThinkingLevel`                            | `alt+t`, mac `ctrl+cmd+t`                     | `piAtelier.chatFocused`                                             |
+| `approval.focus`                                | `alt+a`, mac `ctrl+cmd+a`                     | `piAtelier.approvalPending`                                         |
 | `approval.acceptDiff` / `approval.rejectDiff`   | `ctrl/cmd+enter` / `ctrl/cmd+shift+backspace` | `piAtelier.viewingProposedDiff`                                     |
 | `newSession`                                    | `ctrl/cmd+n`                                  | `piAtelier.chatFocused && config.piAtelier.chat.newSessionShortcut` |
 | `newIncognitoSession`                           | `ctrl/cmd+shift+n`                            | `piAtelier.chatFocused && config.piAtelier.chat.newSessionShortcut` |
+
+macOS never gets an Option+letter chord. VS Code dispatches keybindings by key code, so Option+L would take the key
+away from text on a German Mac (where it types `@`), and Option+L / Option+A from Polish Pro (`ł`, `ą`). Control+Command
+types nothing, is not used by VS Code's macOS defaults for these letters, and leaves Control+Option to VoiceOver.
+The page's hints read the chords from `platform/keybindings.ts`, which a test keeps in step with `contrib/`.
 
 Enter, Alt+Enter, Esc, Shift+Tab, `1`/`2`/`3`, `D`, `J`/`K` are handled in the webview's DOM, not as VS Code
 keybindings. A VS Code keybinding also fires while a webview has focus, so anything bound globally must live in

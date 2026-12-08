@@ -5,7 +5,7 @@
 import type { ApprovalVM, SuggestedRuleVM } from "@shared/protocol/viewmodel";
 import * as l10n from "@vscode/l10n";
 import { type Ref, useId, useMemo } from "react";
-import { createCompositionGuard, matchesChord, useHostInfo } from "../platform";
+import { boundChord, createCompositionGuard, matchesChord, useHostInfo } from "../platform";
 import { DiffView } from "../tools";
 import { Badge, Button, Codicon, IconButton, Kbd, Menu, RevealedText, Spinner, TextInput } from "../ui";
 import {
@@ -251,7 +251,7 @@ export function ApprovalCard({
         {attention && (
           <Badge tone="warning" icon="bell" className="pia-approval__attention">
             {l10n.t("Waiting for you")}
-            <Kbd chord="alt+a" />
+            <Kbd chord={boundChord("approvalFocus", platform)} />
           </Badge>
         )}
         {count > 1 && (

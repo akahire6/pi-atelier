@@ -1298,7 +1298,7 @@
   "Thinking arrives inside the answer text.": "Thinking arrives inside the answer text.",
   "Thinking for {0}": "Thinking for {0}",
   "Thinking level": "Thinking level",
-  "Thinking level (Alt+T cycles)": "Thinking level (Alt+T cycles)",
+  "Thinking level ({0} cycles)": "Thinking level ({0} cycles)",
   "Thinking level set to {0}": "Thinking level set to {0}",
   "Thinking level: {0}": "Thinking level: {0}",
   "Thinking may arrive inside the answer text, which Pi does not separate. Start the server with a reasoning format that separates it.": "Thinking may arrive inside the answer text, which Pi does not separate. Start the server with a reasoning format that separates it.",

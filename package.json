@@ -419,11 +419,13 @@
       {
         "command": "piAtelier.focusInput",
         "key": "alt+p",
+        "mac": "ctrl+cmd+p",
         "when": "!piAtelier.chatFocused || editorFocus || inputFocus || listFocus || panelFocus || terminalFocus"
       },
       {
         "command": "piAtelier.focusInput",
         "key": "alt+p",
+        "mac": "ctrl+cmd+p",
         "args": {
           "toggle": true
         },
@@ -431,7 +433,8 @@
       },
       {
         "command": "piAtelier.openInEditor",
-        "key": "alt+shift+p"
+        "key": "alt+shift+p",
+        "mac": "ctrl+shift+cmd+p"
       },
       {
         "command": "piAtelier.cycleDensity",
@@ -442,11 +445,13 @@
       {
         "command": "piAtelier.cycleThinkingLevel",
         "key": "alt+t",
+        "mac": "ctrl+cmd+t",
         "when": "piAtelier.chatFocused && !editorFocus && !inputFocus && !listFocus && !panelFocus && !terminalFocus"
       },
       {
         "command": "piAtelier.approval.focus",
         "key": "alt+a",
+        "mac": "ctrl+cmd+a",
         "when": "piAtelier.approvalPending"
       },
       {
@@ -476,6 +481,7 @@
       {
         "command": "piAtelier.addSelectionToChat",
         "key": "alt+l",
+        "mac": "ctrl+cmd+l",
         "when": "editorTextFocus"
       }
     ],

@@ -17,6 +17,7 @@ export {
   formattersFor,
 } from "./format";
 export type { HostConnection } from "./host";
+export { type BoundCommand, boundChord } from "./keybindings";
 export {
   type Chord,
   type CompositionGuard,

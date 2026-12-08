@@ -183,7 +183,7 @@ only on Linux. Expect rough edges there, and please report them.
      `npm ci && npm run package` writes `pi-atelier-<version>.vsix`.
 
    An extension installed from a VSIX does not update itself: watch the repository's releases for new versions.
-3. Open the chat: click the Pi Atelier icon, or press **Alt+P**. The **Get Started with Pi Atelier** walkthrough
+3. Open the chat: click the Pi Atelier icon, or press **Alt+P** (**Ctrl+Cmd+P** on macOS). The **Get Started with Pi Atelier** walkthrough
    (Help › Welcome) goes through the setup step by step.
 
 Pi Atelier finds `pi` on your `PATH`, in the usual install locations and through your login shell. If it does not,
@@ -356,7 +356,7 @@ files you open from the chat appear in VS Code's recently opened list.
 ## Attachments and mentions
 
 - The **selection** in the active editor is attached to your next message automatically (a large one is only
-  suggested); **Alt+L** adds it explicitly. It is pasted into the message as a code block headed by
+  suggested); **Alt+L** (**Ctrl+Cmd+L** on macOS) adds it explicitly. It is pasted into the message as a code block headed by
   `@path#L10-L20`, exactly as the chat shows it.
 - The **active file** is offered as a suggestion chip; click it to attach it as an `@path` reference, which Pi reads
   when it needs to.
@@ -543,22 +543,23 @@ keys, permission rules) are in **Pi Atelier: Open Settings**.
 
 ## Keyboard shortcuts
 
-On macOS, Alt is the Option key. Change any of these in Keyboard Shortcuts (search for "Pi Atelier").
+On macOS no shortcut uses Option, which types characters on many keyboard layouts. Change any of these in Keyboard
+Shortcuts (search for "Pi Atelier").
 
 <!-- generated:keybindings -->
 
 | Command | Keys | When |
 | --- | --- | --- |
-| Focus Chat Input | Alt+P | Anywhere; pressed in the chat, it returns to the editor |
-| Open Chat in New Tab | Alt+Shift+P | Anywhere |
+| Focus Chat Input | Alt+P (macOS: Ctrl+Cmd+P) | Anywhere; pressed in the chat, it returns to the editor |
+| Open Chat in New Tab | Alt+Shift+P (macOS: Ctrl+Shift+Cmd+P) | Anywhere |
 | Cycle Transcript Density | Ctrl+Alt+O (macOS: Ctrl+O) | The chat has focus |
-| Cycle Thinking Level | Alt+T | The chat has focus |
-| Focus Pending Approval | Alt+A | An approval is waiting |
+| Cycle Thinking Level | Alt+T (macOS: Ctrl+Cmd+T) | The chat has focus |
+| Focus Pending Approval | Alt+A (macOS: Ctrl+Cmd+A) | An approval is waiting |
 | New Session | Ctrl+N (macOS: Cmd+N) | The chat has focus and `piAtelier.chat.newSessionShortcut` is on |
 | New Incognito Session | Ctrl+Shift+N (macOS: Cmd+Shift+N) | The chat has focus and `piAtelier.chat.newSessionShortcut` is on |
 | Accept Proposed Change | Ctrl+Enter (macOS: Cmd+Enter) | In the diff editor of a proposed change |
 | Reject Proposed Change | Ctrl+Shift+Backspace (macOS: Cmd+Shift+Backspace) | In the diff editor of a proposed change |
-| Add Selection to Chat | Alt+L | A text editor has focus |
+| Add Selection to Chat | Alt+L (macOS: Ctrl+Cmd+L) | A text editor has focus |
 
 <!-- /generated:keybindings -->
 

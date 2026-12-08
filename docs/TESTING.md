@@ -203,10 +203,11 @@ stable, in English and Japanese (`Configure Display Language`), before a release
 
 - [ ] Japanese IME (macOS Kotoeri, Windows MS-IME): compose with Enter to confirm a candidate — the message is
       not sent; the next Enter sends. Same with `chat.sendKey: modEnter`.
-- [ ] macOS: alt+p from the composer does not type "π" into it while moving focus (the test can only send a
-      plain "p" with Alt).
-- [ ] alt+p, alt+shift+p, alt+l, alt+t, ctrl+o (macOS) / ctrl+alt+o, alt+a while the chat has focus and while
-      an editor has focus; they do not fire twice (VS Code keybinding and webview handler).
+- [ ] macOS with a German or Polish Pro layout: Option+L types `@` / `ł` in an editor and Option+A types `ą`
+      in the composer (the extension binds ctrl+cmd chords on macOS instead).
+- [ ] alt+p, alt+shift+p, alt+l, alt+t, ctrl+alt+o, alt+a (macOS: ctrl+cmd+p, ctrl+shift+cmd+p, ctrl+cmd+l,
+      ctrl+cmd+t, ctrl+o, ctrl+cmd+a) while the chat has focus and while an editor has focus; they do not fire
+      twice (VS Code keybinding and webview handler).
 - [ ] Paste an image and drag a file into the composer (drag needs Shift in VS Code).
 
 **Lifecycle**

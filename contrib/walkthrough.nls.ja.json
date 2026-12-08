@@ -8,7 +8,7 @@
   "walkthrough.setUpModel.description": "ローカルサーバー(llama.cpp、Ollama、LM Studio、vLLM)を起動すれば、Pi Atelier が見つけます。Pi の models.json への変更は、保存する前に差分で確認できます。\n[ローカルサーバーを検出](command:piAtelier.detectLocalServers)\n[モデル設定を開く](command:piAtelier.openSettings)",
   "walkthrough.setUpModel.media": "media/walkthrough/ja/set-up-model.md",
   "walkthrough.openChat.title": "チャットを開く",
-  "walkthrough.openChat.description": "チャットはセカンダリサイドバー(VS Code 1.106 以降)か、アクティビティバーの Pi Atelier ビューにあります。Alt+P でチャットとエディターを行き来できます。\n[チャットを開く](command:piAtelier.openInSidebar)\n[チャットをタブで開く](command:piAtelier.openInEditor)",
+  "walkthrough.openChat.description": "チャットはセカンダリサイドバー(VS Code 1.106 以降)か、アクティビティバーの Pi Atelier ビューにあります。Alt+P(macOS は ⌃⌘P)でチャットとエディターを行き来できます。\n[チャットを開く](command:piAtelier.openInSidebar)\n[チャットをタブで開く](command:piAtelier.openInEditor)",
   "walkthrough.openChat.media": "media/walkthrough/ja/open-chat.md",
   "walkthrough.chooseMode.title": "承認モードを選ぶ",
   "walkthrough.chooseMode.description": "Pi に確認なしで任せる範囲を決めます。確認あり / 編集のみ自動 / 全自動(Pi 本来) / プラン の 4 つから選べ、チャットでは Shift+Tab で切り替えられます。\n[モードを選ぶ](command:piAtelier.setMode)",

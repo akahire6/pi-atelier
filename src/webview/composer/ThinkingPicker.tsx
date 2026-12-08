@@ -1,15 +1,17 @@
 // The thinking level picker (design §9): only the levels the current model accepts (`model.thinkingLevels`), hidden
-// when the model does not reason. Choosing one sends `thinking.set`. `alt+t` (a VS Code keybinding) cycles it too.
+// when the model does not reason. Choosing one sends `thinking.set`. A VS Code keybinding (Alt+T, ⌃⌘T on macOS) cycles
+// it too.
 
 import type { ThinkingLevel } from "@shared/protocol/common";
 import * as l10n from "@vscode/l10n";
 import { useState } from "react";
-import { useRequest, useShallow, useSnapshot, useUiAction } from "../platform";
+import { boundChord, chordLabels, useHostInfo, useRequest, useShallow, useSnapshot, useUiAction } from "../platform";
 import { Button, Codicon, Menu } from "../ui";
 import { thinkingLevelLabel } from "./labels";
 
 export function ThinkingPicker() {
   const request = useRequest();
+  const { platform } = useHostInfo();
   const [open, setOpen] = useState(false);
   const { reasoning, level, levels } = useSnapshot(
     useShallow((s) => ({
@@ -36,7 +38,10 @@ export function ThinkingPicker() {
             className="pia-picker pia-picker--thinking"
             data-level={level}
             aria-label={l10n.t("Thinking level: {0}", label)}
-            title={l10n.t("Thinking level (Alt+T cycles)")}
+            title={l10n.t(
+              "Thinking level ({0} cycles)",
+              chordLabels(boundChord("cycleThinkingLevel", platform), platform).join(platform === "mac" ? "" : "+"),
+            )}
           >
             <Codicon name="lightbulb" />
             <span className="pia-picker__label">{label}</span>

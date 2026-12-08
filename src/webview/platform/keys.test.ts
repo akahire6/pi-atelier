@@ -67,5 +67,8 @@ describe("chords", () => {
     expect(chordLabels("mod+enter", "windows")).toEqual(["Ctrl", "Enter"]);
     expect(chordLabels("shift+3", "linux")).toEqual(["Shift", "3"]);
     expect(chordLabels("alt+t", "mac")).toEqual(["⌥", "T"]);
+    // In the order macOS writes them: ⌃⌥⇧⌘
+    expect(chordLabels("mod+ctrl+a", "mac")).toEqual(["⌃", "⌘", "A"]);
+    expect(chordLabels("mod+shift+p", "mac")).toEqual(["⇧", "⌘", "P"]);
   });
 });

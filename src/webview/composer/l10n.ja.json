@@ -42,7 +42,7 @@
   "{0} cannot read images. Attach the image anyway?": "{0} は画像を読めません。それでも画像を添付しますか？",
   "Attach anyway": "それでも添付",
   "Thinking level: {0}": "思考レベル: {0}",
-  "Thinking level (Alt+T cycles)": "思考レベル (Alt+T で切り替え)",
+  "Thinking level ({0} cycles)": "思考レベル ({0} で切り替え)",
   "Thinking level": "思考レベル",
   "Steer/A queued message delivered during the current run": "割り込み",
   "Follow-up/A queued message delivered after the current run": "後続",

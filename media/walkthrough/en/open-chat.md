@@ -4,14 +4,14 @@ On VS Code 1.106 or newer the chat opens in the **secondary side bar**, next to 
 versions it is in the **Pi Atelier** view of the activity bar. You can also open any number of chats in editor
 tabs. Change the default with `piAtelier.chat.preferredLocation`.
 
-| Key                         | What it does                                       |
-| --------------------------- | -------------------------------------------------- |
-| Alt+P                       | Move focus to the chat input, and back again       |
-| Alt+Shift+P                 | Open a chat in a new editor tab                    |
-| Alt+L                       | Add the editor selection to the chat               |
-| Enter / Shift+Enter         | Send / new line (see `piAtelier.chat.sendKey`)     |
-| Enter while Pi is working   | Steer the current run; Alt+Enter queues a follow-up |
-| Esc (input empty)           | Stop the agent                                     |
+| Key                       | What it does                                        |
+| ------------------------- | --------------------------------------------------- |
+| Alt+P (macOS: ⌃⌘P)        | Move focus to the chat input, and back again        |
+| Alt+Shift+P (macOS: ⌃⇧⌘P) | Open a chat in a new editor tab                     |
+| Alt+L (macOS: ⌃⌘L)        | Add the editor selection to the chat                |
+| Enter / Shift+Enter       | Send / new line (see `piAtelier.chat.sendKey`)      |
+| Enter while Pi is working | Steer the current run; Alt+Enter queues a follow-up |
+| Esc (input empty)         | Stop the agent                                      |
 
 In the input:
 

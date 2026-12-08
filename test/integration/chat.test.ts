@@ -235,6 +235,9 @@ export function chatSuite(): void {
      * editor"). `document.hasFocus()` depends on the OS window focus, so the active elements are compared
      * instead: the workbench's is the webview <iframe> while a webview has focus.
      */
+    /** `piAtelier.focusInput`'s chord: macOS has its own, which types no character (contrib/chat.json). */
+    const focusInputChord = process.platform === "darwin" ? "Control+Meta+KeyP" : "Alt+KeyP";
+
     async function altPRoundTrip(location: "sidebar" | "editor"): Promise<void> {
       const notes = await vscode.workspace.openTextDocument(path.join(run().workspace, "notes.txt"));
       await vscode.window.showTextDocument(notes, { viewColumn: vscode.ViewColumn.Beside, preview: false });
@@ -253,7 +256,7 @@ export function chatSuite(): void {
       });
       assert.equal((await focus()).workbench, "text editor");
 
-      await tools.page.keyboard.press("Alt+KeyP");
+      await tools.page.keyboard.press(focusInputChord);
       await until(
         "the chat input to get focus",
         async () => {
@@ -265,7 +268,7 @@ export function chatSuite(): void {
 
       const uiPosted = async () => (await api()).surfaces().reduce((sum, surface) => sum + (surface.posted.ui ?? 0), 0);
       const uiBefore = await uiPosted();
-      await tools.page.keyboard.press("Alt+KeyP");
+      await tools.page.keyboard.press(focusInputChord);
       try {
         await until("focus to go back to the text editor", async () => (await focus()).workbench === "text editor", {
           timeoutMs: 10_000,

@@ -126,7 +126,7 @@
   "walkthrough.installPi.description": "Pi Atelier is a chat window for the Pi coding agent, which you install separately (Pi 1.0.2 or newer).\n[Open the Pi Install Guide](https://pi.dev)\nPi installed somewhere unusual? Point Pi Atelier at it.\n[Set the Path of Pi](command:workbench.action.openSettings?%5B%22piAtelier.pi.path%22%5D)",
   "walkthrough.installPi.media": "media/walkthrough/en/install-pi.md",
   "walkthrough.installPi.title": "Install Pi",
-  "walkthrough.openChat.description": "The chat lives in the secondary side bar (VS Code 1.106 or newer) or in the Pi Atelier view of the activity bar. Alt+P moves between the chat and the editor.\n[Open the Chat](command:piAtelier.openInSidebar)\n[Open the Chat in a Tab](command:piAtelier.openInEditor)",
+  "walkthrough.openChat.description": "The chat lives in the secondary side bar (VS Code 1.106 or newer) or in the Pi Atelier view of the activity bar. Alt+P (⌃⌘P on macOS) moves between the chat and the editor.\n[Open the Chat](command:piAtelier.openInSidebar)\n[Open the Chat in a Tab](command:piAtelier.openInEditor)",
   "walkthrough.openChat.media": "media/walkthrough/en/open-chat.md",
   "walkthrough.openChat.title": "Open the chat",
   "walkthrough.sessionsAndRewind.description": "Every chat is a Pi session that the Pi CLI can continue. Branch from any message, and rewind files the agent changed.\n[Show Sessions](command:piAtelier.sessions.focus)",

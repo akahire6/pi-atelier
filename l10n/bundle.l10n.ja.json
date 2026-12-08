@@ -1163,7 +1163,7 @@
   "Thinking arrives inside the answer text.": "思考が回答テキストに混ざって届きます。",
   "Thinking for {0}": "{0} の思考",
   "Thinking level": "思考レベル",
-  "Thinking level (Alt+T cycles)": "思考レベル (Alt+T で切り替え)",
+  "Thinking level ({0} cycles)": "思考レベル ({0} で切り替え)",
   "Thinking level set to {0}": "思考レベルを {0} に設定しました",
   "Thinking level: {0}": "思考レベル: {0}",
   "Thinking may arrive inside the answer text, which Pi does not separate. Start the server with a reasoning format that separates it.": "思考が回答テキストに混ざって届く可能性があり、Pi はそれを分離しません。思考を分離する reasoning format を指定してサーバーを起動してください。",

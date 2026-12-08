@@ -141,9 +141,17 @@ const OTHER_NAMES: Record<string, string> = {
   arrowright: "→",
 };
 
+/** macOS writes modifiers in this order: ⌃⌥⇧⌘. */
+const MAC_MODIFIER_ORDER = ["ctrl", "alt", "shift", "mod"];
+
 /** The labels to show for a chord, one per key (`["⌘", "↩"]` on macOS, `["Ctrl", "Enter"]` elsewhere). */
 export function chordLabels(chord: Chord, platform: HostPlatform): string[] {
-  return chord.split("+").map((part) => {
+  let parts = chord.split("+");
+  if (platform === "mac") {
+    const rank = (part: string) => MAC_MODIFIER_ORDER.indexOf(part);
+    parts = [...parts.slice(0, -1).sort((a, b) => rank(a) - rank(b)), ...parts.slice(-1)];
+  }
+  return parts.map((part) => {
     const table = platform === "mac" ? MAC_SYMBOLS : OTHER_NAMES;
     const known = table[part];
     if (known) return known;

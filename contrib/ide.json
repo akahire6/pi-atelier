@@ -28,6 +28,7 @@
       {
         "command": "piAtelier.addSelectionToChat",
         "key": "alt+l",
+        "mac": "ctrl+cmd+l",
         "when": "editorTextFocus"
       }
     ],

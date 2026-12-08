@@ -126,7 +126,7 @@
   "walkthrough.installPi.description": "Pi Atelier は Pi コーディングエージェントのためのチャット画面です。Pi 本体(1.0.2 以降)は別途インストールしてください。\n[Pi のインストール方法を開く](https://pi.dev)\nPi を特殊な場所に入れた場合は、そのパスを設定します。\n[Pi のパスを設定](command:workbench.action.openSettings?%5B%22piAtelier.pi.path%22%5D)",
   "walkthrough.installPi.media": "media/walkthrough/ja/install-pi.md",
   "walkthrough.installPi.title": "Pi をインストールする",
-  "walkthrough.openChat.description": "チャットはセカンダリサイドバー(VS Code 1.106 以降)か、アクティビティバーの Pi Atelier ビューにあります。Alt+P でチャットとエディターを行き来できます。\n[チャットを開く](command:piAtelier.openInSidebar)\n[チャットをタブで開く](command:piAtelier.openInEditor)",
+  "walkthrough.openChat.description": "チャットはセカンダリサイドバー(VS Code 1.106 以降)か、アクティビティバーの Pi Atelier ビューにあります。Alt+P(macOS は ⌃⌘P)でチャットとエディターを行き来できます。\n[チャットを開く](command:piAtelier.openInSidebar)\n[チャットをタブで開く](command:piAtelier.openInEditor)",
   "walkthrough.openChat.media": "media/walkthrough/ja/open-chat.md",
   "walkthrough.openChat.title": "チャットを開く",
   "walkthrough.sessionsAndRewind.description": "チャットはそれぞれ Pi のセッションで、Pi CLI からもそのまま続きができます。どのメッセージからでも分岐でき、エージェントが変更したファイルは巻き戻せます。\n[セッションを表示](command:piAtelier.sessions.focus)",
