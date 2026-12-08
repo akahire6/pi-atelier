@@ -15,3 +15,4 @@
 7c9f443c9fa3126262d90b3e08f6f3fe968104f2:src/host/pi/launcher.test.ts:generic-api-key:300
 96ea2a96939d20b070b1030b4b8b2928537e3e38:src/host/services/mcp/importScan.test.ts:generic-api-key:214
 c402691a18a485687321f758ae1c1ebe1d0899df:src/host/services/settingsController.test.ts:generic-api-key:29
+cd2bf0aa6854a578ffee994223c14738c38b19d0:test/unit/rg-differential.test.ts:generic-api-key:16
