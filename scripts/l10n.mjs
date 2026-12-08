@@ -17,8 +17,10 @@ const sources = ["src/host", "src/webview"];
 function exportTo(outDir) {
   // The CLI's own entry, run with node (node_modules/.bin holds shell scripts that Windows cannot spawn directly).
   const cli = path.join(root, "node_modules/@vscode/l10n-dev/dist/cli.js");
-  execFileSync(process.execPath, [cli, "export", "--outDir", outDir, ...sources], {
-    cwd: root,
+  // The CLI warns when the package.json in its working directory names another l10n folder than --outDir, which is
+  // always the case for `check` (a temp folder). Run it there instead, where there is no package.json to compare.
+  execFileSync(process.execPath, [cli, "export", "--outDir", outDir, ...sources.map((s) => path.join(root, s))], {
+    cwd: outDir,
     stdio: ["ignore", "ignore", "inherit"],
   });
   const file = path.join(outDir, "bundle.l10n.json");
@@ -80,9 +82,11 @@ if (mode === "export") {
     for (const key of Object.keys(ja)) if (!(key in fresh)) problems.push(`unused Japanese: ${JSON.stringify(key)}`);
     if (problems.length > 0) {
       console.error(problems.join("\n"));
-      process.exit(1);
+      // Not process.exit(): that would skip `finally` and leave the temp folder behind.
+      process.exitCode = 1;
+    } else {
+      console.log(`l10n ok (${Object.keys(fresh).length} strings)`);
     }
-    console.log(`l10n ok (${Object.keys(fresh).length} strings)`);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
