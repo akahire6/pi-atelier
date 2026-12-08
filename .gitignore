@@ -19,3 +19,11 @@ test-results/
 *.pfx
 id_rsa*
 id_ed25519*
+# Local tool and agent settings (they can hold local paths and permissions).
+.claude/
+CLAUDE.local.md
+.mcp.json
+.pi/
+# Git bundles and logs.
+*.bundle
+*.log

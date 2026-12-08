@@ -1,5 +1,5 @@
 # gitleaks findings that are dummy values in tests (checked by hand; none is a real credential).
-# Format: <commit>:<file>:<rule>:<line>. Regenerate with: gitleaks git --log-opts=main -f json -r <out>
+# Format: <commit>:<file>:<rule>:<line>. Regenerate with: gitleaks git --log-opts=--all -f json -r <out>
 020e15ebcd39bb8c2c81a250152b28f962150daa:src/host/services/mcp/view.test.ts:generic-api-key:8
 105205081b117553b3a7240ad826db80c06068b1:src/shared/protocol/bridge.test.ts:generic-api-key:33
 3cf76a00d7a1b8469aee8ee57d313be0bcc68050:src/host/logText.test.ts:curl-auth-header:18
