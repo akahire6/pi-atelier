@@ -18,7 +18,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   // rm walks deep trees with relative paths; node's rmSync would hit PATH_MAX.
-  spawnSync("/bin/sh", ["-c", 'chmod -R u+rwx "$1" 2>/dev/null; rm -rf "$1"', "sh", dir]);
+  spawnSync("chmod", ["-R", "u+rwx", dir]);
+  spawnSync("rm", ["-rf", dir]);
 });
 
 describe.skipIf(!posix)("realPathOf fails closed (host and bridge)", () => {
