@@ -20,6 +20,7 @@ import {
   chordLabels,
   createCompositionGuard,
   matchesChord,
+  useAnnounce,
   useConfig,
   useHostInfo,
   useLocalActions,
@@ -190,11 +191,34 @@ export function EditorBox({ canSend, actions }: EditorBoxProps) {
         : null
       : "mention";
   const itemCount = popup === "slash" ? slashItems.length : popup === "mention" ? mention.items.length : 0;
+  /** The `@` list still shows the previous query's results while the new search runs: Enter and Tab must wait. */
+  const staleMentions = popup === "mention" && (mention.status === "loading" || mention.query !== frozenQuery.current);
   const activeKey = `${triggerKey ?? ""}|${trigger?.query ?? ""}|${itemCount}`;
   const activeIndex = activeState.key === activeKey ? Math.min(activeState.index, Math.max(0, itemCount - 1)) : 0;
   const setActive = (index: number) => setActiveState({ key: activeKey, index });
 
   const dismiss = useCallback(() => setDismissed(triggerKey), [triggerKey]);
+
+  // Say how many suggestions there are (the list is not a live region, and focus stays in the text field).
+  const announce = useAnnounce();
+  const listSize =
+    popup === "slash"
+      ? slashItems.length
+      : popup === "mention" && mention.status === "ready"
+        ? mention.items.length
+        : null;
+  const listQuery = popup === "mention" ? mention.query : popup === "slash" ? trigger?.query : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new query with as many results is news too
+  useEffect(() => {
+    if (listSize === null) return;
+    announce(
+      listSize === 0
+        ? l10n.t("No suggestions")
+        : listSize === 1
+          ? l10n.t("1 suggestion")
+          : l10n.t("{0} suggestions", listSize),
+    );
+  }, [listSize, listQuery, announce]);
 
   // Close on a press outside the editor and the popup.
   useEffect(() => {
@@ -300,12 +324,13 @@ export function EditorBox({ canSend, actions }: EditorBoxProps) {
       }
       if (matchesChord(event, "tab", os) && itemCount > 0) {
         event.preventDefault();
-        pick(activeIndex, "tab");
+        if (!staleMentions) pick(activeIndex, "tab");
         return;
       }
       if (matchesChord(event, ["enter", ...primaryChords], os) && itemCount > 0) {
+        // Never a stale item: while the search for what was just typed runs, Enter does nothing (and sends nothing).
         event.preventDefault();
-        pick(activeIndex, "enter");
+        if (!staleMentions) pick(activeIndex, "enter");
         return;
       }
       if (matchesChord(event, "escape", os)) {
@@ -424,6 +449,11 @@ export function EditorBox({ canSend, actions }: EditorBoxProps) {
         onAnchor={setAnchor}
         placeholder={placeholder}
         aria-label={l10n.t("Message")}
+        // An editable combobox: the `@` and `/` suggestions pop up from the text field, which keeps the focus.
+        role="combobox"
+        aria-multiline
+        aria-expanded={popup !== null}
+        aria-haspopup="listbox"
         aria-autocomplete="list"
         enterKeyHint={sendKey === "enter" ? "send" : "enter"}
         {...(popup

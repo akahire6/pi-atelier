@@ -288,6 +288,48 @@ describe("mention popup", () => {
     expect(draftOf(view)).toBe("look at ");
   });
 
+  it("is an editable combobox that says how many suggestions there are", async () => {
+    const view = mount();
+    expect(view.textarea.getAttribute("role")).toBe("combobox");
+    expect(view.textarea.getAttribute("aria-expanded")).toBe("false");
+    type(view.textarea, "look at @au");
+    expect(view.textarea.getAttribute("aria-expanded")).toBe("true");
+    await wait(120);
+    await view.reply("mention.search", {
+      items: [
+        { kind: "file", label: "auth.ts", detail: "src/auth.ts", path: "src/auth.ts" },
+        { kind: "file", label: "auth.test.ts", detail: "src/auth.test.ts", path: "src/auth.test.ts" },
+      ],
+    });
+    await wait(80);
+    expect(view.platform.announcer.store.getState().polite).toBe("2 suggestions");
+    press(view.textarea, { key: "Escape" });
+    expect(view.textarea.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("does not pick a previous query's item while the new search runs", async () => {
+    const view = mount();
+    type(view.textarea, "@au");
+    await wait(120);
+    await view.reply("mention.search", {
+      items: [{ kind: "file", label: "auth.ts", detail: "src/auth.ts", path: "src/auth.ts" }],
+    });
+    // The user types on; the old list stays visible while the search for "@api" is in flight.
+    type(view.textarea, "@api");
+    expect(options()).toHaveLength(1);
+    expect(press(view.textarea, { key: "Enter" })).toBe(true);
+    press(view.textarea, { key: "Tab" });
+    expect(draftOf(view)).toBe("@api");
+    expect(view.host.lastIntent("attach.add")).toBeUndefined();
+    expect(view.host.lastIntent("send")).toBeUndefined();
+    await wait(120);
+    await view.reply("mention.search", {
+      items: [{ kind: "file", label: "api.ts", detail: "src/api.ts", path: "src/api.ts" }],
+    });
+    press(view.textarea, { key: "Enter" });
+    expect(draftOf(view)).toBe("@src/api.ts ");
+  });
+
   it("shows symbols with their own icon and inserts them as a file reference with the line range", async () => {
     const view = mount();
     type(view.textarea, "fix @refresh");

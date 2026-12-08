@@ -428,7 +428,10 @@ the card is **Plan ready** with **Execute (ask)** as the primary button and the 
   dock shortcuts. This is a hard requirement with a Playwright test.
 - **`@` mentions**: typing `@` opens a popup at the caret; the query goes to `mention.search` (debounced 80 ms). Files
   and folders insert `@relative/path` into the text and add a chip (`attach.add`). "Selection", "Problems" and
-  "Terminal" add chips only; the host sends them without a label and the popup names them by `kind`.
+  "Terminal" add chips only; the host sends them without a label and the popup names them by `kind`. The text field
+  is an editable combobox (`role="combobox"`, `aria-expanded`, `aria-activedescendant`; focus never leaves it), and the
+  number of suggestions is announced politely when the list changes. While a new search runs, the previous results
+  stay visible but Enter and Tab pick nothing (and send nothing): an item for an older query is never inserted.
 - **Attachment tray** (`snapshot.tray`, host-owned): chips with state `on` are sent with the next message; `suggested`
   chips are dimmed with a `+` and turn on when clicked (`attach.set`). Each chip shows `≈estTokens` in its tooltip.
   The active file arrives as a suggestion; a selection arrives `on` (origin `auto`) unless it is large, in which case

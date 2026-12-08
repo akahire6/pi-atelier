@@ -119,5 +119,8 @@
   "Terminal": "ターミナル",
   "Replaced text kept ({0} characters):": "置き換えられたテキストを保持しています ({0} 文字):",
   "Restore": "復元",
-  "Discard the replaced text": "置き換えられたテキストを破棄"
+  "Discard the replaced text": "置き換えられたテキストを破棄",
+  "No suggestions": "候補はありません",
+  "1 suggestion": "候補 1 件",
+  "{0} suggestions": "候補 {0} 件"
 }
