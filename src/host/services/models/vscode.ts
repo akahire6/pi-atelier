@@ -15,6 +15,7 @@
 
 import path from "node:path";
 import { NS } from "@shared/identity";
+import { escapeLiteralForPi } from "@shared/mcp";
 import {
   API_KEY_REF_REQUIRED,
   type CompactionTuning,
@@ -763,7 +764,8 @@ async function askKeyReference(origin: string): Promise<string | undefined> {
     password: true,
     ignoreFocusOut: true,
   });
-  return key || undefined;
+  // Pi reads `$NAME` and a leading `!` in apiKey as a variable and a command: escape them so it gets the key itself.
+  return key ? escapeLiteralForPi(key) : undefined;
 }
 
 async function runHealthCommand(api: ModelServicesApi, preferred: ModelKey | undefined, log: Logger): Promise<void> {
