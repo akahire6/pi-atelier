@@ -1,6 +1,7 @@
 // The settings webview's `mcp.*` intents (src/shared/protocol/settings.ts) mapped onto McpService.
 // The settings controller owns the proposal list and `proposal.apply`; for MCP proposals it calls
-// `McpService.apply(proposal, { consented: true })` so that verification, rollback and session reload happen.
+// `McpService.apply(proposal)`, which shows the diff and asks in the host's modal before writing, then verifies the
+// file, offers a rollback and reloads sessions.
 
 import { isSafeMcpName, type McpValidationError } from "@shared/mcp";
 import { hasUnsafeKey, isUnsafeKey } from "@shared/objectKeys";
