@@ -152,8 +152,13 @@ const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"'
 /** Plain text from a provider snippet: tags removed, entities decoded, whitespace collapsed. */
 export function cleanSnippet(value: unknown): string {
   if (typeof value !== "string") return "";
-  return value
-    .replace(/<[^>]*>/g, "")
+  // Strip tags until none is left, so nested fragments such as `<a<b>>` cannot leave a tag behind.
+  let text = value;
+  for (let previous = ""; previous !== text; ) {
+    previous = text;
+    text = text.replace(/<[^>]*>/g, "");
+  }
+  return text
     .replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, name: string) => {
       if (name[0] === "#") {
         const code = name[1] === "x" || name[1] === "X" ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));

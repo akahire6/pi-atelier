@@ -71,6 +71,7 @@ function cell(text) {
   return String(text)
     .replace(/#(piAtelier\.[\w.]+)#/g, "`$1`")
     .replace(/\s*\n\s*/g, " ")
+    .replace(/\\/g, "\\\\")
     .replace(/\|/g, "\\|")
     .trim();
 }

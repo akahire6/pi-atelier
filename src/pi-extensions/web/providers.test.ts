@@ -285,6 +285,8 @@ describe("pure helpers", () => {
 
   it("cleans HTML out of snippets", () => {
     expect(cleanSnippet("<strong>Pi</strong> &amp; friends&#39; &#x41;PI\n  docs")).toBe("Pi & friends' API docs");
+    // Nested fragments leave no tag behind (stray ">" may remain; the snippet is plain text, never HTML).
+    expect(cleanSnippet("a<b<i>>c<<s>s>d")).not.toMatch(/<[^>]*>/);
   });
 
   it("skips entries without an http(s) URL and duplicates", () => {
