@@ -219,6 +219,9 @@ jobs:
             on && /^## \[/ { exit }
             on { print }
           ' CHANGELOG.md > notes.md
+          # Relative links in CHANGELOG.md (docs/…, SECURITY.md) would resolve against the release page: point them
+          # at the files of this tag.
+          perl -pi -e 's{\]\((?!https?://|#|mailto:)([^)\s]+)\)}{](https://github.com/$ENV{GITHUB_REPOSITORY}/blob/$ENV{GITHUB_REF_NAME}/$1)}g' notes.md
           {
             echo
             if [ "$MARKETPLACE" = "success" ] && [ "$OPEN_VSX" = "success" ]; then
