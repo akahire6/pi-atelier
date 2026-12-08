@@ -10,11 +10,15 @@ Visual Studio Marketplace and Open VSX.
 > publisher ID, Trusted Publishing, the Open VSX token) are needed only before turning a registry on.
 
 ```
-tag v0.1.0 ─► build: generated files up to date → verify → e2e → package once → check:vsix → sha256
-                 ├─► publish-marketplace  vsce publish --oidc --packagePath <vsix>      (environment: marketplace)
-                 └─► publish-open-vsx     ovsx publish <vsix> -p $OVSX_PAT              (environment: open-vsx)
-                         └─► github-release  VSIX + .sha256 + the CHANGELOG section
+tag v0.1.0 ─► verify: tag on main, version x.y.z, generated files, notices:audit, verify, e2e
+  └─► package (fresh runner, build only): package once → check:vsix → sha256
+        ├─► publish-marketplace  vsce publish --oidc --packagePath <vsix>   (environment: marketplace)
+        ├─► publish-open-vsx     ovsx publish <vsix>, token from $OVSX_PAT  (environment: open-vsx)
+        └─► github-release       VSIX + .sha256 + the CHANGELOG section
 ```
+
+`github-release` waits for both publish jobs and runs when each of them succeeded or was skipped (turned off); a
+publish job that failed or was cancelled holds the release back.
 
 ## 1. Names: publisher, repository, copyright
 
@@ -30,9 +34,9 @@ The publisher is named nowhere else. Besides `package.json`, the repository is n
 - `vsce` derives the Marketplace's Repository, Issues (`bugs`) and Homepage links from `repository`, so
   `package.json` has no `bugs` or `homepage` field.
 - `vsce` rewrites the relative links and images of `README.md` and `CHANGELOG.md` when it packages: links become
-  `https://github.com/<owner>/<repo>/blob/HEAD/<path>` and images `https://github.com/<owner>/<repo>/raw/HEAD/<path>`
-  (see "How the README is published" below). The READMEs link to releases and issues as `../../releases` and
-  `../../issues`, which resolve correctly both on GitHub and on the Marketplace.
+  `https://github.com/<owner>/<repo>/blob/<tag>/<path>` and images `https://github.com/<owner>/<repo>/raw/<tag>/<path>`
+  in a release (`HEAD` in a local package; see "How the README is published" below). The READMEs link to releases
+  and issues as `../../releases` and `../../issues`, which resolve correctly both on GitHub and on the Marketplace.
 - The workflows use `${{ github.repository }}` and never name the owner.
 
 The release workflow refuses to run while `repository.url` contains `/OWNER/`. After editing `package.json`, run
@@ -101,8 +105,9 @@ Tokens expire: renew `OVSX_PAT` before a release if needed.
 
 ## 4. Release checklist
 
-1. `main` is green in CI (including the integration tests on VS Code 1.100.0 and stable) and in the nightly Pi
-   compatibility run.
+1. `main` is green in CI (including the integration tests on VS Code 1.100.0 and stable and the webview tests) and
+   in the nightly Pi compatibility run. The release workflow runs the type check, lint, unit and end-to-end tests
+   again, but not the integration or webview tests: those must be green on `main`.
 2. Run the manual smoke checklist in [TESTING.md](TESTING.md) on VS Code 1.100 and stable, in English and Japanese.
 3. Set the version: `npm version <x.y.z> --no-git-tag-version` (updates `package.json` and `package-lock.json`).
 4. In `CHANGELOG.md`, move the entries from `[Unreleased]` into `## [x.y.z] - YYYY-MM-DD` with today's date. The
@@ -166,9 +171,10 @@ Add `-- --pre-release` to `npm run package` to build the pre-release flavor. `ch
 - The Marketplace and Open VSX show `README.md` (packaged as `extension/readme.md`) and `CHANGELOG.md`. `README.ja.md`
   ships in the VSIX and is linked from the top of `README.md`.
 - When packaging, `vsce` rewrites relative links and images in `README.md` and `CHANGELOG.md` using
-  `repository.url` (GitHub: `…/blob/HEAD/…` for links, `…/raw/HEAD/…` for images). `HEAD` is the default branch,
-  so the screenshots in `media/screenshots/` must be committed there before you release. Pass `--githubBranch` (or
-  `--baseContentUrl` / `--baseImagesUrl`) to `vsce package` only if the images should come from somewhere else.
+  `repository.url` (GitHub: `…/blob/<branch>/…` for links, `…/raw/<branch>/…` for images). The release workflow
+  passes `--githubBranch <tag>`, so an installed version shows the README, screenshots and links of its own tag;
+  the screenshots in `media/screenshots/` must be committed before you tag. A local `npm run package` uses `HEAD`, the
+  default branch.
 - `vsce` rejects images that are not HTTPS after this rewriting, and SVG images other than badges from trusted
   hosts. Keep README images as PNG in `media/`, referenced with relative paths.
 - In README and CHANGELOG text, `#` followed by a number after a space becomes a link to that issue of the repository.

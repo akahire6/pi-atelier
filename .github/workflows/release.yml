@@ -1,17 +1,21 @@
 # Publishes a release when a tag `v<version>` is pushed (see docs/RELEASING.md).
 #
-#   build                verify, build and package the VSIX once, check it, record its SHA-256
+#   verify               the tag is on main and matches package.json; generated files, notices, bundled-package
+#                        advisories, type check, lint, unit and end-to-end tests
+#   package              in a fresh job that runs only the build: package the VSIX once, check it, record its SHA-256
 #   publish-marketplace  the same VSIX to the Visual Studio Marketplace (Trusted Publishing, OIDC; no token stored)
 #   publish-open-vsx     the same VSIX to Open VSX (token in the OVSX_PAT secret of the open-vsx environment)
 #   github-release       a GitHub Release with the VSIX, its checksum and the CHANGELOG section
 #
 # The two registries are off for now (maintainer's decision, 2026-12-08): each publish job runs only when its
 # repository variable is "true" (PUBLISH_MARKETPLACE, PUBLISH_OPEN_VSX; Settings › Secrets and variables › Actions ›
-# Variables). The GitHub Release is made either way, but not when an enabled publish job failed.
+# Variables). The GitHub Release is made either way, but not when an enabled publish job failed or was cancelled.
 #
 # Odd minor versions (0.1.x, 0.3.x, …) are pre-releases: packaged with --pre-release, which both registries read
-# from the VSIX, and marked as a pre-release on GitHub. Re-running failed jobs is safe: both publish steps skip a
-# version that is already there.
+# from the VSIX, and marked as a pre-release on GitHub. Re-running failed jobs is safe: they reuse this run's VSIX,
+# and both publish steps skip a version that is already there.
+#
+# Values from step and job outputs reach `run:` scripts through `env:`, never by expanding `${{ }}` inside a script.
 name: Release
 
 on:
@@ -26,8 +30,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Verify and package
+  verify:
+    name: Verify
     runs-on: ubuntu-latest
     timeout-minutes: 40
     outputs:
@@ -35,9 +39,19 @@ jobs:
       vsix: ${{ steps.meta.outputs.vsix }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
     steps:
+      # The whole history, to check that the tagged commit is on main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: The tagged commit is on main
+        shell: bash
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "::error::$GITHUB_REF_NAME points at $GITHUB_SHA, which is not on main. Tag a commit of main."
+            exit 1
+          fi
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -52,6 +66,10 @@ jobs:
         shell: bash
         run: |
           version="$(node -p "require('./package.json').version")"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::package.json version $version is not major.minor.patch"
+            exit 1
+          fi
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
             exit 1
@@ -83,39 +101,67 @@ jobs:
           npm run notices:check
           npm run readme:check
 
+      - name: Bundled packages have no known advisories
+        run: npm run notices:audit
+
       - name: Type check, lint, unit tests, build
         run: npm run verify
 
       - name: End-to-end tests
         run: npm run test:e2e
 
+  # A fresh runner that only builds: the tests above run every development dependency, and none of that may touch
+  # what ships.
+  package:
+    name: Package
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - run: npm ci --ignore-scripts
+
+      # --githubBranch: the README's and CHANGELOG's relative links and images in the VSIX point at this tag's files,
+      # not at the default branch, which moves on.
       - name: Package
         shell: bash
+        env:
+          VSIX: ${{ needs.verify.outputs.vsix }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
         run: |
-          if [ "${{ steps.meta.outputs.prerelease }}" = "true" ]; then
-            npm run package -- --pre-release
-          else
-            npm run package
-          fi
-          test -f "${{ steps.meta.outputs.vsix }}"
+          flags=(--githubBranch "$GITHUB_REF_NAME")
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--pre-release); fi
+          npm run package -- "${flags[@]}"
+          test -f "$VSIX"
 
       - name: Check VSIX contents and size
-        run: npm run check:vsix
+        env:
+          VSIX: ${{ needs.verify.outputs.vsix }}
+        run: npm run check:vsix -- "$VSIX"
 
       - name: Checksum
-        run: sha256sum "${{ steps.meta.outputs.vsix }}" | tee "${{ steps.meta.outputs.vsix }}.sha256"
+        env:
+          VSIX: ${{ needs.verify.outputs.vsix }}
+        run: sha256sum "$VSIX" | tee "$VSIX.sha256"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-vsix
           path: |
-            ${{ steps.meta.outputs.vsix }}
-            ${{ steps.meta.outputs.vsix }}.sha256
+            ${{ needs.verify.outputs.vsix }}
+            ${{ needs.verify.outputs.vsix }}.sha256
           if-no-files-found: error
 
   publish-marketplace:
     name: Publish to the Visual Studio Marketplace
-    needs: build
+    needs: [verify, package]
     if: vars.PUBLISH_MARKETPLACE == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -141,20 +187,25 @@ jobs:
           name: release-vsix
 
       - name: Verify checksum
-        run: sha256sum --check "${{ needs.build.outputs.vsix }}.sha256"
+        env:
+          VSIX: ${{ needs.verify.outputs.vsix }}
+        run: sha256sum --check "$VSIX.sha256"
 
       # --oidc exchanges the GitHub OIDC token for a short-lived Marketplace token. --pre-release must match how the
       # VSIX was packaged (vsce refuses it otherwise).
       - name: Publish
         shell: bash
+        env:
+          VSIX: ${{ needs.verify.outputs.vsix }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
         run: |
-          flags=(--oidc --skip-duplicate --packagePath "${{ needs.build.outputs.vsix }}")
-          if [ "${{ needs.build.outputs.prerelease }}" = "true" ]; then flags+=(--pre-release); fi
+          flags=(--oidc --skip-duplicate --packagePath "$VSIX")
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--pre-release); fi
           npx --no-install @vscode/vsce publish "${flags[@]}"
 
   publish-open-vsx:
     name: Publish to Open VSX
-    needs: build
+    needs: [verify, package]
     if: vars.PUBLISH_OPEN_VSX == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -177,20 +228,28 @@ jobs:
           name: release-vsix
 
       - name: Verify checksum
-        run: sha256sum --check "${{ needs.build.outputs.vsix }}.sha256"
+        env:
+          VSIX: ${{ needs.verify.outputs.vsix }}
+        run: sha256sum --check "$VSIX.sha256"
 
       # ovsx reads the pre-release flag from the VSIX itself (it ignores --pre-release for a packaged extension).
+      # ovsx reads OVSX_PAT from the environment: the token never appears on a command line.
       - name: Publish
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        # ovsx reads OVSX_PAT from the environment: the token never appears on a command line.
-        run: npx --no-install ovsx publish "${{ needs.build.outputs.vsix }}" --skip-duplicate
+          VSIX: ${{ needs.verify.outputs.vsix }}
+        run: npx --no-install ovsx publish "$VSIX" --skip-duplicate
 
   github-release:
     name: GitHub Release
-    needs: [build, publish-marketplace, publish-open-vsx]
-    # A publish job that is turned off is "skipped" and does not hold the release back; one that failed does.
-    if: ${{ !cancelled() && needs.build.result == 'success' && !contains(needs.*.result, 'failure') }}
+    needs: [verify, package, publish-marketplace, publish-open-vsx]
+    # A publish job that is turned off is "skipped" and does not hold the release back; one that failed or was
+    # cancelled does, and so does a cancelled run.
+    if: >-
+      ${{ !cancelled()
+      && needs.package.result == 'success'
+      && contains(fromJSON('["success", "skipped"]'), needs.publish-marketplace.result)
+      && contains(fromJSON('["success", "skipped"]'), needs.publish-open-vsx.result) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -213,8 +272,9 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.build.outputs.version }}
-          VSIX: ${{ needs.build.outputs.vsix }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          VSIX: ${{ needs.verify.outputs.vsix }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
           MARKETPLACE: ${{ needs.publish-marketplace.result }}
           OPEN_VSX: ${{ needs.publish-open-vsx.result }}
         run: |
@@ -235,8 +295,9 @@ jobs:
             echo
             echo "SHA-256: \`$(cut -d' ' -f1 "$VSIX.sha256")\`"
           } >> notes.md
+
           flags=(--verify-tag --title "Pi Atelier $VERSION" --notes-file notes.md)
-          if [ "${{ needs.build.outputs.prerelease }}" = "true" ]; then flags+=(--prerelease); fi
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$VSIX" "$VSIX.sha256" --clobber
           else
