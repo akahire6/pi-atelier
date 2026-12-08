@@ -75,6 +75,16 @@ import { argsForView, buildResult, codePreview, deriveView, newToolCall, type Pa
 /** Minimum time between two provisional preview recomputations of one streaming tool call. */
 const PREVIEW_INTERVAL_MS = 250;
 
+/** Tools that never change a file: the file contents read for provisional previews stay valid when they end. */
+const READ_ONLY_KINDS: ReadonlySet<ToolCallVM["kind"]> = new Set([
+  "read",
+  "grep",
+  "find",
+  "ls",
+  "webSearch",
+  "webFetch",
+]);
+
 export type FileReader = (abs: string) => Promise<string | null | undefined>;
 
 export interface TranscriptDeps {
@@ -147,6 +157,10 @@ export class Transcript {
   private compactionRowId: RowId | undefined;
   private expectedPrompt: string | undefined;
   private dequeued: { text: string; via: "steer" | "followUp" }[] = [];
+  /**
+   * File contents read for provisional edit / write previews, by absolute path. Only valid until a call that may
+   * change files ends, and never beyond the run: a later preview reads the file again.
+   */
   private readonly files = new Map<string, string | null | undefined | Promise<void>>();
 
   constructor(private readonly deps: TranscriptDeps) {}
@@ -702,7 +716,9 @@ export class Transcript {
     if (row?.kind !== "assistant") return;
     const visit = (call: ToolCallVM) => {
       if (phases.includes(call.phase)) {
-        this.emit({ t: "tool.patch", rowId, toolId: call.id, patch: { phase: "aborted" }, clear: ["approvalId"] });
+        // A provisional diff of a call that will not run describes nothing: it goes.
+        const clear: ToolClearKey[] = isProvisional(call) ? ["approvalId", "preview"] : ["approvalId"];
+        this.emit({ t: "tool.patch", rowId, toolId: call.id, patch: { phase: "aborted" }, clear });
       }
       for (const child of call.children ?? []) visit(child);
     };
@@ -711,6 +727,7 @@ export class Transcript {
 
   /** The run ended (settled, stopped, or the process died): nothing is streaming or running any more. */
   finishRun(interrupted: boolean): void {
+    this.files.clear();
     this.closeStream("aborted");
     if (!interrupted) return;
     for (const row of this.rows) {
@@ -952,6 +969,11 @@ export class Transcript {
     if (found.call.phase === "denied" || found.call.phase === "aborted") delete patch.phase;
     else patch.phase = event.isError ? "error" : "done";
     if (found.call.approvalId !== undefined) clear.push("approvalId");
+    if (patch.preview === undefined && isProvisional(found.call)) {
+      this.settleProvisional(found.call, stream, !event.isError, patch, clear);
+    }
+    // The call may have changed files: contents read for other previews are no longer reliable.
+    if (!READ_ONLY_KINDS.has(found.call.kind)) this.files.clear();
     patch.t1 = this.deps.clock.now();
     if (found.call.t0 === undefined && typeof event.durationMs === "number") patch.t0 = patch.t1 - event.durationMs;
     this.emit({
@@ -962,6 +984,39 @@ export class Transcript {
       ...(clear.length > 0 ? { clear } : {}),
     });
     this.deps.onToolEnd?.(event);
+  }
+
+  /**
+   * A call ended while its preview was still the provisional one, computed while its arguments streamed (no gate
+   * gave an exact preview: Auto mode without checkpoints, or no dry run). A write whose file was read in this run,
+   * before any call that could change it ended, gets the diff of that content and what it wrote. Otherwise the
+   * preview goes, and the card shows the result as it does after a reload.
+   */
+  private settleProvisional(
+    call: ToolCallVM,
+    stream: ToolStream | undefined,
+    succeeded: boolean,
+    patch: ToolPatch,
+    clear: ToolClearKey[],
+  ): void {
+    const before = call.file?.abs === undefined ? undefined : this.files.get(call.file.abs);
+    const args = (call.args ?? (stream ? safeParse(stream.argsText) : undefined)) as { content?: unknown } | undefined;
+    const content = args?.content;
+    if (succeeded && call.kind === "write" && call.file && typeof content === "string") {
+      if (before === null || typeof before === "string") {
+        const diff = diffContents(call.file, before, content);
+        patch.preview = { t: "diff", diff, final: true };
+        patch.meta = diffMeta(diff);
+        if (stream) stream.finalPreview = true;
+        return;
+      }
+    }
+    clear.push("preview");
+    const view = deriveView(call.name, call.kind, args, this.deps.paths);
+    if (patch.meta === undefined) {
+      if (view.meta !== undefined) patch.meta = view.meta;
+      else clear.push("meta");
+    }
   }
 
   private resultPatch(
@@ -1271,6 +1326,11 @@ function userRowTime(entry: SessionEntry): { ts?: number } {
   if (entry.type !== "message" || (entry as { message?: { role?: unknown } }).message?.role !== "user") return {};
   const ts = Date.parse(entry.timestamp);
   return Number.isFinite(ts) ? { ts } : {};
+}
+
+/** The call shows a diff computed while its arguments streamed, not an exact one. */
+function isProvisional(call: ToolCallVM): boolean {
+  return call.preview?.t === "diff" && !call.preview.final;
 }
 
 function safeParse(text: string): unknown {
