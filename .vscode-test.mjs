@@ -6,8 +6,12 @@
 // installation is used (no download) unless PIA_IT_VSCODE_VERSION asks for a specific version.
 //
 // PIA_IT_GREP runs only the tests whose full title matches (Mocha `grep`).
+// PIA_IT_INSPECT=<port> makes the test window's extension host wait for a debugger on that port, and turns off the
+// test timeout (.vscode/launch.json, "Debug integration tests").
 import { defineConfig } from "@vscode/test-cli";
 import { buildTests, cleanupOnExit, createSandbox, REPO_ROOT, resolveVsCode } from "./scripts/integration-setup.mjs";
+
+const inspectPort = process.env.PIA_IT_INSPECT;
 
 const bundle = buildTests();
 const vscode = resolveVsCode();
@@ -33,6 +37,7 @@ export default defineConfig({
         // The tests attach to the workbench over the DevTools protocol (port 0: the chosen port is written to
         // <user-data-dir>/DevToolsActivePort) to look inside the webviews: CSP violations, errors, rendered text.
         "--remote-debugging-port=0",
+        ...(inspectPort ? [`--inspect-brk-extensions=${inspectPort}`] : []),
       ],
       env: {
         PIA_TEST_API: "1",
@@ -40,7 +45,8 @@ export default defineConfig({
       },
       mocha: {
         ui: "bdd",
-        timeout: 120_000,
+        // No timeout while a debugger may hold a test at a breakpoint.
+        timeout: inspectPort ? 0 : 120_000,
         slow: 15_000,
         // A real VS Code under xvfb on a shared runner is timing-sensitive (focus, tabs): one retry in CI only.
         // Locally a failure is reported at once.

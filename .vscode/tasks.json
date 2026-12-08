@@ -14,6 +14,54 @@
       "group": "test",
       "problemMatcher": [],
       "label": "npm: verify"
+    },
+    {
+      // Rebuilds dist/extension.js and dist/pi-extensions/ on every change (esbuild).
+      "type": "npm",
+      "script": "watch:host",
+      "label": "watch: host and Pi extensions",
+      "isBackground": true,
+      "presentation": { "reveal": "silent", "group": "watch" },
+      "problemMatcher": {
+        "owner": "esbuild",
+        "source": "esbuild",
+        "fileLocation": "relative",
+        "pattern": [
+          { "regexp": "^✘ \\[ERROR\\] (.*)$", "message": 1 },
+          { "regexp": "^$" },
+          { "regexp": "^\\s+(.+?):(\\d+):(\\d+):$", "file": 1, "line": 2, "column": 3 }
+        ],
+        "background": {
+          "activeBegins": true,
+          "beginsPattern": "^\\[esbuild\\] watching|^\\[watch\\] build started",
+          "endsPattern": "^\\[watch\\] build finished"
+        }
+      }
+    },
+    {
+      // Rebuilds dist/webview/ on every change (Vite).
+      "type": "shell",
+      "command": "npx vite build --watch",
+      "label": "watch: webview",
+      "isBackground": true,
+      "presentation": { "reveal": "silent", "group": "watch" },
+      "problemMatcher": {
+        "owner": "vite",
+        "fileLocation": "autoDetect",
+        "pattern": { "regexp": "^(.+?):(\\d+):(\\d+): ERROR: (.*)$", "file": 1, "line": 2, "column": 3, "message": 4 },
+        "background": {
+          "activeBegins": true,
+          "beginsPattern": "^watching for file changes|^build started",
+          "endsPattern": "built in \\d"
+        }
+      }
+    },
+    {
+      // Both watchers ("Run Pi Atelier (watch)" starts them). Reload the development window to pick up a change.
+      "label": "watch",
+      "dependsOn": ["watch: host and Pi extensions", "watch: webview"],
+      "group": "build",
+      "problemMatcher": []
     }
   ]
 }

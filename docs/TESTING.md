@@ -19,6 +19,20 @@ In CI (`CI` is set) the VS Code integration tests are retried once: a real VS Co
 sensitive to timing (focus moving into webviews, tab objects). The DevTools connection also turns on focus emulation
 for the workbench page. A test that fails twice fails the job; locally nothing is retried.
 
+## Running and debugging in VS Code
+
+`.vscode/launch.json` and `.vscode/tasks.json` (Run and Debug view, F5):
+
+| Configuration | What it does |
+| --- | --- |
+| **Run Pi Atelier** | `npm run build`, then an Extension Development Host with a temporary profile (`--profile-temp`) and every other extension disabled (`--disable-extensions`). The profile starts with default settings: set `piAtelier.pi.path` there if Pi is not on `PATH`. |
+| **Run Pi Atelier (watch)** | The same, but starts the `watch` task (esbuild for the host and Pi extensions, `vite build --watch` for the webview), which keeps rebuilding `dist/`. Run **Developer: Reload Window** in the development window to load a change (host, webview or Pi extensions). |
+| **Debug unit tests (current file)** | Vitest on the file open in the editor, with breakpoints and without test timeouts. |
+| **Debug end-to-end tests (current file)** | The same with `vitest.e2e.config.mts`, for a file in `test/e2e/`. Needs a development build (`npm run build`): the harness refuses a production build. |
+| **Debug integration tests** (compound) | `npm run build`, then the integration tests with `PIA_IT_INSPECT=9333`, and attaches to the test window's extension host: breakpoints in `test/integration/` and `src/host/` work. Combine with `PIA_IT_GREP` (in the configuration's `env`) to run one suite. |
+
+The `watch` task alone is under **Tasks: Run Task**.
+
 ## Webview tests
 
 `npm run test:webview` starts the Vite dev server and opens the two state galleries
@@ -104,6 +118,7 @@ violation or exception. A second VS Code window appears briefly during this test
 | `PIA_IT_EXTENSION_PATH=<folder>` | test another copy of the built extension, for example an unpacked VSIX (`extension/` folder) |
 | `PIA_IT_KEEP=1` | keep the sandbox after a passing run |
 | `PIA_TEST_PI_BIN=<pi>` | test with another Pi, for example `.cache/pi-1.7.0/node_modules/.bin/pi` (see below) |
+| `PIA_IT_INSPECT=<port>` | the test window's extension host waits for a debugger on that port; no test timeout (see "Running and debugging in VS Code") |
 
 On Linux CI, run under a display server: `xvfb-run -a npm run test:integration`.
 

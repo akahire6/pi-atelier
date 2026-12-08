@@ -2,12 +2,78 @@
   "version": "0.2.0",
   "configurations": [
     {
+      // A fresh temporary profile with every other extension disabled: your own settings and extensions stay out of
+      // the way (set piAtelier.pi.path in that window if Pi is not on PATH).
       "name": "Run Pi Atelier",
       "type": "extensionHost",
       "request": "launch",
-      "args": ["--extensionDevelopmentPath=${workspaceFolder}"],
+      "args": ["--extensionDevelopmentPath=${workspaceFolder}", "--profile-temp", "--disable-extensions"],
       "outFiles": ["${workspaceFolder}/dist/**/*.js"],
       "preLaunchTask": "npm: build"
+    },
+    {
+      // The same, rebuilding on every change (the "watch" task keeps running): reload the window to pick it up.
+      "name": "Run Pi Atelier (watch)",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": ["--extensionDevelopmentPath=${workspaceFolder}", "--profile-temp", "--disable-extensions"],
+      "outFiles": ["${workspaceFolder}/dist/**/*.js"],
+      "preLaunchTask": "watch"
+    },
+    {
+      // The unit tests of the file open in the editor, with breakpoints (no test timeouts while paused).
+      "name": "Debug unit tests (current file)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/node_modules/vitest/vitest.mjs",
+      "args": ["run", "${relativeFile}", "--testTimeout=0", "--hookTimeout=0"],
+      "autoAttachChildProcesses": true,
+      "smartStep": true,
+      "skipFiles": ["<node_internals>/**", "**/node_modules/**"],
+      "console": "integratedTerminal"
+    },
+    {
+      // The end-to-end tests of the file open in the editor (test/e2e). They need a development build (npm run build).
+      "name": "Debug end-to-end tests (current file)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/node_modules/vitest/vitest.mjs",
+      "args": ["run", "--config", "vitest.e2e.config.mts", "${relativeFile}", "--testTimeout=0", "--hookTimeout=0"],
+      "autoAttachChildProcesses": true,
+      "smartStep": true,
+      "skipFiles": ["<node_internals>/**", "**/node_modules/**"],
+      "console": "integratedTerminal"
+    },
+    {
+      // Starts the VS Code integration tests like `npm run test:integration`, but the test window's extension host
+      // waits on port 9333 for a debugger. Start the "Debug integration tests" compound, which also attaches.
+      "name": "Integration tests: start",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/node_modules/@vscode/test-cli/out/bin.mjs",
+      "env": { "PIA_IT_INSPECT": "9333" },
+      "skipFiles": ["<node_internals>/**", "**/node_modules/**"],
+      "console": "integratedTerminal"
+    },
+    {
+      // Attaches to the test window's extension host: breakpoints in test/integration and src/host.
+      "name": "Integration tests: attach",
+      "type": "node",
+      "request": "attach",
+      "port": 9333,
+      "timeout": 60000,
+      "continueOnAttach": true,
+      "sourceMaps": true,
+      "outFiles": ["${workspaceFolder}/dist/**/*.js", "${workspaceFolder}/.vscode-test/out/**/*.cjs"],
+      "skipFiles": ["<node_internals>/**"]
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Debug integration tests",
+      "configurations": ["Integration tests: start", "Integration tests: attach"],
+      "preLaunchTask": "npm: build",
+      "stopAll": true
     }
   ]
 }
