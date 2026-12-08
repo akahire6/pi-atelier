@@ -1,5 +1,6 @@
 // Unit tests of the remaining test doubles: the line splitter, the fake Pi process, the fake search APIs,
 // the fake page server and the sandbox safety guard.
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,7 +14,7 @@ import {
 } from "../mocks/fake-pi";
 import { ARTICLE_MARKER, type FakePages, type FakeSearch, startFakePages, startFakeSearch } from "../mocks/fake-search";
 import { createLineSplitter, readLines, toJsonLine } from "../mocks/lines";
-import { assertNotRealPiHome, createPiSandbox } from "../mocks/pi-harness";
+import { assertNotRealPiHome, createPiSandbox, isDevelopmentBuild, OFFLINE_PROXY_ENV } from "../mocks/pi-harness";
 
 type Json = Record<string, unknown>;
 
@@ -454,6 +455,25 @@ describe("fake page server", () => {
   });
 });
 
+describe("built extensions", () => {
+  it("tells a development build (linked source map) from a production build", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pia-built-"));
+    try {
+      const dev = path.join(dir, "web.mjs");
+      fs.writeFileSync(dev, `${"x".repeat(2000)}\n//# sourceMappingURL=web.mjs.map\n`);
+      expect(isDevelopmentBuild(dev)).toBe(true);
+      const prod = path.join(dir, "bridge.mjs");
+      fs.writeFileSync(prod, "var a=1;export{a};\n");
+      expect(isDevelopmentBuild(prod)).toBe(false);
+      // Another file's map does not count.
+      fs.writeFileSync(prod, "var a=1;\n//# sourceMappingURL=web.mjs.map\n");
+      expect(isDevelopmentBuild(prod)).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("sandbox safety", () => {
   it("refuses the real Pi home and anything inside it", () => {
     const realPiHome = path.join(os.userInfo().homedir, ".pi");
@@ -465,7 +485,7 @@ describe("sandbox safety", () => {
     expect(() => assertNotRealPiHome(`${realPiHome}-backup`)).not.toThrow();
   });
 
-  it("creates a hermetic sandbox: temp agent dir, workspace and HOME; no proxy or real-home variables", () => {
+  it("creates a hermetic sandbox: temp agent dir, workspace and HOME; no real-home variables; offline", () => {
     const sandbox = createPiSandbox({
       baseUrl: "http://127.0.0.1:1/v1",
       model: { contextWindow: 8192, reasoning: true },
@@ -479,8 +499,10 @@ describe("sandbox safety", () => {
       expect(sandbox.env.HOME).toBe(sandbox.home);
       expect(sandbox.env.PI_OFFLINE).toBe("1");
       expect(sandbox.env.EXTRA).toBe("1");
-      expect(sandbox.env.HTTP_PROXY).toBeUndefined();
-      expect(sandbox.env.HTTPS_PROXY).toBeUndefined();
+      // Everything but localhost goes to a proxy that is not there (a real request would fail, not leak).
+      expect(sandbox.env).toMatchObject(OFFLINE_PROXY_ENV);
+      expect(sandbox.env.HTTPS_PROXY).toBe("http://127.0.0.1:9");
+      expect(sandbox.env.NO_PROXY?.split(",")).toEqual(expect.arrayContaining(["127.0.0.1", "localhost"]));
       expect(sandbox.readFile("src/a.txt")).toBe("A");
       expect(() => sandbox.writeFile("../escape.txt", "x")).toThrow(/escapes/);
     } finally {

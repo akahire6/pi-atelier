@@ -80,8 +80,9 @@ Probes are recorded in `server.auxRequests`.
 answers `get_state`.
 
 - **Safety**: `assertNotRealPiHome()` throws before anything is spawned if the agent dir or workspace is the
-  real `~/.pi` or inside it. The environment is rebuilt from an allow-list (no proxy variables, no provider
-  keys, `PI_OFFLINE=1`, `PI_SKIP_VERSION_CHECK=1`, `PI_TELEMETRY=0`).
+  real `~/.pi` or inside it. The environment is rebuilt from an allow-list (no provider keys, `PI_OFFLINE=1`,
+  `PI_SKIP_VERSION_CHECK=1`, `PI_TELEMETRY=0`), and every proxy variable points at a closed local port
+  (`OFFLINE_PROXY_ENV`), so Pi and the tools it runs reach localhost (the mock servers) and nothing else.
 - Options: `files`, `extensions` (`-e`), `args`, `session: "none" | "persist"`, `model` (context window,
   reasoning, compat…), `settings`, `mcpJson`, `agentFiles`, `env`, `onUiRequest`, `sandbox` (reuse one to
   restart Pi on the same session), `keep`.
@@ -93,7 +94,8 @@ answers `get_state`.
   `{ since: m }` so you do not match an event from an earlier prompt. `waitForSettled()` defaults to the
   latest `prompt()`.
 - One-shot commands: `createPiSandbox(options)` + `runPiCli(sandbox, ["mcp", "list", "--json"])`.
-- Helpers: `builtExtension("bridge")` (needs `node esbuild.mjs` first), `fakeMcpServerConfig()`,
+- Helpers: `builtExtension("bridge")` (needs a development build, `npm run build`: it refuses a production
+  build, which has no test hooks), `fakeMcpServerConfig()`,
   `collectText`, `collectThinking`, `recordTypes`, `piVersion()`.
 - **Which Pi**: the pinned devDependency, unless `PIA_TEST_PI_BIN` names another `pi` executable (for example
   `.cache/pi-1.7.0/node_modules/.bin/pi`; `npm run test:pi-compat` installs versions there). Never hard-code

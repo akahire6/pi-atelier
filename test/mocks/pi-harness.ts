@@ -116,11 +116,34 @@ export function piVersion(): string {
   return version;
 }
 
-/** Built Pi extension bundle, e.g. `builtExtension("bridge")` -> dist/pi-extensions/bridge.mjs. */
+/**
+ * Built Pi extension bundle, e.g. `builtExtension("bridge")` -> dist/pi-extensions/bridge.mjs. Throws unless it is a
+ * development build (`npm run build`): a production build (`npm run build:prod`, `npm run package`) compiles out the
+ * test hooks the tests rely on, such as the web tools' endpoint overrides.
+ */
 export function builtExtension(name: string): string {
   const file = path.join(REPO_ROOT, "dist/pi-extensions", `${name}.mjs`);
-  if (!fs.existsSync(file)) throw new Error(`pi-harness: ${file} does not exist. Run \`node esbuild.mjs\` first.`);
+  if (!fs.existsSync(file)) throw new Error(`pi-harness: ${file} does not exist. Run \`npm run build\` first.`);
+  if (!isDevelopmentBuild(file)) {
+    throw new Error(
+      `pi-harness: ${file} is a production build (npm run build:prod or npm run package), which has no test hooks. ` +
+        "Run `npm run build` first.",
+    );
+  }
   return file;
+}
+
+/** esbuild.mjs links a source map in development builds only (`sourcemap: production ? false : "linked"`). */
+export function isDevelopmentBuild(file: string): boolean {
+  const size = fs.statSync(file).size;
+  const fd = fs.openSync(file, "r");
+  try {
+    const tail = Buffer.alloc(Math.min(size, 512));
+    fs.readSync(fd, tail, 0, tail.length, size - tail.length);
+    return tail.toString("utf8").includes(`//# sourceMappingURL=${path.basename(file)}.map`);
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 /** The stdio MCP test server (test/mocks/fake-mcp.mjs). */
@@ -221,7 +244,10 @@ export interface PiSandbox {
   agentDir: string;
   cwd: string;
   home: string;
-  /** Environment to spawn Pi with (hermetic: no proxy variables, no real HOME, no provider keys). */
+  /**
+   * Environment to spawn Pi with (hermetic: no real HOME, no provider keys). Every proxy variable points at a closed
+   * local port, so nothing but localhost (the mock servers) can be reached: a request that would go out fails.
+   */
   env: NodeJS.ProcessEnv;
   /** Writes a file inside the workspace and returns its absolute path. */
   writeFile(relativePath: string, content: string): string;
@@ -278,6 +304,19 @@ const PASSTHROUGH_ENV = [
   "WINDIR",
 ];
 
+/**
+ * Blocks the network for Pi and what it starts, except localhost: Pi's HTTP client (undici's EnvHttpProxyAgent) and
+ * tools such as curl send every other request to this proxy, and nothing listens on port 9 (discard).
+ */
+export const OFFLINE_PROXY_ENV: Readonly<Record<string, string>> = {
+  HTTP_PROXY: "http://127.0.0.1:9",
+  HTTPS_PROXY: "http://127.0.0.1:9",
+  http_proxy: "http://127.0.0.1:9",
+  https_proxy: "http://127.0.0.1:9",
+  NO_PROXY: "127.0.0.1,localhost,::1",
+  no_proxy: "127.0.0.1,localhost,::1",
+};
+
 export function createPiSandbox(options: PiSandboxOptions = {}): PiSandbox {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pia-e2e-")));
   const agentDir = path.join(root, "agent");
@@ -323,7 +362,7 @@ export function createPiSandbox(options: PiSandboxOptions = {}): PiSandbox {
     PI_OFFLINE: "1",
     PI_SKIP_VERSION_CHECK: "1",
     PI_TELEMETRY: "0",
-    NO_PROXY: "127.0.0.1,localhost",
+    ...OFFLINE_PROXY_ENV,
     TERM: "dumb",
   });
   for (const [key, value] of Object.entries(options.env ?? {})) {

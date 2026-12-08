@@ -53,7 +53,9 @@ export async function api(): Promise<PiAtelierTestApi> {
   throw new Error(
     reason
       ? `Pi Atelier failed to activate:\n${reason}`
-      : "the extension did not return its test API (is PIA_TEST_API=1 set, and is dist/extension.js current?)",
+      : "the extension did not return its test API. Is PIA_TEST_API=1 set, and is dist/extension.js a current " +
+          "development build? A production build (npm run build:prod, npm run package) has no test API: run " +
+          "`npm run build` first.",
   );
 }
 
