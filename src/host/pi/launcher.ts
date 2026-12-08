@@ -159,7 +159,54 @@ function getVarKey(env: Record<string, string>, key: string, caseInsensitive: bo
   return Object.keys(env).find((k) => k.toUpperCase() === key.toUpperCase());
 }
 
-/** process env ← login-shell env ← settings env ← launch env (later layers win). Windows keys are case-insensitive. */
+/**
+ * Whether a PATH entry names one folder whatever the working directory is. Pi runs in the repository, so an empty or
+ * relative entry (`.`, `node_modules/.bin`) would let the repository's own `node`, `ls` or `git` run instead of the
+ * user's, in every mode (security audit 2026-12-08, S-3). Windows: a drive path or a share (`\\server\share`), quotes
+ * allowed; `C:foo` and `\foo` depend on the current drive or folder.
+ */
+function isAbsolutePathEntry(entry: string, windows: boolean): boolean {
+  if (!windows) return entry.startsWith("/");
+  const bare = entry.trim().replace(/^"(.*)"$/, "$1");
+  return /^[A-Za-z]:[\\/]/.test(bare) || /^[\\/]{2}[^\\/]/.test(bare);
+}
+
+/**
+ * The PATH Pi gets: absolute entries only, in their order. `~` and `~/…` become the home folder (bash expands them in
+ * PATH; `env` and `spawn` would look for a folder named `~` in the repository). Then `append`, for each folder not yet
+ * there. Undefined when nothing is left: an empty PATH means "the current folder" to `execvp`.
+ */
+export function cleanPathValue(
+  value: string | undefined,
+  options: { platform: NodeJS.Platform; home?: string | undefined; append?: readonly string[] },
+): string | undefined {
+  const windows = options.platform === "win32";
+  const delimiter = windows ? ";" : ":";
+  const home = options.home?.startsWith("/") ? options.home.replace(/\/+$/, "") : undefined;
+  const entries: string[] = [];
+  for (const raw of (value ?? "").split(delimiter)) {
+    let entry = raw;
+    if (!windows && (entry === "~" || entry.startsWith("~/"))) {
+      if (!home) continue;
+      entry = home + entry.slice(1);
+    }
+    if (entry.length > 0 && isAbsolutePathEntry(entry, windows)) entries.push(entry);
+  }
+  const normalize = (dir: string) => (windows ? dir.toLowerCase().replace(/[\\/]+$/, "") : dir.replace(/\/+$/, ""));
+  const present = new Set(entries.map(normalize));
+  for (const dir of options.append ?? []) {
+    if (dir && isAbsolutePathEntry(dir, windows) && !present.has(normalize(dir))) {
+      entries.push(dir);
+      present.add(normalize(dir));
+    }
+  }
+  return entries.length > 0 ? entries.join(delimiter) : undefined;
+}
+
+/**
+ * process env ← login-shell env ← settings env ← launch env (later layers win). Windows keys are case-insensitive.
+ * PATH keeps only absolute folders (`cleanPathValue`), then gets `appendPath`.
+ */
 export function mergeEnvironment(layers: EnvironmentLayers): Record<string, string> {
   const ci = layers.platform === "win32";
   const env: Record<string, string> = {};
@@ -169,22 +216,18 @@ export function mergeEnvironment(layers: EnvironmentLayers): Record<string, stri
   for (const [key, value] of Object.entries(layers.shellEnv ?? {})) {
     if (!isHostOnly(key)) setVar(env, key, value, ci);
   }
-  if (layers.appendPath && layers.appendPath.length > 0) {
-    const delimiter = ci ? ";" : ":";
-    const pathKey = getVarKey(env, "PATH", ci) ?? "PATH";
-    const entries = (env[pathKey] ?? "").split(delimiter).filter((entry) => entry.length > 0);
-    const normalize = (dir: string) => (ci ? dir.toLowerCase().replace(/[\\/]+$/, "") : dir.replace(/\/+$/, ""));
-    const present = new Set(entries.map(normalize));
-    for (const dir of layers.appendPath) {
-      if (dir && !present.has(normalize(dir))) {
-        entries.push(dir);
-        present.add(normalize(dir));
-      }
-    }
-    env[pathKey] = entries.join(delimiter);
-  }
   for (const [key, value] of Object.entries(layers.settingsEnv ?? {})) setVar(env, key, value, ci);
   for (const [key, value] of Object.entries(layers.launchEnv ?? {})) setVar(env, key, value, ci);
+  const pathKey = getVarKey(env, "PATH", ci);
+  if (pathKey !== undefined || (layers.appendPath?.length ?? 0) > 0) {
+    const cleaned = cleanPathValue(pathKey === undefined ? undefined : env[pathKey], {
+      platform: layers.platform,
+      home: ci ? undefined : env.HOME,
+      append: layers.appendPath ?? [],
+    });
+    if (pathKey !== undefined) delete env[pathKey];
+    if (cleaned !== undefined) env[pathKey ?? "PATH"] = cleaned;
+  }
   return env;
 }
 

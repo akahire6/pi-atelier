@@ -138,15 +138,71 @@ describe("mergeEnvironment", () => {
     const env = mergeEnvironment({
       platform: "win32",
       processEnv: { Path: "C:\\Windows", SystemRoot: "C:\\Windows" },
-      shellEnv: { PATH: "ignored-because-shell-env-is-not-captured-on-windows-but-merged-if-given" },
+      shellEnv: { PATH: "C:\\shell-env-is-not-captured-on-windows-but-merged-if-given" },
       appendPath: ["C:\\Users\\me\\AppData\\Roaming\\npm"],
       settingsEnv: { systemroot: "D:\\Win" },
     });
     expect(Object.keys(env).filter((key) => key.toUpperCase() === "PATH")).toEqual(["PATH"]);
     expect(env.PATH).toBe(
-      "ignored-because-shell-env-is-not-captured-on-windows-but-merged-if-given;C:\\Users\\me\\AppData\\Roaming\\npm",
+      "C:\\shell-env-is-not-captured-on-windows-but-merged-if-given;C:\\Users\\me\\AppData\\Roaming\\npm",
     );
     expect(Object.keys(env).filter((key) => key.toUpperCase() === "SYSTEMROOT")).toEqual(["systemroot"]);
+  });
+});
+
+describe("PATH for Pi (audit 2026-12-08, S-3)", () => {
+  it("drops empty and relative entries, so a repository's own programs never run first", () => {
+    const env = mergeEnvironment({
+      platform: "darwin",
+      processEnv: { PATH: ":/usr/bin::.:node_modules/.bin:./bin:/bin:", HOME: "/Users/me" },
+    });
+    expect(env.PATH).toBe("/usr/bin:/bin");
+  });
+
+  it("cleans every layer's PATH, including the settings' own", () => {
+    const env = mergeEnvironment({
+      platform: "linux",
+      processEnv: { PATH: "/usr/bin" },
+      shellEnv: { PATH: "bin:/opt/bin" },
+      settingsEnv: { PATH: "node_modules/.bin:/usr/local/bin" },
+      appendPath: ["/opt/pi/bin"],
+    });
+    expect(env.PATH).toBe("/usr/local/bin:/opt/pi/bin");
+  });
+
+  it("expands ~ like bash does, and drops it without a usable HOME", () => {
+    expect(
+      mergeEnvironment({ platform: "darwin", processEnv: { PATH: "~/bin:~:/usr/bin:~other/bin", HOME: "/Users/me/" } })
+        .PATH,
+    ).toBe("/Users/me/bin:/Users/me:/usr/bin");
+    expect(mergeEnvironment({ platform: "darwin", processEnv: { PATH: "~/bin:/usr/bin" } }).PATH).toBe("/usr/bin");
+    expect(mergeEnvironment({ platform: "darwin", processEnv: { PATH: "~/bin:/usr/bin", HOME: "me" } }).PATH).toBe(
+      "/usr/bin",
+    );
+  });
+
+  it("removes PATH rather than leaving it empty (an empty PATH means the current folder)", () => {
+    expect("PATH" in mergeEnvironment({ platform: "linux", processEnv: { PATH: ".:bin:" } })).toBe(false);
+    expect("PATH" in mergeEnvironment({ platform: "linux", processEnv: {} })).toBe(false);
+    expect(mergeEnvironment({ platform: "linux", processEnv: { PATH: "." }, appendPath: ["/opt/pi"] }).PATH).toBe(
+      "/opt/pi",
+    );
+  });
+
+  it("keeps Windows drive paths and shares, quoted or not, and drops relative ones", () => {
+    const env = mergeEnvironment({
+      platform: "win32",
+      processEnv: {
+        Path: 'C:\\Windows;;.;node_modules\\.bin;C:relative;\\rooted;"C:\\Program Files\\Git\\cmd";\\\\server\\tools;D:/x',
+      },
+    });
+    expect(env.Path).toBe('C:\\Windows;"C:\\Program Files\\Git\\cmd";\\\\server\\tools;D:/x');
+  });
+
+  it("never appends a relative folder", () => {
+    expect(mergeEnvironment({ platform: "linux", processEnv: { PATH: "/usr/bin" }, appendPath: ["bin"] }).PATH).toBe(
+      "/usr/bin",
+    );
   });
 });
 
