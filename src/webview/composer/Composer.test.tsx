@@ -595,6 +595,7 @@ describe("tray", () => {
           kind: "file",
           label: "session.ts",
           path: "src/session.ts",
+          estTokens: 2100,
           state: "suggested",
           origin: "auto",
           inline: false,
@@ -612,6 +613,11 @@ describe("tray", () => {
     });
     const chips = view.container.querySelectorAll(".pia-chip");
     expect(chips).toHaveLength(2);
+    // The tooltip's facts (tokens, suggested) are the control's description for screen readers too.
+    const main = chips[0]?.querySelector(".pia-chip__main");
+    const description = document.getElementById(main?.getAttribute("aria-describedby") ?? "");
+    expect(description?.textContent).toContain("≈2.1K tokens");
+    expect(description?.textContent).toContain("Suggested: not sent unless you add it");
     expect(chips[0]?.classList.contains("is-suggested")).toBe(true);
     expect(chips[1]?.classList.contains("is-warning")).toBe(true);
     act(() => chips[0]?.querySelector<HTMLButtonElement>(".pia-chip__main")?.click());

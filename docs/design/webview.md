@@ -433,7 +433,8 @@ the card is **Plan ready** with **Execute (ask)** as the primary button and the 
   number of suggestions is announced politely when the list changes. While a new search runs, the previous results
   stay visible but Enter and Tab pick nothing (and send nothing): an item for an older query is never inserted.
 - **Attachment tray** (`snapshot.tray`, host-owned): chips with state `on` are sent with the next message; `suggested`
-  chips are dimmed with a `+` and turn on when clicked (`attach.set`). Each chip shows `≈estTokens` in its tooltip.
+  chips are dimmed with a `+` and turn on when clicked (`attach.set`). Each chip shows `≈estTokens` in its tooltip,
+  and the same text is the chip control's `aria-describedby` (a tooltip is not read).
   The active file arrives as a suggestion; a selection arrives `on` (origin `auto`) unless it is large, in which case
   the host demotes it to a suggestion. `×` removes (`attach.remove`).
 - **Images**: paste, or drop while holding Shift, sends `attach.addImage` (PNG / JPEG / GIF / WebP, at most 10 MB).
@@ -461,6 +462,7 @@ the card is **Plan ready** with **Execute (ask)** as the primary button and the 
 - **Speed**: `run.tokPerSec` with "≈" when `run.perfEstimated`; `run.ttftMs` as TTFT.
 - **Health dot** from `model.health`: ok / down / loading / auth failed / unknown, with a tooltip.
 - **Stall hint**: when `run.stalledSince` is set, "No response for 30 s. The local server may be busy." with a stop button.
+  Its seconds tick, so it is not a live region; the stall is announced once, politely.
 - **Context meter**: always visible when `context` is not null and usage ≥ `config.meterThreshold` (default 0).
   `tokens === null` (right after compaction) shows "—". Its popover has the numbers, "Compact now" (`compact`) and the
   auto-compaction toggle (`autoCompact.set`). Color shifts at 70 % and 90 %.
@@ -543,7 +545,8 @@ l10n.t({ message: "Ask", comment: ["Name of an approval mode"] });
 
 ## 14. Accessibility
 
-- The transcript is `role="feed"`; each message is an `article` with an accessible name (who, when).
+- The transcript is `role="feed"`; each message is an `article` with an accessible name (who, when). The feed is
+  `aria-busy` only while older messages are being added, not for a whole run.
 - Streaming text is **not** a live region. A separate visually hidden `aria-live="polite"` region announces coarse
   events (run started, tool started, finished); approval requests and blocking dialogs use `aria-live="assertive"`.
 - Everything reachable by hover is reachable by focus (`:focus-within` shows the same controls). Messages use a roving

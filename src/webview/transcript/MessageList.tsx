@@ -61,7 +61,6 @@ export function MessageList() {
   const platform = usePlatform();
   const rows = useSnapshot((s) => s.rows);
   const page = useSnapshot((s) => s.page);
-  const busy = useSnapshot((s) => s.run.phase !== "idle");
   const epoch = useChat((s) => s.snapshotEpoch);
   const incognito = useChat((s) => s.host.incognito);
   const config = useConfig();
@@ -410,7 +409,8 @@ export function MessageList() {
               className="pia-transcript__feed"
               role="feed"
               aria-label={l10n.t("Messages")}
-              aria-busy={busy}
+              // Only while older messages are being added (the feed pattern); a run streams into one article.
+              aria-busy={loading}
               onFocus={onFeedFocus}
               onKeyDown={onFeedKeyDown}
             >

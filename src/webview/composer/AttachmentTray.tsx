@@ -1,10 +1,11 @@
 // The attachment tray (design §9): chips from `snapshot.tray`, which the host owns. `on` chips go with the next
 // message (× removes them); `suggested` chips are dimmed with a `+` and turn on when clicked. Every chip shows its
-// estimated token cost in the tooltip, because context is scarce on local models.
+// estimated token cost in the tooltip, because context is scarce on local models; the same text is the chip's
+// description for screen readers (`aria-describedby`), since a tooltip is not read.
 
 import type { AttachmentVM } from "@shared/protocol/viewmodel";
 import * as l10n from "@vscode/l10n";
-import { memo } from "react";
+import { memo, useId } from "react";
 import { useFormat, useRequest, useSend, useSnapshot } from "../platform";
 import { Codicon, cx, IconButton, Tooltip } from "../ui";
 import { attachmentIcon } from "./labels";
@@ -30,12 +31,15 @@ const Chip = memo(function Chip({ chip, noVision }: { chip: AttachmentVM; noVisi
   const suggested = chip.state === "suggested";
   const warn = noVision && chip.kind === "image";
   const remove = () => void request({ kind: "attach.remove", id: chip.id }).catch(() => {});
+  const descriptionId = useId();
+  const description = chipTooltip(chip, tokens, warn);
 
   const main = suggested ? (
     <button
       type="button"
       className="pia-chip__main"
       aria-label={l10n.t("Add {0} to the message", chip.label)}
+      aria-describedby={descriptionId}
       onClick={() => void request({ kind: "attach.set", id: chip.id, state: "on" }).catch(() => {})}
     >
       <Codicon name="add" />
@@ -47,6 +51,7 @@ const Chip = memo(function Chip({ chip, noVision }: { chip: AttachmentVM; noVisi
       type="button"
       className="pia-chip__main"
       aria-label={l10n.t("Open {0}", chip.detail ?? chip.label)}
+      aria-describedby={descriptionId}
       onClick={() =>
         send({
           kind: "open.file",
@@ -71,7 +76,10 @@ const Chip = memo(function Chip({ chip, noVision }: { chip: AttachmentVM; noVisi
       data-kind={chip.kind}
       data-state={chip.state}
     >
-      <Tooltip content={<span className="pia-chip__tooltip">{chipTooltip(chip, tokens, warn)}</span>}>{main}</Tooltip>
+      <Tooltip content={<span className="pia-chip__tooltip">{description}</span>}>{main}</Tooltip>
+      <span id={descriptionId} className="pia-sr-only">
+        {description}
+      </span>
       <IconButton
         icon="close"
         className="pia-chip__remove"

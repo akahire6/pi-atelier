@@ -93,6 +93,19 @@ describe("App smoke test", () => {
     expect(host.lastIntent("process.restart")).toBeDefined();
   });
 
+  it("says once that the model went quiet (the stall hint's seconds are not a live region)", async () => {
+    const { container, platform } = mount(
+      readySnapshot("c", { run: { phase: "generating", since: 0, startedAt: 0, stalledSince: 1 } }),
+    );
+    expect(container.querySelector(".pia-footer__hint")?.textContent).toContain("The local server may be busy.");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    expect(platform.announcer.store.getState().polite).toBe(
+      "No response from the model for a while. The local server may be busy.",
+    );
+  });
+
   // Correctness review F5: another extension's /pia blocks the chat instead of restarting Pi forever.
   it("explains a /pia conflict on the blocking panel and offers a restart", () => {
     const { container, host } = mount(

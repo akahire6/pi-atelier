@@ -395,9 +395,18 @@ describe("feed semantics", () => {
     expect(now.at(-1)?.tabIndex).toBe(-1);
   });
 
-  it("marks the feed busy while a run is in progress", () => {
-    const view = mount(readySnapshot("t", { rows: rows20(), run: { phase: "generating", since: 0, startedAt: 0 } }));
-    expect(view.container.querySelector('[role="feed"]')?.getAttribute("aria-busy")).toBe("true");
+  it("marks the feed busy only while older messages load, not for a whole run", () => {
+    const view = mount(
+      readySnapshot("t", {
+        rows: rows20(),
+        run: { phase: "generating", since: 0, startedAt: 0 },
+        page: { hasMoreBefore: true, hiddenBefore: 40 },
+      }),
+    );
+    const feed = () => view.container.querySelector('[role="feed"]');
+    expect(feed()?.getAttribute("aria-busy")).toBe("false");
+    act(() => FakeIntersectionObserver.instances[0]?.trigger(true));
+    expect(feed()?.getAttribute("aria-busy")).toBe("true");
   });
 
   it("shows an empty state without rows", () => {

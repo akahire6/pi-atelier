@@ -97,5 +97,6 @@
   "What you see here may be out of date.": "表示内容が古い可能性があります。",
   "Your message was replaced. The previous text was kept.": "メッセージが置き換えられました。以前のテキストは保存してあります。",
   "Incognito": "シークレット",
-  "Nothing from this chat is saved on this device. Closing the tab or reloading the window ends it for good.": "このチャットの内容はこのデバイスに保存されません。タブを閉じるかウィンドウを再読み込みすると、完全に終了します。"
+  "Nothing from this chat is saved on this device. Closing the tab or reloading the window ends it for good.": "このチャットの内容はこのデバイスに保存されません。タブを閉じるかウィンドウを再読み込みすると、完全に終了します。",
+  "No response from the model for a while. The local server may be busy.": "しばらくモデルから応答がありません。ローカルサーバーが処理中の可能性があります。"
 }

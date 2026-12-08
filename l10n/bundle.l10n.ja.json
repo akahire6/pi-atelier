@@ -678,6 +678,7 @@
   "No Pi sessions for this workspace yet.": "このワークスペースの Pi セッションはまだありません。",
   "No refusal text was recorded.": "拒否文は記録されていません。",
   "No response for {0}. The local server may be busy.": "{0} 応答がありません。ローカルサーバーが処理中の可能性があります。",
+  "No response from the model for a while. The local server may be busy.": "しばらくモデルから応答がありません。ローカルサーバーが処理中の可能性があります。",
   "No result was recorded for this call.": "この呼び出しの結果は記録されていません。",
   "No result yet.": "まだ結果がありません。",
   "No result: the run was stopped before the tool finished.": "結果なし: ツールの完了前に実行が停止されました。",

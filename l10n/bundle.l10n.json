@@ -773,6 +773,7 @@
   "No Pi sessions for this workspace yet.": "No Pi sessions for this workspace yet.",
   "No refusal text was recorded.": "No refusal text was recorded.",
   "No response for {0}. The local server may be busy.": "No response for {0}. The local server may be busy.",
+  "No response from the model for a while. The local server may be busy.": "No response from the model for a while. The local server may be busy.",
   "No result was recorded for this call.": "No result was recorded for this call.",
   "No result yet.": "No result yet.",
   "No result: the run was stopped before the tool finished.": "No result: the run was stopped before the tool finished.",

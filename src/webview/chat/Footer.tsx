@@ -4,9 +4,10 @@
 
 import type { RunVM } from "@shared/protocol/viewmodel";
 import * as l10n from "@vscode/l10n";
+import { useEffect } from "react";
 import { StatusStrip } from "../approval/ApprovalDock";
 import { ContextMeter } from "../composer/Composer";
-import { useConfig, useFormat, useNow, useSend, useShallow, useSnapshot } from "../platform";
+import { useAnnounce, useConfig, useFormat, useNow, useSend, useShallow, useSnapshot } from "../platform";
 import { Button, Codicon, Spinner } from "../ui";
 import { phaseIcon, phaseLabel } from "./phase";
 
@@ -57,6 +58,11 @@ function Perf({ run }: { run: RunVM }) {
 function StallHint({ since, now }: { since: number; now: number }) {
   const send = useSend();
   const format = useFormat();
+  const announce = useAnnounce();
+  // The hint's seconds tick, so it is not a live region: say once that the model went quiet.
+  useEffect(() => {
+    announce(l10n.t("No response from the model for a while. The local server may be busy."));
+  }, [since, announce]);
   return (
     <div className="pia-footer__hint" data-tone="warning">
       <Codicon name="watch" />
