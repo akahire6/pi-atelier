@@ -406,6 +406,11 @@ export interface SettingsIntentMap {
   // Proposals
   "proposal.apply": { req: { proposalId: string }; res: { result: ApplyResult } };
   "proposal.discard": { req: { proposalId: string }; res: Record<string, never> };
+  /**
+   * Discards every pending proposal after the host's modal confirmation. `drafts`: how many edits the view holds
+   * (counted in the question; the view drops them when this succeeds). Fails with `cancelled` when declined.
+   */
+  "proposal.discardAll": { req: { drafts?: number }; res: Record<string, never> };
   /** Open the proposal as a native diff editor. */
   "proposal.openDiff": { req: { proposalId: string }; res: Record<string, never> };
 

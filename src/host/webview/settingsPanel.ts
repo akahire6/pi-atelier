@@ -29,6 +29,7 @@ import type { McpServicesApi } from "../services/mcp/vscode";
 import type { ModelServicesApi } from "../services/models/vscode";
 import {
   type CheckpointsPort,
+  type DestructiveAction,
   type SettingsConfigPort,
   SettingsController,
   type SettingsResult,
@@ -72,6 +73,7 @@ const INTENT_NAMES: Record<SettingsIntentName, true> = {
   "mcp.setSecret": true,
   "proposal.apply": true,
   "proposal.discard": true,
+  "proposal.discardAll": true,
   "proposal.openDiff": true,
   "web.update": true,
   "web.setKey": true,
@@ -434,6 +436,38 @@ export interface SettingsActivation {
   disposables: vscode.Disposable[];
 }
 
+/** The modal's question and its confirming button for an action that cannot be undone. */
+function destructiveQuestion(action: DestructiveAction): { message: string; button: string } {
+  switch (action.kind) {
+    case "clear-checkpoints":
+      return {
+        message: vscode.l10n.t("Delete the checkpoints of every chat? No chat can restore code from them afterwards."),
+        button: vscode.l10n.t("Delete Checkpoints"),
+      };
+    case "remove-endpoint":
+      return {
+        message: vscode.l10n.t("Remove the model server {0} from the list?", action.origin),
+        button: vscode.l10n.t("Remove"),
+      };
+    case "delete-key":
+      return {
+        message: vscode.l10n.t(
+          "Delete the API key for {0} from VS Code's secret storage? It cannot be shown again.",
+          action.what,
+        ),
+        button: vscode.l10n.t("Delete Key"),
+      };
+    case "discard-changes":
+      return {
+        message:
+          action.count === 1
+            ? vscode.l10n.t("Discard 1 unsaved change?")
+            : vscode.l10n.t("Discard {0} unsaved changes?", action.count),
+        button: vscode.l10n.t("Discard"),
+      };
+  }
+}
+
 /** Workspace state under the same key prefix the chat sessions use (`piAtelier.approval.rules.v1`). */
 function prefixedStore(memento: vscode.Memento, prefix: string): KeyValueStore {
   return {
@@ -486,6 +520,15 @@ export function activateSettingsPanel(
         change,
       );
       return choice === change;
+    },
+    confirmDestructive: async (action) => {
+      const { message, button } = destructiveQuestion(action);
+      const choice = await showWarningMessage(
+        message,
+        { modal: true, detail: vscode.l10n.t("This cannot be undone.") },
+        button,
+      );
+      return choice === button;
     },
     locale: vscode.env.language,
     models,

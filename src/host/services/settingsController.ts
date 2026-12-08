@@ -120,6 +120,17 @@ export interface CheckpointsPort {
   clear(): Promise<number>;
 }
 
+/** Something the settings view cannot undo, which the host confirms in a modal first. */
+export type DestructiveAction =
+  /** Every chat's checkpoints: no chat can restore code after this. */
+  | { kind: "clear-checkpoints" }
+  /** A saved model server address (`piAtelier.local.endpoints`). */
+  | { kind: "remove-endpoint"; origin: string }
+  /** A key in VS Code's secret storage, which is never shown again. `what`: the endpoint or the provider. */
+  | { kind: "delete-key"; what: string }
+  /** Every change waiting in the settings view (proposals and edits). */
+  | { kind: "discard-changes"; count: number };
+
 /** A settings change the host confirms in a modal before making it (security audit B-7). */
 export interface PrivilegedChange {
   /** The `piAtelier.*` setting. */
@@ -137,6 +148,8 @@ export interface SettingsControllerDeps {
    * the default mode (I-1). Without it those changes are refused.
    */
   confirmPrivileged?(changes: readonly PrivilegedChange[]): Promise<boolean>;
+  /** Asks in a modal before an action that cannot be undone. Without it those actions are refused. */
+  confirmDestructive?(action: DestructiveAction): Promise<boolean>;
   /** VS Code display language. */
   locale: string;
   models: ModelsPort;
@@ -682,6 +695,9 @@ export class SettingsController {
       }
       case "models.removeEndpoint": {
         if (!isNonEmptyString(req.origin)) return fail("invalid-input", "origin");
+        if (!(await this.confirmedDestructive({ kind: "remove-endpoint", origin: req.origin }))) {
+          return fail("cancelled");
+        }
         const key = endpointKey(req.origin) ?? req.origin;
         const saved = stringList(this.deps.config.get(SETTINGS_KEYS.endpoints));
         const kept = saved.filter((entry) => (endpointKey(entry) ?? entry) !== key);
@@ -699,6 +715,7 @@ export class SettingsController {
       }
       case "models.clearEndpointKey": {
         if (!isNonEmptyString(req.origin)) return fail("invalid-input", "origin");
+        if (!(await this.confirmedDestructive({ kind: "delete-key", what: req.origin }))) return fail("cancelled");
         const endpoint = await this.deps.models.clearEndpointKey(req.origin);
         this.invalidate(["models"]);
         return endpoint ? ok({ endpoint }) : fail("not-found");
@@ -757,6 +774,21 @@ export class SettingsController {
         this.invalidate(["proposals", ...this.sectionsFor(entry.proposal.target.kind)]);
         return ok(EMPTY);
       }
+      case "proposal.discardAll": {
+        // `drafts`: edits that live only in the view; they are dropped there once the host agreed.
+        const drafts = isPositiveInt(req.drafts) ? req.drafts : 0;
+        const count = this.pending.length + drafts;
+        if (count === 0) return ok(EMPTY);
+        if (!(await this.confirmedDestructive({ kind: "discard-changes", count }))) return fail("cancelled");
+        const dropped = this.pending.splice(0);
+        for (const entry of dropped) if (isMcpProposal(entry.proposal)) this.deps.mcp.discard(entry.proposal);
+        if (dropped.length > 0) this.deps.logger.info(`[settings] discarded ${dropped.length} proposed change(s)`);
+        this.invalidate([
+          "proposals",
+          ...new Set(dropped.flatMap((entry) => this.sectionsFor(entry.proposal.target.kind))),
+        ]);
+        return ok(EMPTY);
+      }
       case "proposal.openDiff": {
         const entry = this.pending.find((p) => p.proposal.id === req.proposalId);
         if (!entry) return fail("not-found");
@@ -777,6 +809,7 @@ export class SettingsController {
       }
       case "web.clearKey": {
         if (!isWebProvider(req.provider)) return fail("invalid-input", "provider");
+        if (!(await this.confirmedDestructive({ kind: "delete-key", what: req.provider }))) return fail("cancelled");
         await this.deps.web.clearKey(req.provider);
         this.invalidate(["web"]);
         return ok(EMPTY);
@@ -836,6 +869,7 @@ export class SettingsController {
         return this.updateAdvanced(req);
       case "advanced.clearCheckpoints": {
         if (!this.deps.checkpoints) return fail("read-only", "checkpoints are not available");
+        if (!(await this.confirmedDestructive({ kind: "clear-checkpoints" }))) return fail("cancelled");
         const bytesFreed = await this.deps.checkpoints.clear();
         this.deps.logger.info(`[settings] cleared checkpoints (${bytesFreed} bytes)`);
         this.invalidate(["advanced"]);
@@ -1177,6 +1211,13 @@ export class SettingsController {
     for (const [key, value] of updates) await this.deps.config.update(key, value);
     this.invalidate(["web"]);
     return ok(EMPTY);
+  }
+
+  /** True when the user confirmed an action that cannot be undone in the host's modal. */
+  private async confirmedDestructive(action: DestructiveAction): Promise<boolean> {
+    const answer = (await this.deps.confirmDestructive?.(action)) ?? false;
+    this.deps.logger.info(`[settings] ${answer ? "confirmed" : "declined"}: ${action.kind}`);
+    return answer;
   }
 
   /** True when there is nothing to confirm, or the user confirmed in the host's modal (audit B-7). */

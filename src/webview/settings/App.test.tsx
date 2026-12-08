@@ -120,7 +120,20 @@ describe("unsaved changes", () => {
     expect(view.text()).toContain("2 unsaved changes");
     click(view.button("Discard"));
     await view.settle();
+    // The host asks first (a modal); the edits stay until it agreed.
+    expect(view.host.lastIntent("proposal.discardAll")?.payload).toEqual({ drafts: 1 });
+    expect(view.client.store.getState().drafts).toMatchObject({ defaultModel: "gpu-box/gemma-3-27b" });
+    await view.reply("proposal.discardAll", {});
     expect(view.client.store.getState().drafts).toEqual({ models: {}, mcp: {} });
-    expect(view.host.lastIntent("proposal.discard")?.payload).toEqual({ proposalId: "p1" });
+  });
+
+  it("keeps everything when the host's confirmation is cancelled", async () => {
+    const snapshot = fullSnapshot();
+    snapshot.proposals = [pending("p1")];
+    const view = mount(snapshot, { drafts: { models: {}, defaultModel: "gpu-box/gemma-3-27b", mcp: {} } });
+    click(view.button("Discard"));
+    await view.settle();
+    await view.fail("proposal.discardAll", { code: "cancelled" });
+    expect(view.client.store.getState().drafts).toMatchObject({ defaultModel: "gpu-box/gemma-3-27b" });
   });
 });

@@ -82,7 +82,7 @@ export function ProposalsBar() {
             <Button variant="primary" busy={saving} disabled={saving} onClick={() => void saveAll(client)}>
               {l10n.t("Review diff and save")}
             </Button>
-            <Button disabled={saving} onClick={() => void discardAll(client)}>
+            <Button variant="danger" disabled={saving} onClick={() => void discardAll(client)}>
               {l10n.t("Discard")}
             </Button>
           </>

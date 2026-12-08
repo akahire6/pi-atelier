@@ -15,6 +15,7 @@ import type { KeyValueStore } from "../ports";
 import type { ConfigFileSnapshot } from "./config/apply";
 import type { McpIntentName } from "./mcp/intents";
 import {
+  type DestructiveAction,
   isKeyReference,
   type McpPort,
   type ModelsPort,
@@ -249,6 +250,8 @@ interface Harness {
   opened: string[];
   /** What the host's modal was asked, and what it answers (security audit B-7). */
   confirmations: PrivilegedChange[][];
+  /** Actions that cannot be undone, as the host's modal was asked about them. */
+  destructive: DestructiveAction[];
   answer: { value: boolean };
 }
 
@@ -294,10 +297,15 @@ function setup(): Harness {
   const log = (level: string) => (message: string) => logs.push(`${level} ${message}`);
   const opened: string[] = [];
   const confirmations: PrivilegedChange[][] = [];
+  const destructive: DestructiveAction[] = [];
   const answer = { value: true };
   const deps: SettingsControllerDeps = {
     confirmPrivileged: async (changes) => {
       confirmations.push([...changes]);
+      return answer.value;
+    },
+    confirmDestructive: async (action) => {
+      destructive.push(action);
       return answer.value;
     },
     logger: { debug: log("debug"), info: log("info"), warn: log("warn"), error: log("error") },
@@ -343,6 +351,7 @@ function setup(): Harness {
     deps,
     opened,
     confirmations,
+    destructive,
     answer,
   };
 }
@@ -674,6 +683,83 @@ describe("errors become codes", () => {
       ok: false,
       error: { code: "invalid-input" },
     });
+  });
+});
+
+describe("actions that cannot be undone ask in the host's modal first", () => {
+  beforeEach(() => {
+    h = setup();
+  });
+  const call = (name: string, payload: Record<string, unknown> = {}) => h.controller.handle(name as never, payload);
+
+  it("keys, endpoints and checkpoints stay when the user cancels", async () => {
+    const cleared: number[] = [];
+    const controller = new SettingsController({
+      ...h.deps,
+      checkpoints: {
+        usage: async () => ({ bytesUsed: 10, limitBytes: 100, retentionDays: 7 }),
+        clear: async () => {
+          cleared.push(1);
+          return 10;
+        },
+      },
+    });
+    h.answer.value = false;
+    const before = new Map(h.config);
+    for (const [name, payload] of [
+      ["models.clearEndpointKey", { origin: "http://127.0.0.1:8002" }],
+      ["web.clearKey", { provider: "brave" }],
+      ["models.removeEndpoint", { origin: "http://127.0.0.1:8002" }],
+      ["advanced.clearCheckpoints", {}],
+    ] as const) {
+      expect(await controller.handle(name as never, payload), name).toMatchObject({
+        ok: false,
+        error: { code: "cancelled" },
+      });
+    }
+    expect(h.destructive.map((a) => a.kind)).toEqual([
+      "delete-key",
+      "delete-key",
+      "remove-endpoint",
+      "clear-checkpoints",
+    ]);
+    expect(h.models.clearEndpointKey).not.toHaveBeenCalled();
+    expect(h.web.clearKey).not.toHaveBeenCalled();
+    expect(cleared).toEqual([]);
+    expect(new Map(h.config)).toEqual(before);
+    h.answer.value = true;
+    expect(await controller.handle("advanced.clearCheckpoints", {})).toMatchObject({
+      ok: true,
+      data: { bytesFreed: 10 },
+    });
+  });
+
+  it("discards every pending change at once only after confirmation", async () => {
+    await call("mcp.proposePreset", { presetId: "brave-search", keys: { BRAVE_API_KEY: "k" } });
+    await call("models.proposeRemove", { modelKey: MODEL.key });
+    h.answer.value = false;
+    expect(await call("proposal.discardAll", { drafts: 1 })).toMatchObject({ ok: false, error: { code: "cancelled" } });
+    expect(h.destructive.at(-1)).toEqual({ kind: "discard-changes", count: 3 });
+    expect(h.controller.pendingCount).toBe(2);
+    h.answer.value = true;
+    expect(await call("proposal.discardAll", {})).toMatchObject({ ok: true });
+    expect(h.controller.pendingCount).toBe(0);
+    // The MCP proposal's waiting key is dropped with it.
+    expect(h.mcp.discard).toHaveBeenCalledTimes(1);
+    // Nothing to discard: nothing to ask.
+    const asked = h.destructive.length;
+    expect(await call("proposal.discardAll", {})).toMatchObject({ ok: true });
+    expect(h.destructive.length).toBe(asked);
+  });
+
+  it("refuses them without a way to confirm", async () => {
+    const { confirmDestructive: _, ...rest } = h.deps;
+    const bare = new SettingsController(rest);
+    expect(await bare.handle("web.clearKey", { provider: "brave" })).toMatchObject({
+      ok: false,
+      error: { code: "cancelled" },
+    });
+    expect(h.web.clearKey).not.toHaveBeenCalled();
   });
 });
 

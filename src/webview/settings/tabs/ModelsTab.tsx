@@ -114,6 +114,7 @@ function EndpointRow({ endpoint }: { endpoint: EndpointVM }) {
         {endpoint.source === "user" && (
           <IconButton
             icon="trash"
+            variant="danger"
             label={l10n.t("Remove endpoint {0}", endpoint.origin)}
             onClick={() =>
               void run(`endpoint:${endpoint.origin}`, () =>
@@ -151,7 +152,7 @@ function EndpointKey({ endpoint }: { endpoint: EndpointVM }) {
         </Badge>
         <Button
           size="sm"
-          variant="ghost"
+          variant="danger"
           busy={busy}
           onClick={() =>
             void run(`key:${endpoint.origin}`, () =>

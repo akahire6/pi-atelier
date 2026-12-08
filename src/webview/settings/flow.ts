@@ -7,7 +7,7 @@ import * as l10n from "@vscode/l10n";
 import { useMemo } from "react";
 import { isSettingsRequestError, type SettingsClient, serverKey } from "./client";
 import { useClient, useRun } from "./context";
-import { currentDefaultKey, mcpDraftRequest, modelDraftChanges } from "./drafts";
+import { currentDefaultKey, draftCount, mcpDraftRequest, modelDraftChanges } from "./drafts";
 import { applyResultText, settingsErrorText } from "./labels";
 import { basename } from "./parts";
 
@@ -110,12 +110,19 @@ export async function saveAll(client: SettingsClient): Promise<void> {
 }
 
 /** Forgets every draft and pending proposal. */
+/**
+ * Drops every pending proposal and edit, once the host's modal confirmed it (nothing is dropped when the user
+ * cancels there).
+ */
 export async function discardAll(client: SettingsClient): Promise<void> {
+  const state = client.store.getState();
+  const drafts = draftCount(state.drafts, state.snapshot);
+  try {
+    await client.request("proposal.discardAll", { drafts });
+  } catch {
+    return;
+  }
   client.actions.clearDrafts();
-  const proposals = client.store.getState().snapshot?.proposals ?? [];
-  await Promise.all(
-    proposals.map((proposal) => client.request("proposal.discard", { proposalId: proposal.id }).catch(() => undefined)),
-  );
 }
 
 /**

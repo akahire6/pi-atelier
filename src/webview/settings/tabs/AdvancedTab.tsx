@@ -208,7 +208,7 @@ function Storage() {
           {checkpoints.bytesUsed > 0 && (
             <Button
               size="sm"
-              variant="ghost"
+              variant="danger"
               busy={busy}
               onClick={() =>
                 void run("advanced.clearCheckpoints", async () => {

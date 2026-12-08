@@ -180,7 +180,7 @@ function Keys() {
                 {status.set && status.source === "secret-storage" && (
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="danger"
                     onClick={() => void run(`webkey:${id}`, () => client.request("web.clearKey", { provider: id }))}
                   >
                     {l10n.t("Remove key")}

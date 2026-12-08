@@ -241,6 +241,9 @@ export class MockSettingsHost extends MemorySettingsHost {
       case "proposal.discard":
         this.patch((s) => ({ proposals: s.proposals.filter((x) => x.id !== p.proposalId) }));
         return reply({});
+      case "proposal.discardAll":
+        this.patch(() => ({ proposals: [] }));
+        return reply({});
       case "web.update":
         this.patch((s) => ({ web: { ...s.web, ...(p as Partial<SettingsSnapshot["web"]>) } }));
         return reply({});
