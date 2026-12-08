@@ -183,7 +183,7 @@ only on Linux. Expect rough edges there, and please report them.
      `npm ci && npm run package` writes `pi-atelier-<version>.vsix`.
 
    An extension installed from a VSIX does not update itself: watch the repository's releases for new versions.
-3. Open the chat: click the Pi Atelier icon, or press **Alt+P** (**Ctrl+Cmd+P** on macOS). The **Get Started with Pi Atelier** walkthrough
+3. Open the chat: click the Pi Atelier chat icon (a speech bubble), or press **Alt+P** (**Ctrl+Cmd+P** on macOS). The **Get Started with Pi Atelier** walkthrough
    (Help › Welcome) goes through the setup step by step.
 
 Pi Atelier finds `pi` on your `PATH`, in the usual install locations and through your login shell. If it does not,

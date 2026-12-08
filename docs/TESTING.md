@@ -202,7 +202,7 @@ stable, in English and Japanese (`Configure Display Language`), before a release
 **Input**
 
 - [ ] Japanese IME (macOS Kotoeri, Windows MS-IME): compose with Enter to confirm a candidate — the message is
-      not sent; the next Enter sends. Same with `chat.sendKey: modEnter`.
+      not sent; the next Enter sends. Same with `piAtelier.chat.sendKey: modEnter`.
 - [ ] macOS with a German or Polish Pro layout: Option+L types `@` / `ł` in an editor and Option+A types `ą`
       in the composer (the extension binds ctrl+cmd chords on macOS instead).
 - [ ] alt+p, alt+shift+p, alt+l, alt+t, ctrl+alt+o, alt+a (macOS: ctrl+cmd+p, ctrl+shift+cmd+p, ctrl+cmd+l,

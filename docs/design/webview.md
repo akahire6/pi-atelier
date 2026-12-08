@@ -697,7 +697,6 @@ keybindings. A VS Code keybinding also fires while a webview has focus, so anyth
 | `chat.enterWhileStreaming`       | `steer` \| `followUp`                        | `steer`            |
 | `chat.pinPrompt`                 | boolean                                      | `true`             |
 | `chat.renderMath`                | boolean                                      | `true`             |
-| `chat.renderMermaid`             | `off` \| `onClick` \| `auto`                 | `off`              |
 | `chat.maxContentWidth`           | number (px, 0 = unlimited)                   | `0`                |
 | `chat.showTimestamps`            | boolean                                      | `false`            |
 | `chat.newSessionShortcut`        | boolean                                      | `false`            |
