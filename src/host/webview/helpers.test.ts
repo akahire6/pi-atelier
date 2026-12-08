@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildPiTerminalCommand,
   isAllowedExternalLink,
+  isLocalNetworkLink,
   nextInCycle,
   platformOf,
   quoteShellArg,
@@ -43,6 +44,32 @@ describe("isAllowedExternalLink", () => {
       `https://example.com/${"a".repeat(9_000)}`,
     ]) {
       expect(isAllowedExternalLink(url), url).toBe(false);
+    }
+  });
+});
+
+describe("isLocalNetworkLink (audit I-6)", () => {
+  it("flags links to this computer and the local network, however the address is spelled", () => {
+    for (const url of [
+      "http://localhost:8080/admin",
+      "http://127.0.0.1/",
+      "http://0x7f.1/",
+      "http://2130706433/",
+      "http://[::1]:3000/",
+      "https://192.168.1.1/",
+      "http://10.0.0.5/",
+      "http://169.254.169.254/latest/meta-data/",
+      "http://printer.local/",
+      "http://router/",
+      "http://app.localhost/",
+    ]) {
+      expect(isLocalNetworkLink(url), url).toBe(true);
+    }
+  });
+
+  it("leaves public sites and other schemes alone", () => {
+    for (const url of ["https://example.com/", "http://8.8.8.8/", "mailto:someone@localhost", "not a url"]) {
+      expect(isLocalNetworkLink(url), url).toBe(false);
     }
   });
 });

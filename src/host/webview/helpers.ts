@@ -1,5 +1,6 @@
 // Small pure helpers used by the VS Code adapters. No `vscode` import.
 
+import { isPrivateHost } from "@shared/approval";
 import type { Platform, ThemeKind } from "@shared/protocol/messages";
 
 /** Maps `vscode.ColorThemeKind` (Light 1, Dark 2, HighContrast 3, HighContrastLight 4). */
@@ -36,6 +37,22 @@ export function isAllowedExternalLink(url: string): boolean {
   if (!ALLOWED_LINK_PROTOCOLS.has(parsed.protocol)) return false;
   if (parsed.protocol !== "mailto:" && parsed.hostname.length === 0) return false;
   return true;
+}
+
+/**
+ * An http(s) link to this computer or the local network (`localhost`, `127.0.0.1`, `192.168.x.x`, `printer.local`,
+ * a single-label name…), judged from the name. Opening one sends a request to whatever service runs there, so the
+ * host asks first (audit 2026-12-08, I-6). `new URL` already turned other IPv4 spellings (`0x7f.1`) into dotted form.
+ */
+export function isLocalNetworkLink(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  return isPrivateHost(parsed.hostname);
 }
 
 /** The element after `current` in `list`, wrapping around; the first element when `current` is not in it. */

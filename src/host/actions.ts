@@ -18,7 +18,13 @@ import type {
   RewindOtherChats,
   RewindScopeChoice,
 } from "./ports";
-import { buildPiTerminalCommand, isAllowedExternalLink, shellKindOf, terminalProgram } from "./webview/helpers";
+import {
+  buildPiTerminalCommand,
+  isAllowedExternalLink,
+  isLocalNetworkLink,
+  shellKindOf,
+  terminalProgram,
+} from "./webview/helpers";
 
 /** Pi's installation instructions (the `openInstallGuide` onboarding action). */
 export const PI_INSTALL_URL = "https://pi.dev";
@@ -120,6 +126,21 @@ export function createHostActions(deps: HostActionsDeps): HostActionsHandle {
           deps.logger.info(`refused to open a link: only http, https and mailto are allowed (${url.slice(0, 200)})`);
         }
         return false;
+      }
+      // A link to this computer or the local network reaches a local service: ask first (audit 2026-12-08, I-6).
+      if (isLocalNetworkLink(url)) {
+        const open = vscode.l10n.t("Open Link");
+        const choice = await showWarningMessage(
+          vscode.l10n.t("Open a link to this computer or your local network?"),
+          {
+            modal: true,
+            detail: `${url.slice(0, 500)}\n\n${vscode.l10n.t(
+              "Opening it sends a request to whatever service runs at that address.",
+            )}`,
+          },
+          open,
+        );
+        if (choice !== open) return false;
       }
       return vscode.env.openExternal(vscode.Uri.parse(url, true));
     },
