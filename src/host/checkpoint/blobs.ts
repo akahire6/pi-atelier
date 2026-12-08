@@ -23,11 +23,15 @@ export class BlobStore {
     return path.join(this.dir, ...blobRelativePath(hash).split("/"));
   }
 
-  /** Stores the bytes and returns their hash. Storing the same content twice is cheap. */
+  /**
+   * Stores the bytes and returns their hash. Storing the same content twice is cheap: the existing blob is only
+   * marked as used now, so garbage collection keeps it through its grace period even when the old records that
+   * referred to it are dropped before the new one is written.
+   */
   async put(data: Uint8Array): Promise<BlobHash> {
     const hash = sha256(data);
     const file = this.file(hash);
-    if (await exists(file)) return hash;
+    if (await touch(file)) return hash;
     const zipped = await gzipAsync(data);
     await fs.mkdir(path.dirname(file), { recursive: true, mode: PRIVATE_DIR_MODE });
     const temp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
@@ -111,6 +115,17 @@ export class BlobStore {
       const names = await fs.readdir(dir).catch(() => [] as string[]);
       for (const name of names) await makePrivate(path.join(dir, name));
     }
+  }
+}
+
+/** Sets the modification time of an existing file to now. False when there is no such file. */
+async function touch(file: string): Promise<boolean> {
+  const now = new Date();
+  try {
+    await fs.utimes(file, now, now);
+    return true;
+  } catch {
+    return exists(file);
   }
 }
 

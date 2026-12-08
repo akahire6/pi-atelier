@@ -44,9 +44,13 @@ describe("DiskCheckpointStore", () => {
     const file = path.join(dir, ...blobRelativePath(hash).split("/"));
     expect(gunzipSync(fs.readFileSync(file)).equals(data)).toBe(true);
     expect(fs.statSync(file).size).toBeLessThan(data.length);
-    const mtime = fs.statSync(file).mtimeMs;
+    // Saved again: not rewritten, only marked as used now.
+    const old = (Date.now() - 3 * DAY) / 1000;
+    fs.utimesSync(file, old, old);
+    const ino = fs.statSync(file).ino;
     expect(await store.saveBlob(data)).toBe(hash);
-    expect(fs.statSync(file).mtimeMs).toBe(mtime);
+    expect(fs.statSync(file).ino).toBe(ino);
+    expect(fs.statSync(file).mtimeMs).toBeGreaterThan(Date.now() - DAY);
     expect(Buffer.from((await store.readBlob(hash)) ?? []).equals(data)).toBe(true);
     // A damaged blob reads as missing rather than as wrong content.
     fs.writeFileSync(file, Buffer.from("not gzip"));
@@ -111,6 +115,21 @@ describe("DiskCheckpointStore", () => {
     expect(await store.readBlob(keptPost)).toBeDefined();
     // Another store on the same folder notices the rewrite.
     expect((await new DiskCheckpointStore({ dir, logger: quiet }).records()).map((r) => r.seq)).toEqual([1]);
+  });
+
+  it("keeps an old blob that a new change saved again, even when its old record is collected", async () => {
+    const now = Date.now();
+    const store = new DiskCheckpointStore({ dir, logger: quiet, now: () => now });
+    const content = Buffer.from("stable content\n");
+    const hash = await store.saveBlob(content);
+    await store.append((seq) => [edit(seq, now - 40 * DAY, { pre: hash })]);
+    const file = path.join(dir, ...blobRelativePath(hash).split("/"));
+    fs.utimesSync(file, (now - 40 * DAY) / 1000, (now - 40 * DAY) / 1000);
+    // A chat saves the same content before an edit it is about to allow; its record comes when the call ends.
+    expect(await store.saveBlob(content)).toBe(hash);
+    const result = await store.gc({ maxAgeDays: 30 });
+    expect(result).toMatchObject({ droppedRecords: 1, removedBlobs: 0 });
+    expect(await store.readBlob(hash)).toBeDefined();
   });
 
   it("drops the oldest records first to respect the size cap, and records of deleted sessions", async () => {
