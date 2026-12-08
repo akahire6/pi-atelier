@@ -1,7 +1,7 @@
 // Pure helpers for the Sessions view: date groups, project groups, which sessions are open in a chat, and the
 // search list. No `vscode` import; localized wording is added by the view.
 
-import { sameCwd } from "./sessionLocation";
+import { cwdKey, sameCwd } from "./sessionLocation";
 import type { SessionSummary } from "./sessionSummary";
 
 export const DATE_GROUPS = ["today", "yesterday", "last7", "older"] as const;
@@ -46,15 +46,19 @@ export interface ProjectBucket {
   sessions: SessionSummary[];
 }
 
-/** Sessions grouped by working directory; the project with the newest session first. */
+/**
+ * Sessions grouped by working directory (compared like `sameCwd`); the project with the newest session first. One
+ * pass over the sorted sessions with a map: thousands of sessions in hundreds of projects stay instant.
+ */
 export function groupByProject(sessions: readonly SessionSummary[], platform?: NodeJS.Platform): ProjectBucket[] {
-  const buckets: ProjectBucket[] = [];
+  const buckets = new Map<string, ProjectBucket>();
   for (const session of [...sessions].sort((a, b) => b.updated - a.updated)) {
-    const bucket = buckets.find((b) => sameCwd(b.cwd, session.cwd, platform));
+    const key = session.cwd ? cwdKey(session.cwd, platform) : "";
+    const bucket = buckets.get(key);
     if (bucket) bucket.sessions.push(session);
-    else buckets.push({ cwd: session.cwd, sessions: [session] });
+    else buckets.set(key, { cwd: session.cwd, sessions: [session] });
   }
-  return buckets;
+  return [...buckets.values()];
 }
 
 /** Which group starts expanded: Today, or the first group when there is nothing today. */

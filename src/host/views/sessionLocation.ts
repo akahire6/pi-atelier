@@ -99,12 +99,14 @@ export function projectSessionDir(location: SessionLocation, cwd: string): strin
   return location.kind === "flat" ? location.dir : path.join(location.root, sessionFolderName(cwd));
 }
 
+/** The form `sameCwd` compares: the resolved path without trailing separators, lower case on Windows. */
+export function cwdKey(p: string, platform: NodeJS.Platform = process.platform): string {
+  const resolved = path.resolve(p).replace(/[/\\]+$/, "") || path.resolve(p);
+  return platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
 /** Compares two working directories (or files) the way Pi does: resolved paths, case-insensitive on Windows. */
 export function sameCwd(a: string, b: string, platform: NodeJS.Platform = process.platform): boolean {
   if (!a || !b) return false;
-  const norm = (p: string) => {
-    const resolved = path.resolve(p).replace(/[/\\]+$/, "") || path.resolve(p);
-    return platform === "win32" ? resolved.toLowerCase() : resolved;
-  };
-  return norm(a) === norm(b);
+  return cwdKey(a, platform) === cwdKey(b, platform);
 }

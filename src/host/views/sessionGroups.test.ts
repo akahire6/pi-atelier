@@ -63,6 +63,21 @@ describe("projects, activity, search", () => {
     ]);
   });
 
+  it("compares folders like Pi on Windows (case), and stays fast with many projects", () => {
+    const win = groupByProject(
+      [summary("a1", 1, { cwd: "C:\\Work\\A" }), summary("a2", 2, { cwd: "c:\\work\\a\\" })],
+      "win32",
+    );
+    expect(win.map((b) => b.sessions.map((s) => s.id))).toEqual([["a2", "a1"]]);
+    const many = Array.from({ length: 20_000 }, (_, i) => summary(`s${i}`, i, { cwd: `/p/${i % 1_000}` }));
+    const started = performance.now();
+    const buckets = groupByProject(many);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(buckets).toHaveLength(1_000);
+    expect(buckets[0]?.cwd).toBe("/p/999");
+    expect(buckets[0]?.sessions).toHaveLength(20);
+  });
+
   it("marks sessions open in a chat, and running when the chat works", () => {
     const chats = [
       { key: "k1", file: "/s/one.jsonl", busy: false },
