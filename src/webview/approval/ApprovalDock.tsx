@@ -162,12 +162,21 @@ export function ApprovalDock(): ReactNode {
 
     const freshApprovals = approvals.filter((a) => !previous.has(`a:${a.id}`));
     const first = freshApprovals[0];
+    const dialog = dialogs.find((d) => !previous.has(`d:${d.id}`) && d.expired !== true);
     if (first) {
       const message =
         freshApprovals.length === 1
           ? l10n.t("Approval needed: {0} {1}", approvalKindLabel(first), first.title)
           : l10n.t("{0} approvals needed", approvals.length);
       // After the shell's generic announcement of the same event, so this more specific one is what is read.
+      queueMicrotask(() => announce(message, "assertive"));
+    } else if (dialog) {
+      // The countdown itself is not read out (it ticks every second): say once what is asked and by when.
+      const seconds = dialog.deadline === undefined ? null : Math.ceil((dialog.deadline - dialog.ts) / 1000);
+      const message =
+        seconds === null
+          ? l10n.t("A Pi extension asks: {0}", dialog.title)
+          : l10n.t("A Pi extension asks (without an answer, Pi uses its default in {0} s): {1}", seconds, dialog.title);
       queueMicrotask(() => announce(message, "assertive"));
     }
 

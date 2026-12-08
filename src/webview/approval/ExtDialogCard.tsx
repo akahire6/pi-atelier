@@ -1,7 +1,11 @@
 // A dialog requested by a Pi extension (design §11): select / confirm / input / editor as an inline card in the
 // dock. A deadline shows a countdown; once it passes Pi has already applied its default, so the card says so,
-// disables its controls and only offers Dismiss (`dialog.cancel`). Titles, options and messages are raw extension
-// text and are never translated.
+// disables its controls and only offers Dismiss (`dialog.cancel`). Esc cancels (or dismisses) from anywhere in the
+// card. Titles, options and messages are raw extension text and are never translated.
+//
+// The countdown runs on this page's clock from the time left when the card appeared: `deadline` and `ts` are the
+// host's clock, which may differ from ours (Remote-SSH), so comparing `deadline` with our clock could show a fresh
+// dialog as expired. The host's `expired` flag stays the authority.
 
 import type { Intent } from "@shared/protocol/intents";
 import type { ExtDialogVM } from "@shared/protocol/viewmodel";
@@ -13,15 +17,29 @@ import {
   matchesChord,
   useHostInfo,
   useNow,
+  usePlatform,
   useRequest,
   useSend,
 } from "../platform";
 import { Button, Codicon, TextArea, TextInput } from "../ui";
 import { selectOptionKey } from "./keys";
 
+/**
+ * The deadline on this page's clock, for a card first shown at `seenAt` (our clock). The time already spent is
+ * `seenAt - ts` when that is plausible (between 0 and the timeout: the clocks agree); otherwise the clocks disagree
+ * and the full timeout counts from `seenAt`. Never earlier than the real deadline by more than the clocks' skew, and
+ * never "expired" on arrival because of it.
+ */
+export function localDeadline(dialog: ExtDialogVM, seenAt: number): number | undefined {
+  if (dialog.deadline === undefined) return undefined;
+  const timeout = Math.max(0, dialog.deadline - dialog.ts);
+  const spent = seenAt - dialog.ts;
+  return seenAt + timeout - (spent >= 0 && spent < timeout ? spent : 0);
+}
+
 /** True once the dialog can no longer be answered: the host marked it, or its deadline passed on our clock. */
-export function isDialogExpired(dialog: ExtDialogVM, now: number): boolean {
-  return dialog.expired === true || (dialog.deadline !== undefined && now >= dialog.deadline);
+export function isDialogExpired(dialog: ExtDialogVM, now: number, deadline = dialog.deadline): boolean {
+  return dialog.expired === true || (deadline !== undefined && now >= deadline);
 }
 
 export function ExtDialogCard({ dialog }: { dialog: ExtDialogVM }) {
@@ -30,8 +48,11 @@ export function ExtDialogCard({ dialog }: { dialog: ExtDialogVM }) {
   const { platform } = useHostInfo();
   const guard = useMemo(() => createCompositionGuard(), []);
   const titleId = useId();
-  const now = useNow(1000, dialog.deadline !== undefined && dialog.expired !== true);
-  const expired = isDialogExpired(dialog, now);
+  const clock = usePlatform();
+  const [seenAt] = useState(() => clock.now());
+  const deadline = localDeadline(dialog, seenAt);
+  const now = useNow(1000, deadline !== undefined && dialog.expired !== true);
+  const expired = isDialogExpired(dialog, now, deadline);
   const [busy, setBusy] = useState(false);
   const [value, setValue] = useState(() => (dialog.method === "editor" ? (dialog.prefill ?? "") : ""));
   const disabled = busy || expired;
@@ -46,7 +67,7 @@ export function ExtDialogCard({ dialog }: { dialog: ExtDialogVM }) {
   };
   const cancel = () => answer({ kind: "dialog.cancel", id: dialog.id });
 
-  const seconds = dialog.deadline === undefined ? null : Math.max(0, Math.ceil((dialog.deadline - now) / 1000));
+  const seconds = deadline === undefined ? null : Math.max(0, Math.ceil((deadline - now) / 1000));
 
   return (
     <section
@@ -55,6 +76,13 @@ export function ExtDialogCard({ dialog }: { dialog: ExtDialogVM }) {
       data-method={dialog.method}
       {...(expired ? { "data-expired": "" } : {})}
       onKeyDown={(event) => {
+        if (matchesChord(event, "escape", platform)) {
+          // Not during IME composition (matchesChord checks it): Esc there cancels the conversion.
+          if (guard.isComposing(event)) return;
+          event.preventDefault();
+          if (!busy) cancel();
+          return;
+        }
         if (dialog.method !== "select" || disabled || isTextEntryTarget(event.target)) return;
         const index = selectOptionKey(event, platform, dialog.options.length);
         const option = index === null ? undefined : dialog.options[index];

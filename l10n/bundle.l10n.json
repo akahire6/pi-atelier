@@ -132,6 +132,8 @@
   "A command (stdio)": "A command (stdio)",
   "A label for this entry. Leave it empty to remove the label.": "A label for this entry. Leave it empty to remove the label.",
   "A Pi extension asks": "A Pi extension asks",
+  "A Pi extension asks (without an answer, Pi uses its default in {0} s): {1}": "A Pi extension asks (without an answer, Pi uses its default in {0} s): {1}",
+  "A Pi extension asks: {0}": "A Pi extension asks: {0}",
   "A Pi extension is asking a question": "A Pi extension is asking a question",
   "A Pi extension is waiting for your answer: {0}": "A Pi extension is waiting for your answer: {0}",
   "A Pi extension replaced your message. Your text was kept.": "A Pi extension replaced your message. Your text was kept.",

@@ -104,5 +104,7 @@
   "Feedback for Pi when denying": "拒否するときの Pi へのフィードバック",
   "Deny with feedback": "フィードバック付きで拒否",
   "Press 1 or Enter to allow once, 2 to allow with the rule, 3 or Escape to deny, Shift+3 to deny and stop, Tab to type feedback, D to open the diff, J and K to switch approvals.": "1 または Enter で今回のみ許可、2 でルール付きで許可、3 または Escape で拒否、Shift+3 で拒否して停止、Tab でフィードバックを入力、D で差分を開く、J と K で承認を切り替えます。",
-  "An approval is waiting. Press {0} to go to it.": "承認待ちがあります。{0} で承認に移動します。"
+  "An approval is waiting. Press {0} to go to it.": "承認待ちがあります。{0} で承認に移動します。",
+  "A Pi extension asks: {0}": "Pi 拡張機能からの質問: {0}",
+  "A Pi extension asks (without an answer, Pi uses its default in {0} s): {1}": "Pi 拡張機能からの質問 (回答がなければ {0} 秒後に Pi が既定値を使用します): {1}"
 }

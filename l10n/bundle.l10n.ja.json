@@ -122,6 +122,8 @@
   "A command (stdio)": "コマンド（stdio）",
   "A label for this entry. Leave it empty to remove the label.": "このエントリのラベル。空にするとラベルを削除します。",
   "A Pi extension asks": "Pi 拡張機能からの質問",
+  "A Pi extension asks (without an answer, Pi uses its default in {0} s): {1}": "Pi 拡張機能からの質問 (回答がなければ {0} 秒後に Pi が既定値を使用します): {1}",
+  "A Pi extension asks: {0}": "Pi 拡張機能からの質問: {0}",
   "A Pi extension is asking a question": "Pi の拡張機能が質問しています",
   "A Pi extension is waiting for your answer: {0}": "Pi の拡張機能が回答を待っています: {0}",
   "A Pi extension replaced your message. Your text was kept.": "Pi の拡張機能が入力内容を置き換えました。元のテキストは保存してあります。",

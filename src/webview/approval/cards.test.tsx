@@ -168,13 +168,57 @@ describe("extension dialogs", () => {
     expect(other.host.lastIntent("dialog.value")?.intent.value).toBe("production");
   });
 
-  it("does not let approval keys act on a dialog", () => {
+  it("does not let approval keys act on a dialog; Esc cancels it", () => {
     clock = T0;
     const view = mount(readySnapshot("t", { dialogs: [SELECT] }));
     const first = byText(view.container, "button", "staging") as HTMLElement;
     focus(first);
-    press(first, KEYS.escape);
+    press(first, KEYS.d);
+    press(first, KEYS.j);
     expect(view.host.intents()).toHaveLength(0);
+    expect(press(first, KEYS.escape).defaultPrevented).toBe(true);
+    expect(view.host.intents()).toEqual([{ kind: "dialog.cancel", id: "d1" }]);
+  });
+
+  it("cancels from a text field with Esc, but not while an IME is composing", () => {
+    clock = T0;
+    const dialog: ExtDialogVM = { id: "d3", method: "input", title: "Release tag", ts: T0 };
+    const view = mount(readySnapshot("t", { dialogs: [dialog] }));
+    const field = view.container.querySelector<HTMLInputElement>(".pia-dialog input") as HTMLInputElement;
+    focus(field);
+    press(field, { ...KEYS.escape, isComposing: true });
+    press(field, { ...KEYS.escape, keyCode: 229 });
+    expect(view.host.intents()).toHaveLength(0);
+    press(field, KEYS.escape);
+    expect(view.host.lastIntent("dialog.cancel")?.intent).toEqual({ kind: "dialog.cancel", id: "d3" });
+  });
+
+  it("counts down on this page's clock, so a clock ahead of the host's does not expire a fresh dialog", () => {
+    // Our clock is ten minutes ahead of the host's: the deadline (host clock) is long past on ours.
+    clock = T0 + 600_000;
+    const view = mount(readySnapshot("t", { dialogs: [SELECT] }));
+    expect(view.container.textContent).toContain("Pi uses its default in 6 s");
+    expect(byText<HTMLButtonElement>(view.container, "button", "staging")?.disabled).toBe(false);
+    // Ten minutes behind: no ten-minute countdown either.
+    clock = T0 - 600_000;
+    const behind = mount(readySnapshot("t", { dialogs: [SELECT] }));
+    expect(behind.container.textContent).toContain("Pi uses its default in 6 s");
+  });
+
+  it("announces a new dialog with its deadline", async () => {
+    clock = T0;
+    const view = mount(readySnapshot("t"));
+    view.emit({
+      type: "deltas",
+      sessionKey: "t",
+      from: 0,
+      to: 1,
+      deltas: [{ t: "set", key: "dialogs", value: [SELECT] }],
+    });
+    await wait(80);
+    expect(view.platform.announcer.store.getState().assertive).toBe(
+      "A Pi extension asks (without an answer, Pi uses its default in 6 s): Which environment?",
+    );
   });
 
   it("counts down to the deadline and turns into 'expired' once it passes", () => {

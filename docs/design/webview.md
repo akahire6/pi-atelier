@@ -470,6 +470,10 @@ the card is **Plan ready** with **Execute (ask)** as the primary button and the 
   and only offers Dismiss (`dialog.cancel`). Pi never tells us a dialog closed, so the host manages `expired`. Nor
   does it say that it dropped a dialog when the run's signal was aborted: after an aborted run, the host closes the
   dialogs that run opened (answered `cancelled`, as Stop does).
+  The countdown runs on the page's clock from the time left when the card appeared (`deadline - ts`, both host
+  clock), so a host whose clock differs (Remote-SSH) cannot make a fresh dialog look expired. Esc cancels or
+  dismisses from anywhere in the card (not during IME composition). A new dialog is announced assertively with its
+  question and, when it has one, the seconds before Pi uses its default; the ticking countdown is not read out.
 - **Notifications**: a `ui` message with a `toast` action → a toast above the composer. Warnings, errors and toasts
   with an action are sticky; only plain info toasts time out (6 s, paused on hover and focus).
 - **Status** (`ext.statuses`): chips in the bottom strip, one per key.
