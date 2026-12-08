@@ -17,3 +17,6 @@ updates:
       - dependency-name: "@earendil-works/pi-coding-agent"
       # Must match engines.vscode (the lowest VS Code version supported), or newer APIs would type-check.
       - dependency-name: "@types/vscode"
+      # Node's types follow the Node major version CI and Pi use (22); minor and patch updates are welcome.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
