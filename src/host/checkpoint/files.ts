@@ -1,7 +1,7 @@
 // File access for checkpoints: hashing, snapshots with the size and binary limits, writes for a restore.
 // Everything goes through `FileOps` so tests can use an in-memory file system.
 
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -18,7 +18,11 @@ export interface FileOps {
   read(abs: string, maxBytes?: number): Promise<FileRead>;
   /** Size of a regular file, or null when there is none (missing, or a directory). */
   size(abs: string): Promise<number | null>;
-  /** Writes the bytes, creating parent folders. An existing file keeps its permissions. */
+  /**
+   * Replaces the file with the bytes, creating parent folders: a temporary file next to it is written, flushed to
+   * disk and renamed over it, so a crash leaves either the old or the new content. An existing file keeps its
+   * permissions. A symbolic link in the last place is refused, never written through.
+   */
   write(abs: string, data: Buffer): Promise<void>;
   /** Deletes a file; a missing file is not an error. */
   remove(abs: string): Promise<void>;
@@ -33,6 +37,11 @@ export interface FileOps {
 function isMissing(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
   return code === "ENOENT" || code === "ENOTDIR";
+}
+
+function isBusy(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "EPERM" || code === "EACCES" || code === "EBUSY";
 }
 
 /** Chunk size for hashing a file that is too large to keep. */
@@ -50,6 +59,23 @@ async function hashHandle(handle: fs.FileHandle, size: number): Promise<BlobHash
     position += bytesRead;
   }
   return hash.digest("hex");
+}
+
+/**
+ * Flushes a folder's entries to disk, so that a rename or a new file in it survives a crash. Best effort: nothing is
+ * done on Windows, which cannot open a folder this way, and failures are ignored.
+ */
+export async function syncFolder(dir: string): Promise<void> {
+  if (process.platform === "win32") return;
+  let handle: fs.FileHandle | undefined;
+  try {
+    handle = await fs.open(dir, "r");
+    await handle.sync();
+  } catch {
+    // not supported here, or the folder is gone
+  } finally {
+    await handle?.close().catch(() => {});
+  }
 }
 
 /** Folders a write to `abs` would create: its missing ancestors, nearest first (at most `max`). */
@@ -103,15 +129,51 @@ export const nodeFileOps: FileOps = {
     }
   },
   async write(abs, data) {
-    await fs.mkdir(path.dirname(abs), { recursive: true });
-    // Never through a link in the last place: a file replaced by a link since must not be written through (B-8).
+    const dir = path.dirname(abs);
+    await fs.mkdir(dir, { recursive: true });
+    let mode: number | undefined;
+    try {
+      const stat = await fs.lstat(abs);
+      // Never through a link in the last place: a file replaced by a link since must not be written through (B-8).
+      // The rename below replaces the entry itself, so it cannot write through one either.
+      if (stat.isSymbolicLink()) throw Object.assign(new Error(`${abs} is a symbolic link`), { code: "ELOOP" });
+      if (!stat.isFile()) throw new Error(`${abs} is not a regular file`);
+      mode = stat.mode & 0o7777;
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+    }
+    // A file that cannot be written in place (read-only) is not replaced either.
+    if (mode !== undefined) await fs.access(abs, constants.W_OK);
+    const temp = path.join(dir, `.${path.basename(abs)}.pia-${randomBytes(4).toString("hex")}.tmp`);
     const noFollow = process.platform === "win32" ? 0 : constants.O_NOFOLLOW;
-    const handle = await fs.open(abs, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | noFollow, 0o666);
+    const handle = await fs.open(
+      temp,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow,
+      mode ?? 0o666,
+    );
     try {
       await handle.writeFile(data);
-    } finally {
-      await handle.close();
+      // The mode given to `open` is reduced by the umask: put the file's own permissions back.
+      if (mode !== undefined && process.platform !== "win32") await handle.chmod(mode).catch(() => {});
+      await handle.sync();
+    } catch (error) {
+      await handle.close().catch(() => {});
+      await fs.rm(temp, { force: true }).catch(() => {});
+      throw error;
     }
+    await handle.close();
+    try {
+      await fs.rename(temp, abs);
+    } catch (error) {
+      await fs.rm(temp, { force: true }).catch(() => {});
+      // Windows refuses to replace a file another program holds open: write it in place then (not crash-safe).
+      if (process.platform === "win32" && isBusy(error)) {
+        await fs.writeFile(abs, data);
+        return;
+      }
+      throw error;
+    }
+    await syncFolder(dir);
   },
   async remove(abs) {
     try {

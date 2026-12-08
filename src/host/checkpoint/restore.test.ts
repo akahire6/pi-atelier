@@ -6,7 +6,7 @@ import { HASH_ABSENT } from "@shared/protocol/bridge";
 import type { PiEvent } from "@shared/protocol/pi-rpc";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Logger, RewindConflictChoice, RewindScopeChoice } from "../ports";
-import { journalPath, nodeFileOps, sha256 } from "./files";
+import { type FileOps, journalPath, nodeFileOps, sha256 } from "./files";
 import { CheckpointRecorder } from "./recorder";
 import { checkpointAt, findChange, type OtherSessionChanges, planAt, restoreFiles, startSeqAt } from "./restore";
 import { DiskCheckpointStore } from "./store";
@@ -244,6 +244,58 @@ describe("restoreFiles", () => {
     expect(await store.readBlob(sha256(Buffer.from("A by the user\n")))).toBeDefined();
     const restores = (await store.records()).filter((r) => r.kind === "restore");
     expect(restores.map((r) => (r.kind === "restore" ? r.path : ""))).not.toContain(journalPath(file("b.txt")));
+  });
+
+  it("journals the rewind before writing any file, and corrects the journal for a file it could not write", async () => {
+    fs.writeFileSync(file("a.txt"), "A0\n");
+    fs.writeFileSync(file("b.txt"), "B0\n");
+    const turn = clock + 1;
+    await agentWrites("t1", "a.txt", "A1\n");
+    await agentWrites("t2", "b.txt", "B1\n");
+    const journaledAtFirstWrite: string[] = [];
+    const failing: FileOps = {
+      ...nodeFileOps,
+      async write(abs, data) {
+        if (journaledAtFirstWrite.length === 0) {
+          for (const r of await store.records()) if (r.kind === "restore") journaledAtFirstWrite.push(r.path);
+        }
+        if (abs === journalPath(file("b.txt"))) throw new Error("disk full");
+        await nodeFileOps.write(abs, data);
+      },
+    };
+    const outcome = await restoreFiles(
+      { store, fs: failing, logger: quiet, now: () => (clock += 10), newId: () => `r${++ids}` },
+      { sessionId: "s1", fromTs: turn, decide: async () => "overwrite" },
+    );
+    // A crash in the middle would still leave both files described, with their current content saved.
+    expect(journaledAtFirstWrite.sort()).toEqual([journalPath(file("a.txt")), journalPath(file("b.txt"))].sort());
+    expect(outcome.restored).toEqual([journalPath(file("a.txt"))]);
+    expect(outcome.failed).toEqual([{ path: journalPath(file("b.txt")), error: "disk full" }]);
+    expect(read("a.txt")?.toString()).toBe("A0\n");
+    expect(read("b.txt")?.toString()).toBe("B1\n");
+    // The journal ends up telling the truth: b still holds B1, so undoing the rewind only touches a.
+    const after = await store.records();
+    const rewound = after.filter((r) => r.kind === "restore");
+    const undo = planAt(after, "s1", rewound[0]?.ts ?? 0);
+    expect(undo.steps.map((step) => step.path)).toEqual([journalPath(file("a.txt"))]);
+    expect(planAt(after, "s1", turn).steps.map((step) => step.path)).toEqual([journalPath(file("b.txt"))]);
+  });
+
+  it("writes files whole: permissions kept, no temporary file left, read-only files and links refused", async () => {
+    const target = file("script.sh");
+    fs.writeFileSync(target, "#!/bin/sh\necho one\n");
+    fs.chmodSync(target, 0o751);
+    await nodeFileOps.write(target, Buffer.from("#!/bin/sh\necho two\n"));
+    expect(read("script.sh")?.toString()).toBe("#!/bin/sh\necho two\n");
+    if (process.platform !== "win32") {
+      expect(fs.statSync(target).mode & 0o777).toBe(0o751);
+      fs.chmodSync(target, 0o444);
+      await expect(nodeFileOps.write(target, Buffer.from("x"))).rejects.toThrow();
+      expect(read("script.sh")?.toString()).toBe("#!/bin/sh\necho two\n");
+      fs.symlinkSync(target, file("link.sh"));
+      await expect(nodeFileOps.write(file("link.sh"), Buffer.from("x"))).rejects.toThrow(/symbolic link/);
+    }
+    expect(fs.readdirSync(work).filter((name) => name.endsWith(".tmp"))).toEqual([]);
   });
 
   it("removes only the empty folders the agent's writes created", async () => {

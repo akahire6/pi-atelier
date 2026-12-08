@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { type JournalRecord, parseJournal, serializeJournalRecord } from "@shared/checkpoint";
-import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from "./files";
+import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, syncFolder } from "./files";
 
 export interface JournalRead {
   /** Records found in the new bytes (all records when `reset`). */
@@ -74,21 +74,32 @@ export class JournalFile {
     await fs.mkdir(path.dirname(this.file), { recursive: true, mode: PRIVATE_DIR_MODE });
     // A torn last line (a crash in another writer) would swallow our first record: start on a new line.
     const prefix = this.tail.length > 0 ? "\n" : "";
-    await fs.appendFile(this.file, prefix + records.map(serializeJournalRecord).join(""), {
-      encoding: "utf8",
-      mode: PRIVATE_FILE_MODE,
-    });
+    // Flushed to disk before this resolves: a rewind journals its intent before it writes any file.
+    const handle = await fs.open(this.file, "a", PRIVATE_FILE_MODE);
+    try {
+      await handle.writeFile(prefix + records.map(serializeJournalRecord).join(""), "utf8");
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
   }
 
   /** Replaces the whole journal (garbage collection). */
   async rewrite(records: readonly JournalRecord[]): Promise<void> {
     await fs.mkdir(path.dirname(this.file), { recursive: true, mode: PRIVATE_DIR_MODE });
     const temp = `${this.file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-    await fs.writeFile(temp, records.map(serializeJournalRecord).join(""), {
-      encoding: "utf8",
-      mode: PRIVATE_FILE_MODE,
-    });
+    const handle = await fs.open(temp, "wx", PRIVATE_FILE_MODE);
+    try {
+      await handle.writeFile(records.map(serializeJournalRecord).join(""), "utf8");
+      await handle.sync();
+    } catch (error) {
+      await handle.close().catch(() => {});
+      await fs.rm(temp, { force: true }).catch(() => {});
+      throw error;
+    }
+    await handle.close();
     await fs.rename(temp, this.file);
+    await syncFolder(path.dirname(this.file));
     this.offset = 0;
     this.ino = undefined;
     this.tail = Buffer.alloc(0);

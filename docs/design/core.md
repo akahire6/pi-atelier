@@ -624,11 +624,11 @@ timeline even though the conversation has many.
 
 ### 7.3 Rewind operations
 
-| Operation           | Implementation                                                                                                                                                                                              |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rewind code         | Plan the inverse writes; detect conflicts (current hash ≠ last `postHash` means someone else changed the file: ask); apply with a `WorkspaceEdit`; journal the restore itself so it can be redone           |
-| Rewind conversation | Default: bridge `navigate` to the entry before the user message, which branches inside the same file and returns the original prompt for the input box. Alternative: RPC `fork` for a separate session file |
-| Both                | Code first, then conversation. If the code step is interrupted, do not run the conversation step                                                                                                            |
+| Operation           | Implementation                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rewind code         | Plan the inverse writes; detect conflicts (current hash ≠ last `postHash` means someone else changed the file: ask); save what will be overwritten and journal the restore first, so it can be redone even after a crash; then replace each file through a temporary file and a rename, after reading it once more (a file that changed since the question is left alone and reported) |
+| Rewind conversation | Default: bridge `navigate` to the entry before the user message, which branches inside the same file and returns the original prompt for the input box. Alternative: RPC `fork` for a separate session file                                                                                                                                                                            |
+| Both                | Code first, then conversation. If the code step is interrupted, do not run the conversation step                                                                                                                                                                                                                                                                                       |
 
 All three require an idle session.
 

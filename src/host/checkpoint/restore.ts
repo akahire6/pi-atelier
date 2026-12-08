@@ -10,6 +10,11 @@
 // restore is itself journaled (`restore` records, with the overwritten content saved as blobs), so it can be undone
 // the same way.
 //
+// Crash safety: the content each write replaces is saved (flushed to disk) and the `restore` records are appended
+// before the first file is touched; each file is then replaced through a temporary file and a rename. A rewind that
+// stops halfway leaves every file either old or new, and records that cover all of them. Files that were journaled
+// but not written (a failed write, a change at the last moment) get a second record saying what they still hold.
+//
 // A file whose current content cannot be saved first (binary, or over the size limit) is never overwritten or
 // deleted: that could not be undone. It is left alone and reported as `unsafe`. When a rewind deletes a file the
 // agent created, the folders the agent's write created for it are removed too, if they are empty.
@@ -17,6 +22,7 @@
 import {
   type BlobHash,
   buildRestoreRecords,
+  type CurrentHashes,
   detectConflicts,
   type FileChangeRecord,
   isFileChange,
@@ -208,9 +214,9 @@ export async function restoreFiles(deps: RestoreDeps, request: RestoreRequest): 
     }
   }
 
-  const bySeq = new Map(records.map((record) => [record.seq, record]));
-  const createdFolders = new Set<string>();
-  const applied: RestoreStep[] = [];
+  // First every check, the content to write back, and a saved copy of what each write will replace. Nothing is
+  // written yet.
+  const ready: { step: RestoreStep; data: Uint8Array | undefined; hash: BlobHash | null }[] = [];
   for (const step of plan.steps) {
     if (unsafe.has(step.path)) {
       outcome.unsafe.push(step.path);
@@ -243,8 +249,8 @@ export async function restoreFiles(deps: RestoreDeps, request: RestoreRequest): 
       }
     }
     // The question may have stayed open for a while, and another chat, a tool or another window may have changed
-    // the file meanwhile: look again just before writing. A file that no longer holds what was checked is left
-    // alone and reported as a conflict, since nobody was asked about its new content.
+    // the file meanwhile: look again. A file that no longer holds what was checked is left alone and reported as a
+    // conflict, since nobody was asked about its new content.
     const snapshot = await snapshotFile(deps.fs, step.path);
     const hash = snapshotHash(snapshot);
     if (hash === step.restoreTo) continue; // restored meanwhile
@@ -255,17 +261,61 @@ export async function restoreFiles(deps: RestoreDeps, request: RestoreRequest): 
     try {
       // Keep what is overwritten (the bytes just read), so that this rewind can be undone as well.
       if (snapshot.kind === "content") await deps.store.saveBlob(snapshot.data);
+    } catch (error) {
+      deps.logger.warn(`saving ${step.path} before restoring it failed`, error);
+      outcome.failed.push({ path: step.path, error: error instanceof Error ? error.message : String(error) });
+      continue;
+    }
+    ready.push({ step, data, hash });
+  }
+  if (ready.length === 0) return outcome;
+
+  // The intent goes into the journal before any file is touched. If the rewind stops halfway (a crash, the window
+  // closing), the records still describe every file it may have written, and the content each one replaced is kept:
+  // the rewind can be undone, and garbage collection does not delete those copies.
+  const restoreId = deps.newId();
+  const ts = deps.now();
+  const restoreRecord = (startSeq: number, steps: RestoreStep[], before: CurrentHashes) =>
+    buildRestoreRecords(
+      { fromSeq: plan.fromSeq, steps, untracked: [] },
+      { startSeq, ts, sessionId: request.sessionId, restoreId, current: before },
+    );
+  try {
+    const steps = ready.map(({ step }) => step);
+    const before = new Map(ready.map(({ step, hash }) => [step.path, hash]));
+    await deps.store.append((startSeq) => restoreRecord(startSeq, steps, before));
+  } catch (error) {
+    deps.logger.warn("journaling a rewind failed; nothing was restored", error);
+    const message = error instanceof Error ? error.message : String(error);
+    for (const { step } of ready) outcome.failed.push({ path: step.path, error: message });
+    return outcome;
+  }
+
+  const bySeq = new Map(records.map((record) => [record.seq, record]));
+  const createdFolders = new Set<string>();
+  /** Files journaled above but not written, with what they hold now. */
+  const unwritten: { step: RestoreStep; now: BlobHash | null }[] = [];
+  for (const { step, data, hash } of ready) {
+    // A last look right before the write: the copy saved above must be what is replaced.
+    const now = snapshotHash(await snapshotFile(deps.fs, step.path));
+    if (now !== hash) {
+      outcome.conflicts.push(step.path);
+      unwritten.push({ step, now: now === undefined ? hash : now });
+      continue;
+    }
+    try {
       if (data === undefined) {
         await deps.fs.remove(step.path);
         for (const dir of foldersCreatedFor(step, bySeq)) createdFolders.add(dir);
       } else {
         await deps.fs.write(step.path, Buffer.from(data));
       }
-      applied.push(step);
       outcome.restored.push(step.path);
     } catch (error) {
       deps.logger.warn(`restoring ${step.path} failed`, error);
       outcome.failed.push({ path: step.path, error: error instanceof Error ? error.message : String(error) });
+      const after = snapshotHash(await snapshotFile(deps.fs, step.path));
+      unwritten.push({ step, now: after === undefined ? hash : after });
     }
   }
   // After every step: a folder may hold several of the files deleted above, or one written back.
@@ -273,15 +323,13 @@ export async function restoreFiles(deps: RestoreDeps, request: RestoreRequest): 
     deps.logger.warn("removing emptied folders failed", error),
   );
 
-  if (applied.length > 0) {
-    const restoreId = deps.newId();
-    const ts = deps.now();
-    await deps.store.append((startSeq) =>
-      buildRestoreRecords(
-        { fromSeq: plan.fromSeq, steps: applied, untracked: [] },
-        { startSeq, ts, sessionId: request.sessionId, restoreId, current },
-      ),
-    );
+  // The journal said those files were restored: record what they hold instead, so later rewinds expect the truth.
+  if (unwritten.length > 0) {
+    const corrections = unwritten.map(({ step, now }) => ({ ...step, restoreTo: now, expectedCurrentHash: now }));
+    const claimed = new Map(unwritten.map(({ step }) => [step.path, step.restoreTo]));
+    await deps.store
+      .append((startSeq) => restoreRecord(startSeq, corrections, claimed))
+      .catch((error: unknown) => deps.logger.warn("journaling the files a rewind left alone failed", error));
   }
   return outcome;
 }

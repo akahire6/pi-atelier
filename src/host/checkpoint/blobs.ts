@@ -1,6 +1,7 @@
 // Content-addressed blob store: `blobs/<aa>/<sha256>.gz`, gzip-compressed, deduplicated by hash
-// (src/shared/checkpoint.ts, `blobRelativePath`). Writes go through a temporary file and a rename, so a crash
-// never leaves a truncated blob under its final name.
+// (src/shared/checkpoint.ts, `blobRelativePath`). Writes go through a temporary file that is flushed to disk and
+// renamed, so a crash never leaves a truncated blob under its final name, and a blob a journal record refers to
+// is on disk before the record is.
 
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
@@ -8,7 +9,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 import { type BlobHash, blobRelativePath, CHECKPOINT_LAYOUT, isBlobHash } from "@shared/checkpoint";
-import { makePrivate, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, sha256 } from "./files";
+import { makePrivate, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, sha256, syncFolder } from "./files";
 
 const gzipAsync = promisify(gzip);
 const gunzipAsync = promisify(gunzip);
@@ -36,12 +37,19 @@ export class BlobStore {
     await fs.mkdir(path.dirname(file), { recursive: true, mode: PRIVATE_DIR_MODE });
     const temp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
     try {
-      await fs.writeFile(temp, zipped, { mode: PRIVATE_FILE_MODE });
+      const handle = await fs.open(temp, "wx", PRIVATE_FILE_MODE);
+      try {
+        await handle.writeFile(zipped);
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
       await fs.rename(temp, file);
     } catch (error) {
       await fs.rm(temp, { force: true }).catch(() => {});
       throw error;
     }
+    await syncFolder(path.dirname(file));
     return hash;
   }
 
