@@ -60,6 +60,7 @@ function StallHint({ since, now }: { since: number; now: number }) {
   const format = useFormat();
   const announce = useAnnounce();
   // The hint's seconds tick, so it is not a live region: say once that the model went quiet.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per stall, which `since` identifies
   useEffect(() => {
     announce(l10n.t("No response from the model for a while. The local server may be busy."));
   }, [since, announce]);
