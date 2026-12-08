@@ -200,6 +200,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # Only for scripts/release-notes.mjs (Node's own modules; no npm install).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-vsix
@@ -214,14 +219,8 @@ jobs:
           OPEN_VSX: ${{ needs.publish-open-vsx.result }}
         run: |
           sha256sum --check "$VSIX.sha256"
-          awk -v v="$VERSION" '
-            index($0, "## [" v "]") == 1 { on = 1; next }
-            on && /^## \[/ { exit }
-            on { print }
-          ' CHANGELOG.md > notes.md
-          # Relative links in CHANGELOG.md (docs/…, SECURITY.md) would resolve against the release page: point them
-          # at the files of this tag.
-          perl -pi -e 's{\]\((?!https?://|#|mailto:)([^)\s]+)\)}{](https://github.com/$ENV{GITHUB_REPOSITORY}/blob/$ENV{GITHUB_REF_NAME}/$1)}g' notes.md
+          # The CHANGELOG section, with relative links and images pointing at this tag's files.
+          node scripts/release-notes.mjs "$VERSION" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" > notes.md
           {
             echo
             if [ "$MARKETPLACE" = "success" ] && [ "$OPEN_VSX" = "success" ]; then
