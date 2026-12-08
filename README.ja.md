@@ -164,9 +164,16 @@ Pi Atelier は Pi を RPC モードで起動し、標準入出力で通信しま
    npm install -g --ignore-scripts @earendil-works/pi-coding-agent
    ```
 
-2. 拡張機能ビューで「Pi Atelier」を検索してインストールします。Visual Studio Marketplace と Open VSX の両方で
-   公開しています。[GitHub のリリース](../../releases)には `.vsix` ファイルとその SHA-256 チェックサムも
-   置いてあります(`code --install-extension pi-atelier-<バージョン>.vsix`)。
+2. **Pi Atelier** を `.vsix` ファイルからインストールします。Visual Studio Marketplace と Open VSX では公開して
+   いません。
+   - [GitHub のリリース](../../releases)から `pi-atelier-<バージョン>.vsix` とその SHA-256 チェックサムを
+     ダウンロードし、`code --install-extension pi-atelier-<バージョン>.vsix` を実行します(拡張機能ビューの
+     `…` › **VSIX からのインストール…** でも可)。
+   - 最初のリリースの前や、最新の `main` を使いたい場合は、このリポジトリを clone してビルドします。
+     `npm ci && npm run package` で `pi-atelier-<バージョン>.vsix` ができます。
+
+   VSIX からインストールした拡張機能は自動では更新されません。新しいバージョンはリポジトリのリリースで確認して
+   ください。
 3. Pi Atelier のアイコンをクリックするか **Alt+P** を押してチャットを開きます。ウォークスルー
    「**Pi Atelier をはじめる**」(ヘルプ › ようこそ)で、セットアップを順に進められます。
 

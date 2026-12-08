@@ -162,9 +162,13 @@ Expect rough edges there, and please report them.
    npm install -g --ignore-scripts @earendil-works/pi-coding-agent
    ```
 
-2. Install **Pi Atelier** from the Extensions view (search for "Pi Atelier"). It is published on the Visual Studio
-   Marketplace and on Open VSX. Each [GitHub release](../../releases) also has the `.vsix` file and its SHA-256
-   checksum: `code --install-extension pi-atelier-<version>.vsix`.
+2. Install **Pi Atelier** from a `.vsix` file. It is not on the Visual Studio Marketplace or Open VSX.
+   - Download `pi-atelier-<version>.vsix` and its SHA-256 checksum from a [GitHub release](../../releases), then run
+     `code --install-extension pi-atelier-<version>.vsix` (or Extensions view › `…` › **Install from VSIX…**).
+   - Before the first release, or to run the latest `main`, build it from a clone of this repository:
+     `npm ci && npm run package` writes `pi-atelier-<version>.vsix`.
+
+   An extension installed from a VSIX does not update itself: watch the repository's releases for new versions.
 3. Open the chat: click the Pi Atelier icon, or press **Alt+P**. The **Get Started with Pi Atelier** walkthrough
    (Help › Welcome) goes through the setup step by step.
 

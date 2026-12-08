@@ -8,7 +8,7 @@ A short map for contributors. The design documents have the details and the reas
 | [design/webview.md](design/webview.md)           | The chat and settings webviews, the view model, keyboard and accessibility, the manifest         |
 | [design/services.md](design/services.md)         | Local models, MCP, the web and guard Pi extensions, build, tests and publishing                  |
 | [TESTING.md](TESTING.md)                         | How each test layer runs, and the manual smoke checklist                                         |
-| [RELEASING.md](RELEASING.md)                     | Publishing to the Marketplace and Open VSX                                                       |
+| [RELEASING.md](RELEASING.md)                     | Releases on GitHub; the Marketplace and Open VSX are optional and off for now                    |
 | [TEAM.md](TEAM.md)                               | Ownership and rules when several people (or agents) work in the same checkout                    |
 
 ## The three parts

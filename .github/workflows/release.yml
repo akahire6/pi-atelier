@@ -5,6 +5,10 @@
 #   publish-open-vsx     the same VSIX to Open VSX (token in the OVSX_PAT secret of the open-vsx environment)
 #   github-release       a GitHub Release with the VSIX, its checksum and the CHANGELOG section
 #
+# The two registries are off for now (maintainer's decision, 2026-12-08): each publish job runs only when its
+# repository variable is "true" (PUBLISH_MARKETPLACE, PUBLISH_OPEN_VSX; Settings › Secrets and variables › Actions ›
+# Variables). The GitHub Release is made either way, but not when an enabled publish job failed.
+#
 # Odd minor versions (0.1.x, 0.3.x, …) are pre-releases: packaged with --pre-release, which both registries read
 # from the VSIX, and marked as a pre-release on GitHub. Re-running failed jobs is safe: both publish steps skip a
 # version that is already there.
@@ -112,6 +116,7 @@ jobs:
   publish-marketplace:
     name: Publish to the Visual Studio Marketplace
     needs: build
+    if: vars.PUBLISH_MARKETPLACE == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # The Trusted Publishing policy on the Marketplace names this repository, this workflow file and this environment.
@@ -150,6 +155,7 @@ jobs:
   publish-open-vsx:
     name: Publish to Open VSX
     needs: build
+    if: vars.PUBLISH_OPEN_VSX == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: open-vsx
@@ -183,6 +189,8 @@ jobs:
   github-release:
     name: GitHub Release
     needs: [build, publish-marketplace, publish-open-vsx]
+    # A publish job that is turned off is "skipped" and does not hold the release back; one that failed does.
+    if: ${{ !cancelled() && needs.build.result == 'success' && !contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -202,6 +210,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
           VSIX: ${{ needs.build.outputs.vsix }}
+          MARKETPLACE: ${{ needs.publish-marketplace.result }}
+          OPEN_VSX: ${{ needs.publish-open-vsx.result }}
         run: |
           sha256sum --check "$VSIX.sha256"
           awk -v v="$VERSION" '
@@ -211,7 +221,15 @@ jobs:
           ' CHANGELOG.md > notes.md
           {
             echo
-            echo "The same VSIX is published to the Visual Studio Marketplace and Open VSX."
+            if [ "$MARKETPLACE" = "success" ] && [ "$OPEN_VSX" = "success" ]; then
+              echo "The same VSIX is published to the Visual Studio Marketplace and Open VSX."
+            elif [ "$MARKETPLACE" = "success" ]; then
+              echo "The same VSIX is published to the Visual Studio Marketplace."
+            elif [ "$OPEN_VSX" = "success" ]; then
+              echo "The same VSIX is published to Open VSX."
+            else
+              echo "Install it with \`code --install-extension $VSIX\` (or Extensions › … › Install from VSIX…)."
+            fi
             echo
             echo "SHA-256: \`$(cut -d' ' -f1 "$VSIX.sha256")\`"
           } >> notes.md

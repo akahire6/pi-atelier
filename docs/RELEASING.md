@@ -1,8 +1,13 @@
 # Releasing Pi Atelier
 
-A release is one VSIX, built once by `.github/workflows/release.yml` when a tag `v<version>` is pushed, and
-published unchanged to the Visual Studio Marketplace and Open VSX and attached to a GitHub Release together with its
-SHA-256 checksum.
+A release is one VSIX, built once by `.github/workflows/release.yml` when a tag `v<version>` is pushed, and attached
+to a GitHub Release together with its SHA-256 checksum. The workflow can also publish the same VSIX unchanged to the
+Visual Studio Marketplace and Open VSX.
+
+> **For now, Pi Atelier is released on GitHub only** (maintainer's decision, 2026-12-08). The two publish jobs run
+> only when the repository variables `PUBLISH_MARKETPLACE` and `PUBLISH_OPEN_VSX` are `true` (Settings › Secrets and
+> variables › Actions › Variables); neither is set, so a tag makes the GitHub Release alone. Sections 1 and 2 (the
+> publisher ID, Trusted Publishing, the Open VSX token) are needed only before turning a registry on.
 
 ```
 tag v0.1.0 ─► build: generated files up to date → verify → e2e → package once → check:vsix → sha256
@@ -122,8 +127,8 @@ Tokens expire: renew `OVSX_PAT` before a release if needed.
 7. Commit and push to `main`. The screenshots must be on the default branch before the release (see below).
 8. Tag and push: `git tag v<x.y.z> && git push origin v<x.y.z>`.
 9. Watch the **Release** workflow and approve the environment deployments if reviewers are required.
-10. Check the result: the version on both registries, the GitHub Release with the VSIX and `.vsix.sha256`, and that
-    the Open VSX copy has the same checksum:
+10. Check the result: the GitHub Release with the VSIX and `.vsix.sha256`. With the registries turned on, also the
+    version on both registries, and that the Open VSX copy has the same checksum:
 
     ```sh
     npx ovsx get <publisher>.pi-atelier --versionRange <x.y.z> -o openvsx.vsix
