@@ -247,9 +247,15 @@ export function insertWithSpacing(
   return caretAt(before + inserted + after, start + inserted.length);
 }
 
-/** `@path`, quoted when the path contains whitespace or quotes would be ambiguous. */
+/**
+ * `@path`, quoted when the unquoted form would not read back whole (`mentionAt`): a character that ends a reference
+ * (whitespace, `@`, quotes, CJK punctuation such as `・` or `（`), or trailing punctuation that is left to the sentence
+ * (`out(1)`). Same rule as the host's `referenceText` (src/host/ide/paths.ts).
+ */
 export function mentionText(path: string): string {
-  return /[\s"]/.test(path) ? `@"${path.replace(/"/g, "")}"` : `@${path}`;
+  const quote =
+    path === "" || TRAILING_PUNCTUATION.test(path) || Array.from(path).some((char) => !MENTION_BODY.test(char));
+  return quote ? `@"${path.replace(/"/g, "")}"` : `@${path}`;
 }
 
 /**

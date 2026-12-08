@@ -1,8 +1,8 @@
 // Paths and `@` references, shared by the mention search, the tray and the prompt expansion.
 //
-// A reference is `@path`, `@path#L10` or `@path#L10-L24`; a folder ends with `/` (`@src/lib/`); a path with
-// whitespace or quotes is quoted (`@"my dir/a.ts"#L3`). Paths inside the session's working directory are written
-// relative to it with `/`; anything else is written absolute. The grammar matches the composer's
+// A reference is `@path`, `@path#L10` or `@path#L10-L24`; a folder ends with `/` (`@src/lib/`); a path that the
+// unquoted form would cut short is quoted (`@"my dir/a.ts"#L3`, `@"logo@2x.png"`). Paths inside the session's working
+// directory are written relative to it with `/`; anything else is written absolute. The grammar matches the composer's
 // (src/webview/composer/text.ts), so what the user types and what the host writes are read the same way.
 
 import path from "node:path";
@@ -37,11 +37,21 @@ export function rangeLabel(range: LineRange): string {
   return range.start === range.end ? `${range.start}` : `${range.start}-${range.end}`;
 }
 
-/** `@path#L10-L24`, quoted when the path contains whitespace or quotes. Folders get a trailing `/`. */
+/**
+ * Whether a path must be quoted to be read back whole: it has a character that ends an unquoted reference (whitespace,
+ * `@`, quotes, CJK punctuation such as `・` or `（`), or ends with punctuation that the reader leaves to the sentence
+ * (`out(1)`, `notes.`). Same rule as the composer's `mentionText` (src/webview/composer/text.ts).
+ */
+export function needsQuotes(body: string): boolean {
+  if (body === "" || TRAILING_PUNCTUATION.test(body)) return true;
+  return Array.from(body).some((char) => !BODY.test(char));
+}
+
+/** `@path#L10-L24`, quoted when the unquoted form would not read back whole. Folders get a trailing `/`. */
 export function referenceText(display: string, options: { folder?: boolean; range?: LineRange } = {}): string {
   let body = display;
   if (options.folder && !body.endsWith("/")) body += "/";
-  const quoted = /[\s"]/.test(body) ? `"${body.replace(/"/g, "")}"` : body;
+  const quoted = needsQuotes(body) ? `"${body.replace(/"/g, "")}"` : body;
   return `@${quoted}${rangeSuffix(options.range)}`;
 }
 

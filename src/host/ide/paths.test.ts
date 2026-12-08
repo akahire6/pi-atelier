@@ -18,6 +18,18 @@ describe("paths and references", () => {
     expect(referenceText('my "dir"/a.ts', { range: { start: 1, end: 2 } })).toBe('@"my dir/a.ts"#L1-L2');
   });
 
+  it("quotes every path the reader would cut short, so a written reference reads back as itself", () => {
+    for (const path of ["議事録・12月.md", "img/logo@2x.png", "資料（最終版）.md", "out(1)", "notes.", "it's.md"]) {
+      const text = referenceText(path, { range: { start: 2, end: 4 } });
+      expect(text, path).toBe(`@"${path}"#L2-L4`);
+      expect(findReferences(`see ${text}, please`), path).toEqual([{ path, range: { start: 2, end: 4 } }]);
+    }
+    for (const path of ["src/a.ts", "日本語/ファイル.md", "a-b_c.d.ts"]) {
+      expect(referenceText(path), path).toBe(`@${path}`);
+      expect(findReferences(`@${path}`), path).toEqual([{ path }]);
+    }
+  });
+
   it("splits a line range off a path", () => {
     expect(splitRange("src/a.ts#L10-L24")).toEqual({ path: "src/a.ts", range: { start: 10, end: 24 } });
     expect(splitRange("src/a.ts#L10-24")).toEqual({ path: "src/a.ts", range: { start: 10, end: 24 } });

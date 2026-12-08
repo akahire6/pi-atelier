@@ -128,6 +128,19 @@ describe("editing helpers", () => {
     expect(mentionText("docs/my file.md")).toBe('@"docs/my file.md"');
   });
 
+  it("quotes every path that would not read back whole, and reads each one back", () => {
+    for (const path of ["議事録・12月.md", "img/logo@2x.png", "資料（最終版）.md", "out(1)", "notes.", "it's.md"]) {
+      const text = mentionText(path);
+      expect(text, path).toBe(`@"${path}"`);
+      const draft = `see ${text} please`;
+      const [found] = findMentions(draft);
+      expect(found && draft.slice(found.start, found.end), path).toBe(text);
+    }
+    for (const path of ["src/a.ts", "src/lib/", "日本語/ファイル.md", "a-b_c.d.ts"]) {
+      expect(mentionText(path), path).toBe(`@${path}`);
+    }
+  });
+
   it("removes a whole atomic reference with one Backspace", () => {
     const atomic = new Set(["@src/auth.ts"]);
     expect(deleteReferenceBefore("see @src/auth.ts", 16, atomic)).toEqual({
