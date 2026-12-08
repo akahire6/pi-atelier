@@ -110,6 +110,8 @@ export function reasonLabel(reason: ApprovalReason): string {
       return l10n.t("Searches files that hold secrets, or more files than can be checked");
     case "fetchLimit":
       return l10n.t("Many pages were already opened in this run");
+    case "batchChange":
+      return l10n.t("An earlier call in this message may still change the files this one uses");
   }
 }
 

@@ -172,6 +172,7 @@
   "Always-confirm paths": "Always-confirm paths",
   "An API key cannot contain spaces.": "An API key cannot contain spaces.",
   "An API key is set.": "An API key is set.",
+  "An earlier call in this message may still change the files this one uses": "An earlier call in this message may still change the files this one uses",
   "An incognito chat cannot be continued in Pi's terminal: Pi would start a saved session there.": "An incognito chat cannot be continued in Pi's terminal: Pi would start a saved session there.",
   "An incognito chat has no session tree: Pi keeps it in memory only.": "An incognito chat has no session tree: Pi keeps it in memory only.",
   "An incognito conversation lives only in Pi's memory. A new Pi process starts with an empty conversation, and the messages so far cannot be brought back.": "An incognito conversation lives only in Pi's memory. A new Pi process starts with an empty conversation, and the messages so far cannot be brought back.",

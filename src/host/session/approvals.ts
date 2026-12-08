@@ -20,7 +20,9 @@ import {
   type DecisionCode,
   decide,
   escapeGlob,
+  mayChangeDisk,
   normalizePath,
+  type PathContext as PolicyPathContext,
   READ_PATH_TOOLS,
   type RuleMatcher,
   type RuleSuggestion,
@@ -153,6 +155,11 @@ export class Approvals {
   private counter = 0;
   /** `web_fetch` calls of seen URLs allowed without asking in this run. */
   private seenFetches = 0;
+  /**
+   * Allowed calls that may change what is on disk (`mayChangeDisk`) and have not finished: while one is here, nothing is
+   * allowed on the strength of the disk (`ApprovalFlags.diskUnsettled`, core.md §5.4).
+   */
+  private readonly unsettled = new Set<ToolCallId>();
 
   constructor(private readonly deps: ApprovalDeps) {}
 
@@ -222,13 +229,7 @@ export class Approvals {
     return createApprovalRequest(
       { toolCallId, ...(parentToolCallId !== undefined ? { parentToolCallId } : {}), toolName: tool, input },
       {
-        cwd: this.deps.paths.cwd,
-        home: this.deps.paths.home,
-        workspaceFolders: this.deps.workspaceFolders(),
-        readRoots: this.deps.readRoots?.() ?? [],
-        protectedGlobs: this.deps.protectedGlobs,
-        ...(this.deps.realPath ? { realPath: (p: string) => this.deps.realPath?.(p) } : {}),
-        ...(this.deps.fs ? { fs: this.deps.fs } : {}),
+        ...this.pathContext(),
         seenUrlKeys: this.deps.seenUrlKeys(),
         ...(this.deps.listedMcpResources ? { listedMcpResources: this.deps.listedMcpResources() } : {}),
         ...(annotations ? { annotations } : {}),
@@ -237,8 +238,30 @@ export class Approvals {
     );
   }
 
+  /** Where paths are judged: the session's folders, real paths and disk. */
+  private pathContext(): PolicyPathContext {
+    return {
+      cwd: this.deps.paths.cwd,
+      home: this.deps.paths.home,
+      workspaceFolders: this.deps.workspaceFolders(),
+      readRoots: this.deps.readRoots?.() ?? [],
+      protectedGlobs: this.deps.protectedGlobs,
+      ...(this.deps.realPath ? { realPath: (p: string) => this.deps.realPath?.(p) } : {}),
+      ...(this.deps.fs ? { fs: this.deps.fs } : {}),
+    };
+  }
+
+  /** An allowed call that may change the disk holds back allowing on it until the call finishes. */
+  private noteAllowed(request: ApprovalRequest): void {
+    if (mayChangeDisk(request.toolName, request.input, this.pathContext())) this.unsettled.add(request.toolCallId);
+  }
+
   private decideNow(request: ApprovalRequest): Decision {
-    const flags = { ...(this.deps.flags?.() ?? {}), seenUrlFetchBudget: SEEN_URL_FETCHES_PER_RUN - this.seenFetches };
+    const flags = {
+      ...(this.deps.flags?.() ?? {}),
+      seenUrlFetchBudget: SEEN_URL_FETCHES_PER_RUN - this.seenFetches,
+      diskUnsettled: this.unsettled.size > 0,
+    };
     return decide(request, {
       mode: this.deps.mode(),
       rules: this.rules(),
@@ -250,6 +273,7 @@ export class Approvals {
   /** A new run: the budget of pages opened without asking starts again (audit A-14). */
   beginRun(): void {
     this.seenFetches = 0;
+    this.unsettled.clear();
   }
 
   private previewDiff(gate: PendingGate): DiffVM | undefined {
@@ -272,6 +296,7 @@ export class Approvals {
     const when = reevaluated ? " after a mode, trust or rule change" : "";
     this.log(request, `${verb} by ${by}${when} (${decision.code})`);
     if (decision.action === "allow") {
+      this.noteAllowed(request);
       if (decision.code === "urlSeen") this.seenFetches += 1;
       if (decision.code === "readOnlyShell" || decision.code === "planReadOnlyShell") {
         this.deps.readOnlyShell?.(toolCallId);
@@ -387,6 +412,7 @@ export class Approvals {
         const rule = suggestion && target === entry ? ` and added a session rule ${ruleText(suggestion.match)}` : "";
         const edited = content !== undefined ? " (with the user's edit)" : "";
         this.log(target.request, `${target.vm.id} allowed by the user${rule}${edited}${same}${after}`);
+        this.noteAllowed(target.request);
         this.sendAllow(target.gate, content);
         this.deps.transcript.patchTool(
           toolCallId,
@@ -430,8 +456,12 @@ export class Approvals {
     if (changed && publish) this.publish();
   }
 
-  /** Children of a finished call can no longer run: drop their requests. */
+  /**
+   * A call finished (every `tool_execution_end`): it no longer holds back allowing on the disk, and its children (a
+   * codemode script's calls) can no longer run, so their requests are dropped.
+   */
   dropChildrenOf(parentId: ToolCallId): void {
+    this.unsettled.delete(parentId);
     let changed = false;
     for (const entry of [...this.pending.values()]) {
       if (entry.request.parentToolCallId !== parentId) continue;
@@ -446,6 +476,7 @@ export class Approvals {
 
   /** The run stops or the process went away: forget every waiting request (the bridge denies them). */
   clear(): void {
+    this.unsettled.clear();
     if (this.pending.size === 0) return;
     for (const entry of [...this.pending.values()]) {
       this.remove(entry.vm.id);
@@ -698,6 +729,9 @@ function reasonsFor(code: DecisionCode, request: ApprovalRequest, hints: ToolHin
       reasons.push("untrustedWorkspace");
       break;
     case "linkedPath":
+      break;
+    case "batchChange":
+      reasons.push("batchChange");
       break;
     default:
       reasons.push("mode");

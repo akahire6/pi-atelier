@@ -88,6 +88,7 @@ class BridgeRuntime implements OpHost {
     });
 
     pi.on("turn_start", () => {
+      this.gatekeeper.onTurnStart();
       this.checkTools();
     });
 

@@ -678,3 +678,46 @@ describe("ops", () => {
     expect(editorTextOf(undefined)).toBeUndefined();
   });
 });
+
+describe("gate: calls of one message that change the disk (security review 2026-12-08)", () => {
+  const infos = ["read", "grep", "write", "edit", "bash"].map(builtin);
+  const allow = () => reply({ t: "gateReply", d: "allow" });
+
+  it("sends reads to the host while an allowed change has not finished, then lets them pass again", async () => {
+    writeFileSync(join(dir, "a.txt"), "a");
+    const { gatekeeper } = keeper(freshState(), undefined, infos);
+    const host = fakeCtx([allow(), allow(), allow(), allow()]);
+    const ctx = { ...host.ctx, cwd: dir };
+    const grep = (id: string) => ({ toolName: "grep", toolCallId: id, input: { pattern: "a" } });
+    const write = { toolName: "write", toolCallId: "w1", input: { path: ".gitignore", content: "x\n" } };
+    expect(await gatekeeper.onToolCall(write, ctx)).toBeUndefined();
+    expect(await gatekeeper.onToolCall(grep("g1"), ctx)).toBeUndefined();
+    expect(host.gates.map((g) => g.toolCallId)).toEqual(["w1", "g1"]);
+    gatekeeper.onToolExecutionEnd("w1");
+    expect(await gatekeeper.onToolCall(grep("g2"), ctx)).toBeUndefined();
+    expect(host.gates.map((g) => g.toolCallId)).toEqual(["w1", "g1"]);
+    // A shell line that may change anything holds reads back until the next turn.
+    const npm = { toolName: "bash", toolCallId: "b1", input: { command: "npm test" } };
+    expect(await gatekeeper.onToolCall(npm, ctx)).toBeUndefined();
+    const read = { toolName: "read", toolCallId: "r1", input: { path: "a.txt" } };
+    expect(await gatekeeper.onToolCall(read, ctx)).toBeUndefined();
+    expect(host.gates.map((g) => g.toolCallId)).toEqual(["w1", "g1", "b1", "r1"]);
+    gatekeeper.onTurnStart();
+    expect(await gatekeeper.onToolCall({ ...read, toolCallId: "r2" }, ctx)).toBeUndefined();
+    expect(host.gates).toHaveLength(4);
+  });
+
+  it("controls: an ordinary edit and a read-only shell line hold nothing back", async () => {
+    writeFileSync(join(dir, "a.txt"), "a");
+    const { gatekeeper } = keeper(freshState(), undefined, infos);
+    const host = fakeCtx([allow(), allow()]);
+    const ctx = { ...host.ctx, cwd: dir };
+    const edit = { toolName: "write", toolCallId: "w1", input: { path: "src/b.txt", content: "b" } };
+    const ls = { toolName: "bash", toolCallId: "b1", input: { command: "ls -la" } };
+    expect(await gatekeeper.onToolCall(edit, ctx)).toBeUndefined();
+    expect(await gatekeeper.onToolCall(ls, ctx)).toBeUndefined();
+    const read = { toolName: "read", toolCallId: "r1", input: { path: "a.txt" } };
+    expect(await gatekeeper.onToolCall(read, ctx)).toBeUndefined();
+    expect(host.gates.map((g) => g.toolCallId)).toEqual(["w1", "b1"]);
+  });
+});

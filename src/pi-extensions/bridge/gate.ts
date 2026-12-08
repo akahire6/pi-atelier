@@ -4,6 +4,7 @@
 // answer. It fails closed: an exception, a missing token, no UI, a cancelled or aborted dialog, a malformed
 // reply or the wrong token all block the call. There is no timeout; `ctx.signal` lets `abort` end the wait.
 
+import { mayChangeDisk } from "@shared/approval";
 import {
   type BridgeEventBody,
   encodeGate,
@@ -135,6 +136,12 @@ export function userEditNote(displayPath: string, proposed: string, approved: st
 
 export class Gatekeeper {
   private readonly approvals = new Map<string, Approval>();
+  /**
+   * Allowed calls that may change what is on disk (`mayChangeDisk`) and have not finished. Pi judges every call of an
+   * assistant message before it runs any, so while one is here no read is allowed on what the disk shows now
+   * (docs/design/core.md 5.4).
+   */
+  private readonly unsettled = new Set<string>();
 
   constructor(private readonly deps: GateDeps) {}
 
@@ -167,12 +174,19 @@ export class Gatekeeper {
   /** The call finished or was blocked by someone else: forget it. */
   onToolExecutionEnd(toolCallId: string): void {
     this.approvals.delete(toolCallId);
+    this.unsettled.delete(toolCallId);
     this.deps.preview()?.forget(toolCallId);
+  }
+
+  /** A new turn: every call of the previous assistant message has finished. */
+  onTurnStart(): void {
+    this.unsettled.clear();
   }
 
   /** End of a batch or a session change. */
   clear(): void {
     this.approvals.clear();
+    this.unsettled.clear();
     this.deps.preview()?.clear();
   }
 
@@ -186,7 +200,11 @@ export class Gatekeeper {
     const { state } = this.deps;
     const tool = event.toolName;
     const info = this.deps.toolInfo(tool);
-    if (autoAllows(state.config.autoAllow, tool, info, event.input, readScope(state.config, ctx.cwd))) return undefined;
+    const scope = readScope(state.config, ctx.cwd);
+    if (autoAllows(state.config.autoAllow, tool, info, event.input, scope, this.unsettled.size === 0)) {
+      this.noteAllowed(event, scope);
+      return undefined;
+    }
 
     const token = state.token;
     if (token === undefined) return block(REASON.noToken);
@@ -275,9 +293,15 @@ export class Gatekeeper {
 
       this.approvals.set(event.toolCallId, { input: stableJson(event.input), ...(note !== undefined ? { note } : {}) });
       if (engine && fileTool && dry) engine.remember(event.toolCallId, fileTool, dry.path, event.input);
+      this.noteAllowed(event, scope);
       return undefined;
     }
     return block(REASON.tooManyRounds);
+  }
+
+  /** An allowed call that may change the disk holds back reads on it until it finishes. */
+  private noteAllowed(event: ToolCallEventLike, scope: ReturnType<typeof readScope>): void {
+    if (mayChangeDisk(event.toolName, event.input, scope)) this.unsettled.add(event.toolCallId);
   }
 
   /**

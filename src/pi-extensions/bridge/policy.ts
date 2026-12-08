@@ -57,7 +57,8 @@ export function toolHints(info: ToolInfoLike | undefined): ToolHints | undefined
  * Tool hints never let a call pass here: whether a tool that calls itself read-only may run depends on the mode
  * and on workspace trust, which only the host knows (plan mode and untrusted workspaces ask). Unknown tools (no
  * info) never pass. Reads outside `scope` (or without a scope) go to the host. Any unexpected `autoAllow` value is
- * treated as `readOnly`.
+ * treated as `readOnly`. While a call that may change the disk runs in the same batch (`diskSettled` false), no read
+ * passes on what the disk shows: it goes to the host.
  */
 export function autoAllows(
   autoAllow: BridgeAutoAllow,
@@ -65,10 +66,11 @@ export function autoAllows(
   info: ToolInfoLike | undefined,
   input?: unknown,
   scope?: ReadScope,
+  diskSettled = true,
 ): boolean {
   if (autoAllow === "all") return true;
   if (autoAllow === "nonWrites") return !FILE_WRITE_TOOLS.has(tool);
-  return bridgeAutoAllows("readOnly", tool, isBuiltin(info), input, scope);
+  return bridgeAutoAllows("readOnly", tool, isBuiltin(info), input, scope, diskSettled);
 }
 
 /** Where reads may go without asking: the configured workspace folders (default: the working directory). */

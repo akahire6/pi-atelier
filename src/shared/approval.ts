@@ -3147,6 +3147,21 @@ function withMemoizedRealPath<T extends PathContext>(ctx: T): T {
   };
 }
 
+/** How a read-only shell line is judged in `ctx`: `cd` to the working directory, globs expanded on its disk. */
+function shellReadOptions(ctx: PathContext): ReadOnlyBashOptions {
+  const style = pathStyleOf(ctx.cwd);
+  const realOf = guardedRealPath(ctx);
+  const real = (p: string) => normalizePath(realOf(p) ?? p, style);
+  const cwd = real(ctx.cwd);
+  const isWorkingDirectory = (dir: string) => real(resolveToolPath(dir, ctx.cwd, ctx.home)) === cwd;
+  const fs = guardedFs(ctx);
+  const home = normalizePath(ctx.home, style);
+  if (fs === undefined) return { isWorkingDirectory };
+  const expandGlob = (pattern: string) =>
+    expandShellGlob(pattern.startsWith("~/") ? `${home}/${pattern.slice(2)}` : pattern, ctx.cwd, fs);
+  return { isWorkingDirectory, expandGlob };
+}
+
 /** Builds the request for a tool call from its raw arguments. */
 export function createApprovalRequest(
   call: { toolCallId: ToolCallId; parentToolCallId?: ToolCallId; toolName: string; input: unknown },
@@ -3180,22 +3195,8 @@ export function createApprovalRequest(
     const command = stringField(call.input, "command");
     if (command !== undefined) request.command = command;
     request.shell = call.toolName === "powershell" ? "powershell" : "bash";
-    const style = pathStyleOf(ctx.cwd);
-    const realOf = guardedRealPath(ctx);
-    const real = (p: string) => normalizePath(realOf(p) ?? p, style);
-    const cwd = real(ctx.cwd);
-    const isWorkingDirectory = (dir: string) => real(resolveToolPath(dir, ctx.cwd, ctx.home)) === cwd;
-    const fs = guardedFs(ctx);
-    const home = normalizePath(ctx.home, style);
-    const expandGlob =
-      fs === undefined
-        ? undefined
-        : (pattern: string) =>
-            expandShellGlob(pattern.startsWith("~/") ? `${home}/${pattern.slice(2)}` : pattern, ctx.cwd, fs);
     const reads =
-      command !== undefined && request.shell === "bash"
-        ? readOnlyBashReads(command, { isWorkingDirectory, ...(expandGlob !== undefined ? { expandGlob } : {}) })
-        : undefined;
+      command !== undefined && request.shell === "bash" ? readOnlyBashReads(command, shellReadOptions(ctx)) : undefined;
     const resolved = reads === undefined ? undefined : resolveShellReads(reads, ctx);
     if (resolved !== undefined) request.shellReads = resolved;
   } else if (toolClass === "webFetch") {
@@ -3274,6 +3275,12 @@ export interface ApprovalFlags {
    * any other address. Default "never".
    */
   localFetch?: "never" | "ask" | "always";
+  /**
+   * A call that may change what is on disk (`mayChangeDisk`) was allowed and has not finished yet: Pi judges every
+   * call of an assistant message before it runs any of them, so what the disk shows now may not be what this call
+   * meets. Nothing is then allowed on the strength of the disk (`batchChange`; security review 2026-12-08).
+   */
+  diskUnsettled?: boolean;
 }
 
 export interface ApprovalPolicy {
@@ -3308,6 +3315,11 @@ export type DecisionCode =
   | "urlUnseen"
   /** This run already opened many pages without asking (`ApprovalFlags.seenUrlFetchBudget`). */
   | "fetchLimit"
+  /**
+   * The call would be allowed on what the disk shows, but an earlier call that may change it has not run yet
+   * (`ApprovalFlags.diskUnsettled`).
+   */
+  | "batchChange"
   | "privateAddress"
   | "invalidRequest"
   /** A Windows network or device path outside the workspace folders (audit B-1). */
@@ -3492,6 +3504,31 @@ function readScopeProblem(paths: readonly (PathInfo | undefined)[]): "protectedP
  * that is protected (writing `.git/hooks/x` through a link still changes what git runs).
  */
 export function decide(request: ApprovalRequest, policy: ApprovalPolicy): Decision {
+  const decision = decideWithLinks(request, policy);
+  return policy.flags?.diskUnsettled === true && restsOnDisk(decision, request) ? ask("batchChange") : decision;
+}
+
+/**
+ * The decision allows the call because of what is on disk: a read's or an edit's path (links, the folders a search
+ * reaches, the names a glob expands to) or a path rule matching it. Auto mode allows without looking.
+ */
+function restsOnDisk(decision: Decision, request: ApprovalRequest): boolean {
+  if (decision.action !== "allow") return false;
+  switch (decision.code) {
+    case "readOnly":
+      return READ_PATH_TOOLS.has(request.toolName);
+    case "readOnlyShell":
+    case "planReadOnlyShell":
+    case "acceptEdits":
+      return true;
+    case "allowRule":
+      return (decision.rules ?? []).some((rule) => rule.match.kind === "path");
+    default:
+      return false;
+  }
+}
+
+function decideWithLinks(request: ApprovalRequest, policy: ApprovalPolicy): Decision {
   const real = decideOne(request, policy);
   const textPath = request.textPath;
   if (textPath === undefined) return real;
@@ -3653,6 +3690,48 @@ function decideAfterDenyRules(
 }
 
 // ---------------------------------------------------------------------------------------------
+// Calls that change the disk under the rest of their batch (security review 2026-12-08)
+// ---------------------------------------------------------------------------------------------
+
+/** Files whose content decides what a recursive search skips, and git's marker of a repository. */
+const SEARCH_RULE_NAMES = new Set([".gitignore", ".ignore", ".rgignore"]);
+
+/** The path names a judgement reads the content or presence of: an ignore file, or anything in or named `.git`. */
+function changesSearchRules(absolute: string): boolean {
+  const names = foldName(absolute).split("/");
+  return SEARCH_RULE_NAMES.has(names.at(-1) ?? "") || names.includes(".git");
+}
+
+/**
+ * May this call, once allowed, change what a later judgement reads on disk? Pi judges every call of an assistant
+ * message before it runs any of them, then runs them together, so a later call of the same message must not be
+ * allowed on what the disk showed before this one ran (`ApprovalFlags.diskUnsettled`).
+ *
+ * Reads, searches, web tools and orchestrators (their own calls are judged one by one) change nothing, and neither
+ * does a shell line that is read-only. A built-in `edit` or `write` changes one file's content, which matters only
+ * for an ignore file or inside `.git` (links and folders it cannot create). Any other shell line and any other tool
+ * (extension or MCP) may change anything. The bridge and the host use the same answer.
+ */
+export function mayChangeDisk(toolName: string, input: unknown, ctx?: PathContext): boolean {
+  if (READ_ONLY_TOOLS.has(toolName) || ORCHESTRATOR_TOOLS.has(toolName)) return false;
+  if (toolName === WEB_SEARCH_TOOL || toolName === WEB_FETCH_TOOL) return false;
+  if (toolName === "bash") {
+    const command = stringField(input, "command");
+    if (command === undefined) return true;
+    return readOnlyBashReads(command, ctx === undefined ? {} : shellReadOptions(ctx)) === undefined;
+  }
+  if (EDIT_TOOLS.has(toolName)) {
+    const raw = stringField(input, "path");
+    if (raw === undefined || raw === "") return true;
+    if (ctx === undefined) return changesSearchRules(normalizePath(raw.replace(/\\/g, "/")));
+    const absolute = resolveToolPath(raw, ctx.cwd, ctx.home);
+    const real = ctx.realPath === undefined ? absolute : guardedRealPath(ctx)(absolute);
+    return real === undefined || changesSearchRules(absolute) || changesSearchRules(normalizePath(real));
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------
 // The bridge's own policy (shared so the host can tell when a call should have been gated)
 // ---------------------------------------------------------------------------------------------
 
@@ -3667,11 +3746,15 @@ export function bridgeAutoAllows(
   builtin: boolean,
   input: unknown,
   scope: ReadScope | undefined,
+  /** False while a call that may change the disk was allowed and has not finished (`mayChangeDisk`). */
+  diskSettled = true,
 ): boolean {
   if (autoAllow === "all") return true;
   if (autoAllow === "nonWrites") return !EDIT_TOOLS.has(toolName);
   if (autoAllow !== "readOnly" || !builtin || !BRIDGE_READ_ONLY_TOOLS.has(toolName)) return false;
-  if (READ_PATH_TOOLS.has(toolName)) return scope !== undefined && readStaysInScope(toolName, input, scope);
+  if (READ_PATH_TOOLS.has(toolName)) {
+    return diskSettled && scope !== undefined && readStaysInScope(toolName, input, scope);
+  }
   return true;
 }
 

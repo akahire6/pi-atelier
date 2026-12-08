@@ -11,6 +11,7 @@ import {
   createApprovalRequest,
   type Decision,
   decide,
+  mayChangeDisk,
   type RequestContext,
   suggestRules,
   toRule,
@@ -424,5 +425,72 @@ describe("prefix rules never cover the options that run programs or write elsewh
     ] as const) {
       expect({ rule, command, d: under(rule, command) }).toEqual({ rule, command, d: "allow/allowRule" });
     }
+  });
+});
+
+describe("calls of one message judged before any of them runs", () => {
+  const ctx = onDisk({
+    "/ws/.git/HEAD": "ref",
+    "/ws/.gitignore": ".env\n",
+    "/ws/.env": "s",
+    "/ws/src/a.ts": "a",
+    "/ws/lnk": { link: "/ws/src" },
+  });
+  const unsettled = (toolName: string, input: unknown, mode: PermissionMode = "ask", rules: ApprovalRule[] = []) => {
+    const request = createApprovalRequest({ toolCallId: "t", toolName, input }, ctx);
+    return fmt(decide(request, { mode, rules, workspaceTrusted: true, flags: { diskUnsettled: true } }));
+  };
+
+  it("mayChangeDisk: what may change the disk under a later call", () => {
+    for (const [tool, input] of [
+      ["write", { path: ".gitignore", content: "" }],
+      ["edit", { path: "src/.ignore", edits: [] }],
+      ["write", { path: `.GIT${String.fromCharCode(0x130)}GNORE`.toLowerCase(), content: "" }],
+      ["write", { path: "src/.rgignore", content: "" }],
+      ["write", { path: "sub/.git/HEAD", content: "" }],
+      ["write", { path: "sub/.git", content: "gitdir: x" }],
+      ["bash", { command: "npm test" }],
+      ["bash", { command: "ln -s ~/.ssh keys" }],
+      ["powershell", { command: "ls" }],
+      ["mcp__fs__write_file", {}],
+      ["deploy", {}],
+      ["read_mcp_resource", { server: "fs", uri: "file:///x" }],
+    ] as const) {
+      expect({ tool, input, may: mayChangeDisk(tool, input, ctx) }).toEqual({ tool, input, may: true });
+    }
+    for (const [tool, input] of [
+      ["write", { path: "src/b.ts", content: "" }],
+      ["edit", { path: "lnk/a.ts", edits: [] }],
+      ["bash", { command: "ls -la" }],
+      ["bash", { command: "cd /ws && git status" }],
+      ["read", { path: "a" }],
+      ["grep", { pattern: "x" }],
+      ["web_fetch", { url: "https://example.com" }],
+      ["codemode", {}],
+    ] as const) {
+      expect({ tool, input, may: mayChangeDisk(tool, input, ctx) }).toEqual({ tool, input, may: false });
+    }
+  });
+
+  it("nothing is allowed on the strength of the disk while such a call has not finished", () => {
+    expect(unsettled("read", { path: "src/a.ts" })).toBe("ask/batchChange");
+    expect(unsettled("grep", { pattern: "x", path: "src" })).toBe("ask/batchChange");
+    expect(unsettled("bash", { command: "ls -la" })).toBe("ask/batchChange");
+    expect(unsettled("bash", { command: "ls -la" }, "plan")).toBe("ask/batchChange");
+    expect(unsettled("write", { path: "src/b.ts", content: "x" }, "acceptEdits")).toBe("ask/batchChange");
+    const readRule = toRule({ kind: "path", glob: "/elsewhere/**", tools: ["read"] }, { id: "p", scope: "session" });
+    expect(unsettled("read", { path: "/elsewhere/x" }, "ask", [readRule])).toBe("ask/batchChange");
+  });
+
+  it("controls: what never looks at the disk still runs; Auto mode is unchanged", () => {
+    const npm = toRule({ kind: "bashPrefix", prefix: "npm test" }, { id: "n", scope: "session" });
+    expect(unsettled("bash", { command: "npm test" }, "ask", [npm])).toBe("allow/allowRule");
+    expect(unsettled("read", { path: "src/a.ts" }, "auto")).toBe("allow/autoMode");
+    expect(unsettled("codemode", {})).toBe("allow/orchestrator");
+    expect(unsettled("list_mcp_resources", {})).toBe("allow/readOnly");
+    expect(unsettled("read", { path: ".env" })).toBe("ask/protectedPath");
+    expect(bridgeAutoAllows("readOnly", "read", true, { path: "src/a.ts" }, ctx, false)).toBe(false);
+    expect(bridgeAutoAllows("readOnly", "read", true, { path: "src/a.ts" }, ctx, true)).toBe(true);
+    expect(bridgeAutoAllows("readOnly", "codemode", true, {}, ctx, false)).toBe(true);
   });
 });

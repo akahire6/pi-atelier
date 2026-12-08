@@ -663,7 +663,12 @@ export type ApprovalReason =
    */
   | "searchReach"
   /** This run already opened many pages without asking (security audit A-14). */
-  | "fetchLimit";
+  | "fetchLimit"
+  /**
+   * An earlier call of the same assistant message that may change files has not run yet, so this call is not allowed
+   * on what the disk shows now (security review 2026-12-08).
+   */
+  | "batchChange";
 
 export interface ApprovalVM {
   id: ApprovalId;

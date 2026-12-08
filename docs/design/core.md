@@ -509,6 +509,26 @@ State in the UI and the README that this is a convenience, not a security bounda
   the parent call ends, drop its children's pending requests.
 - Nothing in a batch executes until every hook of the batch has returned. Approving the first edit does
   not write the file yet.
+- **A change holds back what is judged on disk** (security review 2026-12-08). Because every call of a batch is
+  judged before any runs, a call judged after an allowed change would be judged on the disk as it was: a `grep`
+  after a `write` of `.gitignore` in the same message read `.env` once the write had run. So while an allowed call
+  that may change the disk has not finished (`mayChangeDisk`), nothing is allowed on the strength of what the disk
+  shows: the bridge passes no read on its own (`bridgeAutoAllows(…, diskSettled)`), and the host turns an allow
+  that rests on the disk (`readOnly` for `read`/`grep`/`find`/`ls`, `readOnlyShell`, `planReadOnlyShell`,
+  `acceptEdits`, a path rule) into ask with code `batchChange` (reason `batchChange`). The user can still approve;
+  decisions that never look at the disk (command rules, web fetches of seen URLs, orchestrators, Auto mode) stand.
+  - `mayChangeDisk` is false for reads, searches, web tools, orchestrators and read-only shell lines, and for a
+    built-in `edit` or `write` of an ordinary file: those change one file's content, which no other judgement
+    reads, and cannot create links. It is true for an `edit` or `write` of an ignore file (`.gitignore`, `.ignore`,
+    `.rgignore`) or of anything in or named `.git`, for every other shell line, and for every other tool
+    (extension, MCP).
+  - A call holds back from the moment it is allowed until its `tool_execution_end` (the bridge also forgets every
+    call at `turn_start`, the host at `agent_start` and when the run settles). So a batch of reads, or reads next to
+    ordinary edits, runs as before, and a call made after the change finished (the next turn, the next call of a
+    codemode script, any call in a sequential batch) is judged on the new disk.
+  - Calls judged *before* the change in the same batch are not held back; they race with it as they always did.
+  - Both sides keep the state: the bridge in `Gatekeeper`, the host in `Approvals` (the host's `dropChildrenOf`
+    runs at every tool end).
 
 ### 5.5 Denials
 
