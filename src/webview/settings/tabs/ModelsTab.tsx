@@ -382,6 +382,8 @@ function ConfiguredModels() {
   const run = useRun();
   const file = useSnap((s) => s.models.file);
   const configured = useSnap((s) => s.models.configured);
+  // One radio group per page (the state gallery renders several pages in one document).
+  const defaultGroup = useId();
   return (
     <Section
       title={l10n.t("Configured models")}
@@ -430,7 +432,12 @@ function ConfiguredModels() {
             </thead>
             <tbody>
               {configured.map((model) => (
-                <ModelRow key={model.key} model={model} readOnly={Boolean(file.parseError)} />
+                <ModelRow
+                  key={model.key}
+                  model={model}
+                  readOnly={Boolean(file.parseError)}
+                  defaultGroup={defaultGroup}
+                />
               ))}
             </tbody>
           </table>
@@ -440,7 +447,16 @@ function ConfiguredModels() {
   );
 }
 
-function ModelRow({ model, readOnly }: { model: ConfiguredModel; readOnly: boolean }) {
+function ModelRow({
+  model,
+  readOnly,
+  defaultGroup,
+}: {
+  model: ConfiguredModel;
+  readOnly: boolean;
+  /** `name` of the "default model" radio group. */
+  defaultGroup: string;
+}) {
   const client = useClient();
   const run = useRun();
   const proposeAndReview = useProposeAndReview();
@@ -511,7 +527,7 @@ function ModelRow({ model, readOnly }: { model: ConfiguredModel; readOnly: boole
         <td>
           <input
             type="radio"
-            name="pia-default-model"
+            name={defaultGroup}
             aria-label={l10n.t("Default model: {0}", model.key)}
             checked={isDefault}
             onChange={() => client.actions.setDefaultDraft(model.key === savedDefault ? undefined : model.key)}

@@ -10,7 +10,7 @@ import {
   type WebProviderId,
 } from "@shared/web";
 import * as l10n from "@vscode/l10n";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import { Badge, Banner, Button, Codicon, IconButton, Spinner, TextInput } from "../../ui";
 import { useBusy, useClient, useFormat, useRun, useSnap } from "../context";
 import { localFetchLabel, webTestFailureText } from "../labels";
@@ -58,6 +58,8 @@ function Provider() {
   const braveMode = useSnap((s) => s.web.braveMode);
   const keys = useSnap((s) => s.web.keys);
   const searxngUrl = useSnap((s) => s.web.searxngUrl);
+  // A radio group per page (the state gallery renders several pages in one document).
+  const group = useId();
   return (
     <Section
       title={l10n.t("Web search")}
@@ -85,7 +87,7 @@ function Provider() {
             <label key={id} className="pia-settings__radio">
               <input
                 type="radio"
-                name="pia-web-provider"
+                name={group}
                 value={id}
                 checked={provider === id}
                 onChange={() => void update({ provider: id })}

@@ -3,6 +3,7 @@
 
 import type { PermissionMode } from "@shared/protocol/common";
 import * as l10n from "@vscode/l10n";
+import { useId } from "react";
 import { Badge, Button, IconButton } from "../../ui";
 import { useClient, useRun, useSnap } from "../context";
 import { modeDescription, modeLabel, ruleEffectLabel, ruleScopeLabel } from "../labels";
@@ -27,6 +28,8 @@ function DefaultMode() {
   const mode = useSnap((s) => s.permissions.defaultMode);
   const available = useSnap((s) => s.permissions.availableModes);
   const trusted = useSnap((s) => s.workspace.trusted);
+  // A radio group per page (the state gallery renders several pages in one document).
+  const group = useId();
   return (
     <Section
       title={l10n.t("Default approval mode")}
@@ -44,7 +47,7 @@ function DefaultMode() {
             >
               <input
                 type="radio"
-                name="pia-default-mode"
+                name={group}
                 value={value}
                 checked={mode === value}
                 disabled={!allowed}

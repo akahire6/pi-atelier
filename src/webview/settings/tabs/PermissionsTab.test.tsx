@@ -22,6 +22,17 @@ describe("permissions", () => {
     expect(view.host.lastIntent("permissions.setDefaultMode")?.payload).toEqual({ mode: "acceptEdits" });
   });
 
+  it("keeps each page's radio group apart when several share a document (the state gallery)", () => {
+    const first = mount();
+    const second = mount();
+    const checked = (view: RenderedSettings) =>
+      view.container.querySelector<HTMLInputElement>("input[type=radio]:checked")?.value;
+    expect(checked(first)).toBe("ask");
+    expect(checked(second)).toBe("ask");
+    const name = (view: RenderedSettings) => view.container.querySelector("input[type=radio]")?.getAttribute("name");
+    expect(name(first)).not.toBe(name(second));
+  });
+
   it("limits modes in Restricted Mode", () => {
     const snapshot = SETTINGS_FIXTURES.find((f) => f.id === "settings/permissions-untrusted")?.snapshot();
     const view = mount(snapshot ?? fullSnapshot());
