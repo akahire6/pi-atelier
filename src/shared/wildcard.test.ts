@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import {
   expandBraces,
+  foldName,
   type Matcher,
   namePatternMatcher,
   pathGlobMatcher,
@@ -165,5 +166,27 @@ describe("no catastrophic backtracking (audit R-1, R-2)", () => {
     const name = timed(() => namePatternMatcher(pattern)?.test(text) ?? true);
     expect(name.result).toBe(false);
     expect(name.ms).toBeLessThan(200);
+  });
+});
+
+describe("foldName", () => {
+  const ch = (...codes: number[]) => String.fromCharCode(...codes);
+
+  it("folds what case-insensitive file systems take for ASCII (security review 2026-12-08)", () => {
+    const cases: [string, string][] = [
+      [`.v${ch(0x17f)}code`, ".vscode"], // long s
+      [`.gitattribute${ch(0x17f)}`, ".gitattributes"],
+      [`.${ch(0x212a)}ube`, ".kube"], // Kelvin sign
+      [`.${ch(0x1e9e)}h`, ".ssh"], // capital sharp s
+      [`.${ch(0xdf)}h`, ".ssh"], // sharp s
+      [`.g${ch(0x131)}t`, ".git"], // dotless i
+      [`.g${ch(0x130)}t`, ".git"], // dotted capital I
+      [`.gi${ch(0x307)}t`, ".git"],
+      [`.con${ch(0xfb01)}g`, ".config"], // fi ligature
+      [`${ch(0xfb00)}${ch(0xfb02)}${ch(0xfb03)}${ch(0xfb04)}${ch(0xfb05)}${ch(0xfb06)}`, "ffflffifflstst"],
+      [`.${ch(0xff45, 0xff4e, 0xff56)}`, ".env"], // full-width letters
+      [".GIT/Config", ".git/config"],
+    ];
+    for (const [text, folded] of cases) expect({ text, folded: foldName(text) }).toEqual({ text, folded });
   });
 });

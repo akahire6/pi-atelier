@@ -451,6 +451,28 @@ function segmentTokens(glob: string, dialect: "ripgrep" | "vscode" | "gitignore"
   return tokens;
 }
 
+const DOTTED_CAPITAL_I = String.fromCharCode(0x130);
+const DOTLESS_SMALL_I = String.fromCharCode(0x131);
+const COMBINING_DOT_ABOVE = String.fromCharCode(0x307);
+
+/**
+ * `text` folded at least as far as case-insensitive file systems fold names (APFS, NTFS): NFKC (ligatures such as
+ * U+FB01 for `fi`, the long s U+017F, the Kelvin sign, full-width letters), full case folding (U+00DF and U+1E9E are
+ * `ss`), and both Turkish i's (U+0130, U+0131) as `i`. Folding further than a file system only makes more names match
+ * a protected or secret glob, never fewer (security review 2026-12-08).
+ */
+export function foldName(text: string): string {
+  return text
+    .normalize("NFKC")
+    .replaceAll(DOTTED_CAPITAL_I, "i")
+    .replaceAll(DOTLESS_SMALL_I, "i")
+    .toLowerCase()
+    .toUpperCase()
+    .toLowerCase()
+    .replaceAll(`i${COMBINING_DOT_ABOVE}`, "i")
+    .normalize("NFKC");
+}
+
 /** A `*`-only pattern (MCP `toolExposure` keys): `*` matches anything, everything else is literal. */
 export function starPatternMatcher(pattern: string): Matcher {
   const tokens: WildcardToken[] = [...pattern].map((c) =>

@@ -411,8 +411,10 @@ Paths are judged by their real path (symbolic links resolved); when a link leads
 text path suggests, the call asks and the card shows the real path. Only a missing name lets its nearest existing
 parent stand in for it: when the real path cannot be told (a dangling link, a link loop, a path longer than the
 system allows, a folder that cannot be read, more than 64 `..` after links), the path is judged protected and the
-call asks (`PathInfo.unresolved`), and so does a recursive search that meets a folder it cannot list. Deny rules win
-in every mode, including `auto`.
+call asks (`PathInfo.unresolved`), and so does a recursive search that meets a folder it cannot list. Protected and
+secret globs (and deny rules for paths) match case-insensitively, and a path with a character outside ASCII is also
+compared folded (`foldName`: NFKC, full case folding, both Turkish i's as `i`), because APFS and NTFS open a name
+written with a long s (U+017F) or a ligature as its ASCII form. Deny rules win in every mode, including `auto`.
 
 Some judgements look at the disk (`PathContext.fs`, an `FsView`; src/shared/treeScan.ts; security audit 2026-12-03,
 A-6 and A-7). The host and the bridge pass node's `fs`; without it these cases ask.

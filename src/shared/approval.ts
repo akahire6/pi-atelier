@@ -14,7 +14,7 @@
 import { hasHiddenCharacters, isUnusualSpace } from "@shared/hiddenChars";
 import type { PermissionMode, ToolCallId, ToolKind } from "@shared/protocol/common";
 import { expandShellGlob, type FsView, hasGlobCharacters, type TreeFilter, treeReaches } from "@shared/treeScan";
-import { type Matcher, pathGlobMatcher } from "@shared/wildcard";
+import { foldName, type Matcher, pathGlobMatcher } from "@shared/wildcard";
 
 // ---------------------------------------------------------------------------------------------
 // Paths (pure string logic; works for POSIX and Windows paths without `node:path`)
@@ -413,6 +413,24 @@ export function matchPathGlob(glob: string, info: PathInfo, caseInsensitive = fa
   return re.test(info.absolute) || (info.workspaceRelative !== undefined && re.test(info.workspaceRelative));
 }
 
+const ASCII_ONLY = /^[\x20-\x7e]*$/;
+
+/**
+ * Does a glob match the path once both are folded (`foldName`), the way a case-insensitive file system compares
+ * names? Only paths with a character outside printable ASCII need it: for the rest, case-insensitive matching is the
+ * same (security review 2026-12-08).
+ */
+function matchesFolded(globs: readonly string[], info: PathInfo): boolean {
+  const rel = info.workspaceRelative;
+  if (ASCII_ONLY.test(info.absolute) && (rel === undefined || ASCII_ONLY.test(rel))) return false;
+  const folded: PathInfo = {
+    ...info,
+    absolute: foldName(info.absolute),
+    ...(rel !== undefined ? { workspaceRelative: foldName(rel) } : {}),
+  };
+  return globs.some((glob) => matchPathGlob(foldName(glob), folded, true));
+}
+
 /** Windows names that a text comparison cannot see through: 8.3 short names (`GIT~1`) and streams (`a:b`). */
 function ambiguousWindowsName(path: string): boolean {
   return path.split("/").some((segment) => /~\d/.test(segment) || segment.includes(":"));
@@ -439,8 +457,9 @@ function describeAbsolute(absolute: string, ctx: PathContext, access: PathAccess
   if (workspaceRelative !== undefined) info.workspaceRelative = workspaceRelative;
   const globs =
     access === "read" ? (ctx.secretGlobs ?? DEFAULT_SECRET_GLOBS) : (ctx.protectedGlobs ?? DEFAULT_PROTECTED_GLOBS);
-  // Case-insensitive on purpose: `.GIT/config` is `.git/config` on macOS and Windows.
-  info.isProtected = globs.some((glob) => matchPathGlob(glob, info, true));
+  // Case-insensitive on purpose: `.GIT/config` is `.git/config` on macOS and Windows. Those file systems fold more
+  // than ASCII case (a long s is an `s`), so a name outside ASCII is compared folded as well.
+  info.isProtected = globs.some((glob) => matchPathGlob(glob, info, true)) || matchesFolded(globs, info);
   if (style === "win32") {
     const tail = workspaceRelative ?? absolute.replace(/^[A-Za-z]:/, "").replace(/^\/\/[^/]+\/[^/]+/, "");
     if (ambiguousWindowsName(tail)) info.isProtected = true;
@@ -3273,14 +3292,17 @@ function pathRuleMatches(
   if (request.toolClass !== "edit" && !isRead) return false;
   const tools: readonly string[] = m.tools ?? ["edit", "write"];
   if (!tools.includes(request.toolName)) return false;
-  // Deny rules match loosely (case-insensitive); allow rules only as strictly as the file system does.
-  const caseInsensitive = rule.effect === "deny" || pathStyleOf(path.absolute) === "win32";
-  if (matchPathGlob(m.glob, path, caseInsensitive)) return true;
+  // Deny rules match loosely (case-insensitive, and folded); allow rules only as strictly as the file system does.
+  const deny = rule.effect === "deny";
+  const caseInsensitive = deny || pathStyleOf(path.absolute) === "win32";
+  const matches = (info: PathInfo) =>
+    matchPathGlob(m.glob, info, caseInsensitive) || (deny && matchesFolded([m.glob], info));
+  if (matches(path)) return true;
   // `grep` / `find` / `ls` name a folder: `dir/**` covers the folder itself.
   if (!isRead) return false;
   const folder: PathInfo = { ...path, absolute: `${path.absolute.replace(/\/$/, "")}/` };
   if (path.workspaceRelative !== undefined) folder.workspaceRelative = `${path.workspaceRelative}/`;
-  return matchPathGlob(m.glob, folder, caseInsensitive);
+  return matches(folder);
 }
 
 /**

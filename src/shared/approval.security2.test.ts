@@ -11,6 +11,7 @@ import {
   type Decision,
   decide,
   type RequestContext,
+  toRule,
 } from "./approval";
 
 const fmt = (d: Decision) => `${d.action}/${d.code}`;
@@ -149,5 +150,53 @@ describe("symbolic links whose target cannot be told fail closed", () => {
     expect(request.path?.searchReach).toBe("unknown");
     // Control: the same search below the folder it can list.
     expect(bash(blindCtx, "grep -r TOKEN d")).toBe("allow/readOnlyShell");
+  });
+});
+
+describe("names that case-insensitive file systems fold to a protected or secret name", () => {
+  const ch = (...codes: number[]) => String.fromCharCode(...codes);
+  const LONG_S = ch(0x17f);
+  const ctx = onDisk({ "/ws/src/a.ts": "a", "/home/u/.kube/config": "token" });
+
+  it("writing one asks in Auto-edit, as the ASCII name does", () => {
+    for (const path of [
+      `.v${LONG_S}code/tasks.json`,
+      `.gitattribute${LONG_S}`,
+      `.gitmodule${LONG_S}`,
+      `.hu${LONG_S}ky/pre-commit`,
+      `.g${ch(0x131)}t/hooks/pre-commit`,
+      `.g${ch(0x130)}t/config`,
+      `.${ch(0xff45, 0xff4e, 0xff56)}`, // full-width letters
+      ".vscode/tasks.json",
+    ]) {
+      expect({ path, d: judgeIn(ctx, "write", { path, content: "{}" }, "acceptEdits") }).toEqual({
+        path,
+        d: "ask/protectedPath",
+      });
+    }
+    // Control: an ordinary new file still writes without asking.
+    expect(judgeIn(ctx, "write", { path: `src/caf${ch(0xe9)}.ts`, content: "x" }, "acceptEdits")).toBe(
+      "allow/acceptEdits",
+    );
+  });
+
+  it("reading one asks, and the bridge sends it to the host", () => {
+    for (const path of [
+      `/home/u/.${ch(0x212a)}ube/config`,
+      `.con${ch(0xfb01)}g/gh/hosts.yml`,
+      `${LONG_S}ecrets.json`,
+    ]) {
+      expect({ path, d: judgeIn(ctx, "read", { path }) }).toEqual({ path, d: "ask/protectedPath" });
+      expect({ path, d: bridgeAutoAllows("readOnly", "read", true, { path }, ctx) }).toEqual({ path, d: false });
+    }
+  });
+
+  it("a deny rule for a path also matches the folded name", () => {
+    const deny = toRule(
+      { kind: "path", glob: "**/secret/**", tools: ["read"] },
+      { id: "d", scope: "user", effect: "deny" },
+    );
+    expect(judgeIn(ctx, "read", { path: `${LONG_S}ecret/x.txt` }, "ask", [deny])).toBe("deny/denyRule");
+    expect(judgeIn(ctx, "read", { path: "other/x.txt" }, "ask", [deny])).toBe("allow/readOnly");
   });
 });
