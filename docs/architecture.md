@@ -50,8 +50,10 @@ Webviews (src/webview, dist/webview): chat (side bar and editor tabs) and settin
 | `test/`                  | Mock model server, fake Pi, end-to-end and VS Code integration tests                          |
 | `media/`                 | Icon, walkthrough pages, README screenshots (only the icon and walkthrough ship)               |
 
-Layering is enforced by `scripts/check-boundaries.mjs`: `shared` imports nothing else; `host`, `pi-extensions` and
-`webview` import only `shared`. Files that import `vscode` stay thin so the logic runs under Vitest.
+Layering is enforced by `scripts/check-boundaries.mjs`: `shared` imports only itself and three pure packages (`diff`,
+`partial-json`, `jsonc-parser`), never `vscode` or Node built-ins; `host`, `pi-extensions` and `webview` import
+`shared` but not each other, and nothing outside `src/` except `package.json` (tests may also use `test/`). Files that
+import `vscode` stay thin so the logic runs under Vitest.
 
 ## Build and generated files
 

@@ -1,20 +1,28 @@
 // Enforces the layering rules between the four source areas.
-//   shared         : imports nothing outside src/shared (no vscode, no node:, no npm runtime deps except pure-data libs listed below)
+//   shared         : imports nothing outside src/shared (no vscode, no Node built-ins, no npm runtime deps except the
+//                    pure-data libs listed below)
 //   host           : may import shared; never webview or pi-extensions
 //   pi-extensions  : may import shared; never vscode, host or webview
-//   webview        : may import shared; never vscode, node:, host or pi-extensions
+//   webview        : may import shared; never vscode, Node built-ins, host or pi-extensions
+//   every area     : nothing from outside src (test/mocks, scripts, dist, ...) except in *.test.ts(x) files; outside
+//                    shared, the root package.json is allowed (the bridge reads its version)
 import fs from "node:fs";
+import { builtinModules } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const src = path.join(root, "src");
 
+/** Files outside src that code outside src/shared may import: the extension's manifest (for its version). */
+const OUTSIDE_ALLOWED = new Set([path.join(root, "package.json")]);
+
 /** Pure, platform-neutral packages that src/shared is allowed to import. */
 const SHARED_ALLOWED_PACKAGES = new Set(["diff", "partial-json", "jsonc-parser"]);
 
-const NODE_BUILTINS =
-  /^(node:|fs$|path$|os$|child_process$|net$|http$|https$|crypto$|url$|util$|stream$|events$|buffer$)/;
+/** Node's built-in modules, with or without `node:` (`fs`, `fs/promises`, `zlib`, `node:test`, ...). */
+const NODE_BUILTINS = new Set(builtinModules);
+const isNodeBuiltin = (spec) => spec.startsWith("node:") || NODE_BUILTINS.has(spec);
 
 function walk(dir, out = []) {
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -45,7 +53,7 @@ function targetArea(file, spec) {
   if (spec.startsWith("@shared/") || spec === "@shared") return "shared";
   if (!spec.startsWith(".")) return null;
   const abs = path.resolve(path.dirname(file), spec);
-  if (!abs.startsWith(src + path.sep)) return "outside";
+  if (!abs.startsWith(src + path.sep)) return OUTSIDE_ALLOWED.has(abs) ? "manifest" : "outside";
   return path.relative(src, abs).split(path.sep)[0];
 }
 
@@ -61,10 +69,13 @@ for (const file of walk(src)) {
     const pkg = bare ? (spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : spec.split("/")[0]) : null;
     const fail = (why) => errors.push(`${rel}: imports "${spec}" — ${why}`);
 
+    // Test doubles (test/mocks) and anything else outside src are for tests only (shared refuses them in tests too).
+    if (to === "outside" && !isTest && area !== "shared") fail("only tests may import from outside src");
+
     if (area === "shared") {
       if (to && to !== "shared") fail("shared must not import other areas");
       if (bare && !isTest) {
-        if (spec === "vscode" || NODE_BUILTINS.test(spec)) fail("shared must stay platform-neutral");
+        if (spec === "vscode" || isNodeBuiltin(spec)) fail("shared must stay platform-neutral");
         else if (!SHARED_ALLOWED_PACKAGES.has(pkg))
           fail("package not on the shared allow-list (scripts/check-boundaries.mjs)");
       }
@@ -75,7 +86,7 @@ for (const file of walk(src)) {
       if (to === "host" || to === "webview") fail("pi-extensions must not import host or webview code");
     } else if (area === "webview") {
       if (spec === "vscode") fail("webview cannot import the vscode module");
-      if (!isTest && NODE_BUILTINS.test(spec)) fail("webview runs in a browser sandbox");
+      if (!isTest && isNodeBuiltin(spec)) fail("webview runs in a browser sandbox");
       if (to === "host" || to === "pi-extensions") fail("webview must not import host or pi-extensions code");
     }
   }
