@@ -232,6 +232,23 @@ export function writeProfile(layout, baseUrl = "http://127.0.0.1:9/v1", userSett
   });
 }
 
+/**
+ * Gives the owner write access to `dir` and everything below it (links are not followed). The extension makes its
+ * copies of the Pi extensions read-only (0555), and a folder without write access cannot be emptied.
+ */
+function makeWritable(dir) {
+  let entries = [];
+  try {
+    const stat = fs.lstatSync(dir);
+    if (stat.isSymbolicLink()) return;
+    fs.chmodSync(dir, stat.mode | (stat.isDirectory() ? 0o700 : 0o200));
+    if (stat.isDirectory()) entries = fs.readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const name of entries) makeWritable(path.join(dir, name));
+}
+
 /** Removes the sandbox when the CLI exits, unless the run failed or PIA_IT_KEEP=1. */
 export function cleanupOnExit(root) {
   process.on("exit", (code) => {
@@ -240,6 +257,7 @@ export function cleanupOnExit(root) {
       return;
     }
     try {
+      makeWritable(root);
       // VS Code and Pi may still be writing for a moment after the run: retry for a few seconds.
       fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     } catch (err) {
