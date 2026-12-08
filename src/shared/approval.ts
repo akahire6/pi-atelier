@@ -1989,6 +1989,12 @@ interface ArgSpec {
   tree?: (seen: SeenOptions) => TreeFilter | undefined;
   /** Operands must be files: the tool reads the files a folder operand holds, following links (`diff d e`, A-6). */
   fileOperands?: boolean;
+  /**
+   * With two operands or more, the first two may be folders the tool compares file by file, hidden files and `.git`
+   * included, whatever `.gitignore` says: `git diff <a> <b>` outside a work tree (or with a path outside it) is
+   * `git diff --no-index`. Both are then judged as recursive reads (security review 2026-12-08).
+   */
+  pairedFolders?: boolean;
 }
 
 /** The options `readOnlyArgs` accepted: flags by name, and each value option with its value, in order. */
@@ -2123,9 +2129,16 @@ function readOnlyArgs(spec: ArgSpec, args: readonly ShellWord[]): ShellRead[] | 
   const skip = patternGiven ? 0 : (spec.patterns ?? 0);
   const searched = operands.slice(skip).filter((operand) => operand !== "-");
   if (tree !== undefined && searched.length === 0) searched.push(".");
-  for (const path of searched) reads.push({ path, ...fileOnly, ...(tree !== undefined ? { tree } : {}) });
+  const paired = spec.pairedFolders === true && searched.length >= 2;
+  for (const [k, path] of searched.entries()) {
+    const walk = tree ?? (paired && k < 2 ? PAIRED_FOLDER_TREE : undefined);
+    reads.push({ path, ...fileOnly, ...(walk !== undefined ? { tree: walk } : {}) });
+  }
   return reads;
 }
+
+/** How `git diff --no-index` reads two folders: every file below them, hidden ones and `.git` too. */
+const PAIRED_FOLDER_TREE: TreeFilter = { hidden: true, gitignore: false };
 
 const GREP_SPEC: ArgSpec = {
   flags: [
@@ -2430,7 +2443,8 @@ const GIT_SUBCOMMANDS: Record<string, ArgSpec> = {
   log: { ...GIT_LOG_SPEC, numeric: true },
   show: GIT_LOG_SPEC,
   // `--no-index` compares any two files, inside the repository or not, and writes with `--output`: never read-only.
-  diff: GIT_LOG_SPEC,
+  // Without it, two folders are still compared file by file outside a work tree: `pairedFolders`.
+  diff: { ...GIT_LOG_SPEC, pairedFolders: true },
   branch: {
     flags: ["-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--show-current", "--no-color", "-l", "--list"],
     values: ["--sort", "--format", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"],

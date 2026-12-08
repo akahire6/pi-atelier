@@ -445,7 +445,9 @@ A-6 and A-7). The host and the bridge pass node's `fs`; without it these cases a
 - **`read`** is judged by the name Pi opens: when the written name does not exist, Pi tries a narrow no-break space
   before AM/PM, NFD, and `’` for `'` (Pi 1.x `resolveReadPath`).
 - `diff` operands must be files (a folder reads the files inside it through their links); `diff -r` and
-  `ls -L` with `-R` are not read-only; `git show <rev>:<path>` also reads `<path>`.
+  `ls -L` with `-R` are not read-only; `git show <rev>:<path>` also reads `<path>`. `git diff` with two operands or
+  more judges the first two as recursive reads (hidden files and `.git` included, `.gitignore` not followed): outside
+  a work tree, or with a path outside it, git compares them as `git diff --no-index`.
 - **Windows network and device paths** (`\\host\share\…`, WebDAV, `\\?\…`, `\\.\…`; normalized `//…`) are never
   touched before approval unless they lie in a workspace folder that is itself on that share (`mayTouchDisk`):
   opening one can send the user's credentials to the host (audit B-1). The policy judges them by their text,

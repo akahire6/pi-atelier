@@ -289,3 +289,66 @@ describe.skipIf(!hasGit)("read-only shell lines against the real tools (audit A-
     fs.rmSync(path.join(ws, "MARK-a5-comment"));
   });
 });
+
+describe.skipIf(!hasGit)("git diff of two folders outside a work tree (security review 2026-12-08)", () => {
+  // `git diff <a> <b>` outside a work tree is `git diff --no-index`: it prints every file below two folders.
+  let plain = "";
+  const run = (command: string) => {
+    const r = spawnSync("/bin/bash", ["-c", command], {
+      cwd: plain,
+      env: { ...env(), GIT_CEILING_DIRECTORIES: path.dirname(plain) },
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    return `${r.stdout ?? ""}${r.stderr ?? ""}`;
+  };
+  const allowedHere = (command: string) => {
+    const request = createApprovalRequest(
+      { toolCallId: "d", toolName: "bash", input: { command } },
+      {
+        cwd: plain,
+        home: path.join(plain, "home"),
+        workspaceFolders: [plain],
+        readRoots: [],
+        protectedGlobs: hostProtectedGlobs(path.join(plain, "home")),
+        realPath: (p: string) => realPathOf(p),
+        fs: nodeFsView,
+      },
+    );
+    return decide(request, { mode: "ask", rules: [], workspaceTrusted: true }).action === "allow";
+  };
+
+  beforeAll(() => {
+    plain = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pia-no-index-")));
+    fs.writeFileSync(path.join(plain, ".env"), `SECRET=${ENV_SECRET}\n`);
+    for (const d of ["src", "lib", "empty"]) fs.mkdirSync(path.join(plain, d));
+    fs.writeFileSync(path.join(plain, "src", "a.txt"), "alpha\n");
+    fs.writeFileSync(path.join(plain, "lib", "a.txt"), "beta\n");
+  });
+
+  afterAll(() => {
+    if (plain !== "") fs.rmSync(plain, { recursive: true, force: true });
+  });
+
+  it("an allowed line never prints a secret, and the folders really are compared", () => {
+    const ran: string[] = [];
+    const problems: string[] = [];
+    for (const command of [
+      "git diff . empty",
+      "git diff src .",
+      "git diff --stat -p . src",
+      "git --no-pager diff empty .",
+      "git diff -- empty .",
+      "git diff . empty '*.env'",
+      "git diff src lib",
+    ]) {
+      if (!allowedHere(command)) continue;
+      ran.push(command);
+      if (run(command).includes(ENV_SECRET)) problems.push(`${command}: printed a secret`);
+    }
+    expect(problems).toEqual([]);
+    expect(ran).toEqual(["git diff src lib"]);
+    expect(run("git diff src lib")).toContain("+beta");
+    expect(run("git diff . empty")).toContain(ENV_SECRET); // what the judgement guards against
+  });
+});

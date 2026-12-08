@@ -276,3 +276,30 @@ describe("grep --exclude before --include reads what GNU grep reads", () => {
     expect(bash(ctx, "grep -r --exclude=.env --include=*.txt TOKEN .")).toBe("allow/readOnlyShell");
   });
 });
+
+describe("git diff with two folders reads them whole outside a work tree", () => {
+  const ctx = onDisk({ "/ws/.env": "TOKEN=s", "/ws/src/a.txt": "a", "/ws/empty": null, "/ws/lib/b.txt": "b" });
+
+  it("asks when one of the two folders holds a secret, in ask and plan mode", () => {
+    for (const command of [
+      "git diff . empty",
+      "git diff src .",
+      "git diff --stat -p . src",
+      "git --no-pager diff empty .",
+      "git diff -- empty .",
+      "git diff . empty '*.env'",
+    ]) {
+      expect({ command, d: bash(ctx, command) }).toEqual({ command, d: "ask/protectedPath" });
+      expect({ command, d: bash(ctx, command, "plan") }).toEqual({ command, d: "ask/protectedPath" });
+    }
+  });
+
+  it("controls: one operand, revisions, and folders without a secret still read without asking", () => {
+    expect(bash(ctx, "git diff")).toBe("allow/readOnlyShell");
+    expect(bash(ctx, "git diff .")).toBe("allow/readOnlyShell");
+    expect(bash(ctx, "git diff HEAD~1 HEAD")).toBe("allow/readOnlyShell");
+    expect(bash(ctx, "git diff main -- src")).toBe("allow/readOnlyShell");
+    expect(bash(ctx, "git diff src lib")).toBe("allow/readOnlyShell");
+    expect(bash(ctx, "git log . empty")).toBe("allow/readOnlyShell");
+  });
+});
