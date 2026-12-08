@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import { FileIndex, type WalkDirent, type WalkFs, walkWorkspace } from "./files";
 import { compileExcludes, isExcluded, isIgnored, parseGitignore, vscodeGlob } from "./glob";
 
-const ROOT = "/ws";
+// Absolute on every platform (C:\ws on Windows), so the walk below reaches it.
+const ROOT = path.resolve("/ws");
+
+/** A path relative to ROOT with `/` separators, as the expectations below are written. */
+const relOf = (abs: string) => path.relative(ROOT, abs).split(path.sep).join("/");
 
 /** An in-memory tree: paths ending with `/` are folders; others are files with the given text. */
 function memoryFs(files: Record<string, string>, reads: string[] = []): WalkFs {
@@ -23,6 +27,9 @@ function memoryFs(files: Record<string, string>, reads: string[] = []): WalkFs {
     let parent = path.dirname(abs);
     let kind: WalkDirent["kind"] = isDir ? "folder" : "file";
     while (child !== ROOT) {
+      // At the file system root dirname() returns its argument: stop instead of looping forever (synchronously,
+      // so no test timeout could end it).
+      if (parent === child) throw new Error(`memoryFs: ${abs} is not inside ${ROOT}`);
       ensureDir(parent).set(path.basename(child), { name: path.basename(child), kind });
       kind = "folder";
       ensureDir(child === abs && !isDir ? parent : child);
@@ -56,7 +63,7 @@ const walk = (
     now: () => 0,
   }).then((result) => ({
     complete: result.complete,
-    rels: result.entries.map((e) => `${path.relative(ROOT, e.abs)}${e.kind === "folder" ? "/" : ""}`).sort(),
+    rels: result.entries.map((e) => `${relOf(e.abs)}${e.kind === "folder" ? "/" : ""}`).sort(),
   }));
 
 describe("globs", () => {
