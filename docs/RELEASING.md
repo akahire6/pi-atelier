@@ -178,3 +178,11 @@ and of the webviews (the Vite/Rolldown module graph), so it follows what is real
 rewrites it; `npm run notices:check` (CI) fails when it is stale or when a bundled package has a license outside
 the allow-list in the script. Extend the allow-list only after checking the license. The esbuild options in that
 script mirror `esbuild.mjs`; when entry points, externals or aliases change there, change them in both places.
+
+Shiki's grammars and themes keep the licenses of the projects they come from (MIT, Apache-2.0, BSD-3-Clause, MPL-2.0
+for hcl and terraform, …). The notices list each one that is bundled, with its upstream source and license and one
+copy of each license text, taken from the `tm-grammars` and `tm-themes` devDependencies, the collections Shiki's
+packages are generated from. The script fails when a bundled grammar or theme differs from the one in those
+packages: when Shiki is updated, update `tm-grammars` and `tm-themes` to the versions that Shiki release was built
+from (Dependabot updates them in the same group). The notices also credit the code adapted from Pi's plan-mode
+example.

@@ -1,9 +1,10 @@
-// Generates THIRD_PARTY_NOTICES.md: the license of every npm package whose code is bundled into dist/.
+// Generates THIRD_PARTY_NOTICES.md: the license of every npm package whose code is bundled into dist/, of every
+// syntax grammar and color theme bundled with Shiki, and of the code adapted from Pi.
 //
 //   node scripts/gen-third-party.mjs           write THIRD_PARTY_NOTICES.md   (npm run notices)
 //   node scripts/gen-third-party.mjs --check   fail when it is stale           (npm run notices:check)
 //
-// Both fail when a bundled package has a license outside ALLOWED_LICENSES or no license information.
+// Both fail when a bundled package, grammar or theme has a license outside the allow-lists or no license information.
 //
 // What is bundled is taken from the bundlers themselves, not from package.json: the script runs the same builds as
 // `npm run build` in memory (nothing is written to dist/) and collects the modules they include:
@@ -12,9 +13,15 @@
 //   - the Vite/Rolldown build of the webviews (vite.config.mts, used as is), via each output chunk's module list
 //     and the CSS it imports (fonts and other assets come from the same packages)
 // Production builds skip dist/meta, so reading metafiles from disk is not an option.
+//
+// Shiki's grammars and themes (@shikijs/langs, @shikijs/themes) are MIT as packages, but each grammar and theme keeps
+// the license of the project it comes from. Their sources and licenses are read from tm-grammars and tm-themes
+// (devDependencies), the collections Shiki's packages are generated from. The script checks that every bundled
+// grammar and theme is identical to the one in those packages, so the metadata describes what really ships: when
+// Shiki is updated, update tm-grammars and tm-themes to the versions that Shiki release was built from.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import * as esbuild from "esbuild";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -35,6 +42,79 @@ const ALLOWED_LICENSES = new Set([
   "BlueOak-1.0.0",
   "Zlib",
 ]);
+
+/**
+ * Licenses allowed for Shiki grammars and themes on top of ALLOWED_LICENSES. MPL-2.0 is file-level copyleft: the
+ * grammar files ship unmodified, and the notices say where their Source Code Form is (MPL-2.0 section 3.2).
+ */
+const ALLOWED_GRAMMAR_LICENSES = new Set(["MPL-2.0", "LicenseRef-TextMate-bundle"]);
+
+/** The license under which TextMate's own bundles (github.com/textmate) are published, from their READMEs. */
+const TEXTMATE_BUNDLE_LICENSE = `If not otherwise specified (see below), files in this repository fall under the following license:
+
+	Permission to copy, use, modify, sell and distribute this
+	software is granted. This software is provided "as is" without
+	express or implied warranty, and with no claim as to its
+	suitability for any purpose.
+
+An exception is made for files in readable text which contain their own license information, or files where an accompanying file exists (in the same directory) with a “-license” suffix added to the base-name name of the original file, and an extension of txt, html, or similar. For example “tidy” is accompanied by “tidy-license.txt”.`;
+
+/**
+ * Corrections to the tm-grammars metadata, each checked by hand against the upstream project. Keyed by grammar name.
+ * `text` replaces the license text from tm-grammars' NOTICE file (for grammars that have none there).
+ */
+const GRAMMAR_LICENSE_OVERRIDES = {
+  // tm-grammars says NOASSERTION; the upstream LICENSE it quotes is the Apache License 2.0 notice of Plataformatec.
+  elixir: { license: "Apache-2.0" },
+  // No license in the metadata or the NOTICE file; TextMate's bundles state their license in the README.
+  toml: {
+    license: "LicenseRef-TextMate-bundle",
+    licenseUrl: "https://github.com/textmate/toml.tmbundle/blob/master/README.mdown",
+    text: TEXTMATE_BUNDLE_LICENSE,
+  },
+  yaml: {
+    license: "LicenseRef-TextMate-bundle",
+    licenseUrl: "https://github.com/textmate/yaml.tmbundle/blob/master/README.mdown",
+    text: TEXTMATE_BUNDLE_LICENSE,
+  },
+};
+
+/** How the table names a LicenseRef. */
+const LICENSE_LABELS = { "LicenseRef-TextMate-bundle": "TextMate bundle license (permissive)" };
+
+/**
+ * Code adapted from Pi rather than bundled from a package. The copyright line is the one in Pi's LICENSE at the
+ * version the code was taken from (1.0.2); Pi's npm package does not include its LICENSE file.
+ */
+const ADAPTED_FROM_PI = {
+  what:
+    "The list of read-only shell commands used in Plan mode (`src/shared/approval.ts`, bundled into `dist/`) started " +
+    "from `isSafeCommand` in Pi's plan-mode example extension (`examples/extensions/plan-mode/utils.ts` in " +
+    "`@earendil-works/pi-coding-agent` 1.0.2) and was rewritten from there.",
+  source: "https://github.com/earendil-works/pi",
+  license: "MIT",
+  text: `MIT License
+
+Copyright (c) 2025 Mario Zechner
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`,
+};
 
 /** Bundlers add small runtime helpers of their own to the output. Listed when the build used them. */
 const RUNTIME_HELPERS = { host: ["esbuild"], "pi-extensions": ["esbuild"], webview: ["rolldown", "vite"] };
@@ -165,12 +245,12 @@ function readPackage(dir) {
   return { name: pkg.name, version: pkg.version, license: license ?? null, url: repo ?? pkg.homepage, texts };
 }
 
-function licenseAllowed(expr) {
+function licenseAllowed(expr, extra = new Set()) {
   if (!expr) return false;
   const clean = expr.replace(/[()]/g, " ").trim();
   return clean
     .split(/\s+OR\s+/)
-    .some((alt) => alt.split(/\s+AND\s+/).every((term) => ALLOWED_LICENSES.has(term.trim())));
+    .some((alt) => alt.split(/\s+AND\s+/).every((term) => ALLOWED_LICENSES.has(term.trim()) || extra.has(term.trim())));
 }
 
 function resolvePackageDir(name) {
@@ -220,16 +300,221 @@ async function collect() {
     if (prev) prev.areas = [...new Set([...prev.areas, ...pkg.areas])].sort();
     else unique.set(key, pkg);
   }
-  return [...unique.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
+  const pkgs = [...unique.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
+  return { pkgs, shiki: await shikiAssets(web) };
 }
 
-function render(pkgs) {
+// ---- Shiki grammars and themes ------------------------------------------------------------------------------------
+
+/** Grammars and themes as Shiki inlines them: `JSON.parse("…")` in each module of @shikijs/langs or @shikijs/themes. */
+function inlineJson(file) {
+  const src = fs.readFileSync(file, "utf8");
+  return [...src.matchAll(/JSON\.parse\(("(?:[^"\\]|\\.)*")\)/g)].map((m) => JSON.parse(JSON.parse(m[1])));
+}
+
+function sortedJson(value) {
+  const sort = (v) =>
+    Array.isArray(v)
+      ? v.map(sort)
+      : v && typeof v === "object"
+        ? Object.fromEntries(
+            Object.keys(v)
+              .sort()
+              .map((k) => [k, sort(v[k])]),
+          )
+        : v;
+  return JSON.stringify(sort(value));
+}
+
+/**
+ * tm-grammars' and tm-themes' NOTICE files: one section per upstream license, each naming the files it covers.
+ * Returns file name (without .json) -> { spdx, url, text }.
+ */
+function readNotice(file) {
+  const byFile = new Map();
+  const text = fs.readFileSync(file, "utf8").replace(/\r\n?/g, "\n");
+  // Sections start with a line of `=` followed by `Files:`; license texts can contain lines of `=` of their own.
+  for (const block of text.split(/^=+\n(?=Files:)/m)) {
+    const m = /^\s*Files:\s+(.+)\nLicense:\s+(\S+)\nSPDX:\s+(\S+)\n-{20,}\n([\s\S]*)$/.exec(block);
+    if (!m) continue;
+    const section = { url: m[2], spdx: m[3], text: m[4].trim() };
+    for (const f of m[1].split(",")) byFile.set(f.trim().replace(/\.json$/, ""), section);
+  }
+  return byFile;
+}
+
+/** The bundled grammars and themes with their sources and licenses, and problems found on the way. */
+async function shikiAssets(webviewFiles) {
+  const problems = [];
+  const kinds = [
+    {
+      kind: "grammar",
+      pkg: "@shikijs/langs",
+      meta: "tm-grammars",
+      dir: "grammars",
+      ignore: ["aliases", "embeddedLangs", "embeddedLangsLazy"],
+    },
+    { kind: "theme", pkg: "@shikijs/themes", meta: "tm-themes", dir: "themes", ignore: [] },
+  ];
+  const result = { grammars: [], themes: [], versions: {}, problems };
+  for (const k of kinds) {
+    const files = [
+      ...new Set(
+        webviewFiles
+          .map((f) => f.replaceAll("\\", "/"))
+          .filter((f) => f.includes(`/node_modules/${k.pkg}/dist/`) && /\.mjs$/.test(f)),
+      ),
+    ];
+    if (files.length === 0) continue;
+    const metaDir = resolvePackageDir(k.meta);
+    if (!metaDir) {
+      problems.push(`${k.meta} is not installed (npm ci): it describes the ${k.kind}s that ${k.pkg} bundles`);
+      continue;
+    }
+    const metaPkg = JSON.parse(fs.readFileSync(path.join(metaDir, "package.json"), "utf8"));
+    const shikiPkg = JSON.parse(fs.readFileSync(path.join(packageRootOf(files[0]), "package.json"), "utf8"));
+    result.versions[k.meta] = metaPkg.version;
+    result.versions[k.pkg] = shikiPkg.version;
+    const mod = await import(pathToFileURL(path.join(metaDir, "index.js")).href);
+    const metas = [...(mod.grammars ?? []), ...(mod.injections ?? []), ...(mod.themes ?? [])];
+    const notice = readNotice(path.join(metaDir, "NOTICE"));
+    const seen = new Set();
+    for (const file of files) {
+      // A module without an inline JSON re-exports another one (an alias such as batch → bat).
+      for (const item of inlineJson(file)) {
+        const name = item.name;
+        if (seen.has(name)) continue;
+        seen.add(name);
+        const meta = metas.find((m) => m.name === name);
+        if (!meta) {
+          problems.push(`${k.kind} ${name}: not in ${k.meta}@${metaPkg.version}`);
+          continue;
+        }
+        const theirs = path.join(metaDir, k.dir, `${name}.json`);
+        const ours = { ...item };
+        for (const key of k.ignore) delete ours[key];
+        if (!fs.existsSync(theirs) || sortedJson(ours) !== sortedJson(JSON.parse(fs.readFileSync(theirs, "utf8")))) {
+          problems.push(
+            `${k.kind} ${name}: ${k.pkg}@${shikiPkg.version} differs from ${k.meta}@${metaPkg.version}; install the ` +
+              `${k.meta} version that this Shiki release was built from`,
+          );
+          continue;
+        }
+        const section = notice.get(name);
+        const override = k.kind === "grammar" ? GRAMMAR_LICENSE_OVERRIDES[name] : undefined;
+        const license = override?.license ?? meta.license ?? section?.spdx;
+        const text = override?.text ?? section?.text;
+        const entry = {
+          name,
+          displayName: meta.displayName ?? item.displayName ?? name,
+          source: meta.source,
+          license,
+          licenseUrl: override?.licenseUrl ?? meta.licenseUrl ?? section?.url,
+          text,
+        };
+        if (!license || license === "NOASSERTION") {
+          problems.push(
+            `${k.kind} ${name}: ${k.meta} states no license (check it and add it to GRAMMAR_LICENSE_OVERRIDES)`,
+          );
+        } else if (!licenseAllowed(license, ALLOWED_GRAMMAR_LICENSES)) {
+          problems.push(`${k.kind} ${name}: license "${license}" is not allowed`);
+        } else if (!text) {
+          problems.push(
+            `${k.kind} ${name}: no license text in ${k.meta}'s NOTICE (add one to GRAMMAR_LICENSE_OVERRIDES)`,
+          );
+        }
+        result[`${k.kind}s`].push(entry);
+      }
+    }
+  }
+  result.grammars.sort((a, b) => a.name.localeCompare(b.name));
+  result.themes.sort((a, b) => a.name.localeCompare(b.name));
+  return result;
+}
+
+// ---- notices ------------------------------------------------------------------------------------------------------
+
+function fenced(text) {
+  const fence = text.includes("```") ? "````" : "```";
+  return [`${fence}text`, text, fence];
+}
+
+/** "a", "a and b", "a, b and c". */
+function listNames(names) {
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** `owner/repo` for a GitHub URL, for compact tables. */
+function repoLabel(url) {
+  const m = /^https:\/\/github\.com\/([^/]+\/[^/]+)/.exec(url ?? "");
+  return m ? m[1] : url;
+}
+
+function renderShiki(shiki) {
+  const entries = [...shiki.grammars, ...shiki.themes];
+  if (entries.length === 0) return [];
+  const label = (license) => LICENSE_LABELS[license] ?? license;
+  const lines = [
+    "",
+    "## Syntax grammars and color themes bundled with Shiki",
+    "",
+    "The chat highlights code with Shiki. `@shikijs/langs` and `@shikijs/themes` (listed above) are MIT as packages,",
+    "but each grammar and theme in them comes from another project and keeps that project's license. The ones",
+    "Pi Atelier bundles (`dist/webview/chunks/`) are listed here, unmodified, with their sources and licenses as",
+    `recorded in tm-grammars ${shiki.versions["tm-grammars"]} and tm-themes ${shiki.versions["tm-themes"]}`,
+    "(https://github.com/shikijs/textmate-grammars-themes), the collections Shiki's packages are generated from.",
+    "Each source link points at the upstream file and commit.",
+    "",
+    "| Grammar | Source | License |",
+    "| --- | --- | --- |",
+  ];
+  for (const g of shiki.grammars)
+    lines.push(`| ${g.name} | [${repoLabel(g.source)}](${g.source}) | ${label(g.license)} |`);
+  lines.push("", "| Theme | Source | License |", "| --- | --- | --- |");
+  for (const t of shiki.themes)
+    lines.push(`| ${t.name} | [${repoLabel(t.source)}](${t.source}) | ${label(t.license)} |`);
+
+  const mpl = entries.filter((e) => /\bMPL-2\.0\b/.test(e.license));
+  if (mpl.length > 0) {
+    lines.push(
+      "",
+      "### Source Code Form of the MPL-2.0 files",
+      "",
+      `${listNames(mpl.map((e) => e.name))} ${mpl.length === 1 ? "is" : "are"} covered by the Mozilla Public License 2.0`,
+      "(text below). Pi Atelier does not modify them: they ship as tm-grammars publishes them (JSON), inlined into a",
+      "JavaScript module by Shiki. Their Source Code Form is available from the upstream files and commits:",
+      "",
+    );
+    for (const e of mpl) lines.push(`- ${e.name}: ${e.source}`);
+    lines.push(
+      "",
+      `The same files, as shipped, are ${listNames(mpl.map((e) => `\`grammars/${e.name}.json\``))} in the npm package`,
+      `tm-grammars ${shiki.versions["tm-grammars"]} (https://www.npmjs.com/package/tm-grammars).`,
+    );
+  }
+
+  // One copy of each distinct license text, with the grammars and themes it covers.
+  const texts = new Map();
+  for (const e of entries) {
+    const key = e.text;
+    if (!texts.has(key)) texts.set(key, { license: e.license, url: e.licenseUrl, names: [] });
+    texts.get(key).names.push(e.name);
+  }
+  lines.push("", "### License texts");
+  for (const [text, t] of texts) {
+    lines.push("", `For ${t.names.join(", ")} (${label(t.license)}, ${t.url}):`, "", ...fenced(text));
+  }
+  return lines;
+}
+
+function render(pkgs, shiki) {
   const lines = [
     "# Third-party notices",
     "",
     "Pi Atelier bundles the open source packages listed below into its extension files (`dist/`). Their licenses",
-    "and notices follow. This file is generated by `npm run notices` (`scripts/gen-third-party.mjs`) from the",
-    "esbuild and Vite builds; do not edit it by hand.",
+    "and notices follow, then the syntax grammars and color themes that come with Shiki and the code adapted from",
+    "Pi. This file is generated by `npm run notices` (`scripts/gen-third-party.mjs`) from the esbuild and Vite",
+    "builds; do not edit it by hand.",
     "",
     "Pi Atelier itself is licensed under the MIT License (see `LICENSE`). Pi, the coding agent it runs, is not",
     "bundled: it is installed separately and has its own license.",
@@ -247,35 +532,48 @@ function render(pkgs) {
     if (p.texts.length === 0) {
       lines.push("", "_The package contains no license file. Its package.json declares the license above._");
     }
-    for (const t of p.texts) {
-      const fence = t.text.includes("```") ? "````" : "```";
-      lines.push("", `${t.file}:`, "", `${fence}text`, t.text, fence);
-    }
+    for (const t of p.texts) lines.push("", `${t.file}:`, "", ...fenced(t.text));
   }
+  lines.push(...renderShiki(shiki));
+  lines.push(
+    "",
+    "## Code adapted from Pi",
+    "",
+    ADAPTED_FROM_PI.what,
+    "",
+    `License: ${ADAPTED_FROM_PI.license}`,
+    "",
+    `Source: ${ADAPTED_FROM_PI.source}`,
+    "",
+    ...fenced(ADAPTED_FROM_PI.text),
+  );
   return `${lines.join("\n")}\n`;
 }
 
-const pkgs = await collect();
-const problems = [];
+// ---- main ---------------------------------------------------------------------------------------------------------
+
+const { pkgs, shiki } = await collect();
+const problems = [...shiki.problems];
 for (const p of pkgs) {
   if (!p.license) problems.push(`${p.name}@${p.version}: no license in package.json`);
   else if (!licenseAllowed(p.license)) problems.push(`${p.name}@${p.version}: license "${p.license}" is not allowed`);
 }
 if (problems.length > 0) {
   console.error(`third-party licenses:\n  ${problems.join("\n  ")}`);
-  console.error("Add the license to ALLOWED_LICENSES in scripts/gen-third-party.mjs only after checking it.");
+  console.error("Extend the allow-lists in scripts/gen-third-party.mjs only after checking the license.");
   process.exit(1);
 }
 
-const text = render(pkgs);
+const counts = `${pkgs.length} packages, ${shiki.grammars.length} grammars, ${shiki.themes.length} themes`;
+const text = render(pkgs, shiki);
 const current = fs.existsSync(OUTPUT) ? fs.readFileSync(OUTPUT, "utf8") : "";
 if (check) {
   if (current !== text) {
     console.error("THIRD_PARTY_NOTICES.md is stale (run npm run notices)");
     process.exit(1);
   }
-  console.log(`notices ok (${pkgs.length} packages)`);
+  console.log(`notices ok (${counts})`);
 } else {
   if (current !== text) fs.writeFileSync(OUTPUT, text);
-  console.log(`${current === text ? "unchanged" : "wrote"} THIRD_PARTY_NOTICES.md (${pkgs.length} packages)`);
+  console.log(`${current === text ? "unchanged" : "wrote"} THIRD_PARTY_NOTICES.md (${counts})`);
 }
