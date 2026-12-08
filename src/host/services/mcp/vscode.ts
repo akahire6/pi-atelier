@@ -1281,6 +1281,8 @@ class McpUi {
         }),
     );
     if (!applied.result.ok) {
+      // The QuickPick does not keep a declined proposal: drop the secrets that waited for it.
+      this.service.discard(outcome.proposal);
       if (applied.rolledBack) void showInformationMessage(vscode.l10n.t("The change was undone."));
       else if (applied.result.reason === "stale")
         void showWarningMessage(

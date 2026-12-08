@@ -172,7 +172,7 @@ describe("adding a server", () => {
     });
   });
 
-  it("writes nothing when the user cancels, and drops pending secrets", async () => {
+  it("writes nothing when the user cancels; the key waits until the proposal is applied or discarded", async () => {
     const h = harness();
     h.setDecision(false);
     const preset = await h.service.proposePreset("brave-search", {
@@ -184,6 +184,24 @@ describe("adding a server", () => {
     expect(fs.existsSync(userFile())).toBe(false);
     expect(h.secrets.size).toBe(0);
     expect(h.cliCalls).toHaveLength(0);
+    // The settings view keeps a declined proposal: applying it later stores the key it was made with.
+    h.setDecision(true);
+    expect((await h.service.apply(preset.proposal)).result).toMatchObject({ ok: true });
+    expect(h.secrets.get("BRAVE_API_KEY")).toBe("brave-secret");
+  });
+
+  it("drops the waiting key when a declined proposal is discarded", async () => {
+    const h = harness();
+    h.setDecision(false);
+    const preset = await h.service.proposePreset("brave-search", {
+      BRAVE_API_KEY: { kind: "secret-storage", variable: "BRAVE_API_KEY", value: "brave-secret" },
+    });
+    if (!preset.ok) throw new Error();
+    await h.service.apply(preset.proposal);
+    h.service.discard(preset.proposal);
+    h.setDecision(true);
+    expect((await h.service.apply(preset.proposal)).result).toMatchObject({ ok: true });
+    expect(h.secrets.size).toBe(0);
   });
 
   it("stores a preset's key only after the write", async () => {

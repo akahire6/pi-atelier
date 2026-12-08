@@ -1069,13 +1069,17 @@ export class SettingsController {
       if (index >= 0) this.pending.splice(index, 1);
       await this.recomputeSiblings(proposal.target.path);
     } else if (result.reason === "stale") {
-      // The file changed under the proposal: compute it again so the user can review the new diff.
+      // The file changed under the proposal: compute it again so the user can review the new diff. The new proposal
+      // has its own pending secrets; the old one's are dropped.
       const fresh = await this.recompute(entry);
       const at = this.pending.indexOf(entry);
       if (at >= 0) {
         if (fresh) this.pending.splice(at, 1, fresh);
         else this.pending.splice(at, 1);
+      } else if (fresh && isMcpProposal(fresh.proposal)) {
+        this.deps.mcp.discard(fresh.proposal);
       }
+      if (isMcpProposal(proposal)) this.deps.mcp.discard(proposal);
     } else if (result.reason !== "declined") {
       const at = this.pending.indexOf(entry);
       if (at >= 0) this.pending.splice(at, 1);
@@ -1089,13 +1093,15 @@ export class SettingsController {
     const siblings = this.pending.filter((entry) => entry.proposal.target.path === path);
     for (const sibling of siblings) {
       const fresh = await this.recompute(sibling);
+      // Replaced or gone, the old proposal's pending secrets are not needed (a replacement has its own).
+      if (isMcpProposal(sibling.proposal)) this.deps.mcp.discard(sibling.proposal);
       const at = this.pending.indexOf(sibling);
-      if (at < 0) continue;
-      if (fresh) this.pending.splice(at, 1, fresh);
-      else {
-        this.pending.splice(at, 1);
-        if (isMcpProposal(sibling.proposal)) this.deps.mcp.discard(sibling.proposal);
+      if (at < 0) {
+        if (fresh && isMcpProposal(fresh.proposal)) this.deps.mcp.discard(fresh.proposal);
+        continue;
       }
+      if (fresh) this.pending.splice(at, 1, fresh);
+      else this.pending.splice(at, 1);
     }
   }
 

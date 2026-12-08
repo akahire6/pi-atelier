@@ -615,7 +615,10 @@ export class McpService {
     return { outcome, errors, renamed };
   }
 
-  /** Forget a proposal that was not applied (drops the secrets waiting for it). */
+  /**
+   * Forget a proposal that was not applied (drops the secrets waiting for it). Callers that drop a proposal after a
+   * declined `apply`, or replace it with a recomputed one, must call this.
+   */
   discard(proposal: ConfigProposal): void {
     this.pendingSecrets.delete(proposal.id);
   }
@@ -644,10 +647,12 @@ export class McpService {
       .map((item) => item.params?.name)
       .filter((name): name is string => typeof name === "string");
     if (!result.ok) {
+      // A declined proposal may be applied later (the settings view keeps it): its secrets wait with it. Whoever
+      // drops the proposal calls `discard`.
       if (result.reason !== "declined") {
         this.deps.logger.warn(`mcp: ${proposal.kind} not written to ${proposal.target.path}: ${result.reason}`);
+        this.discard(proposal);
       }
-      this.discard(proposal);
       return { result, verifyErrors: [], rolledBack: false, recommendations: [] };
     }
     this.deps.logger.info(

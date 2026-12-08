@@ -714,14 +714,29 @@ describe("proposals", () => {
     await call("proposal.apply", { proposalId: id1 });
     expect(h.mcp.applyProposal).toHaveBeenCalledWith(expect.objectContaining({ id: id1 }));
     expect(h.models.review).not.toHaveBeenCalled();
-    // The sibling on the same file was recomputed from its recipe (with its keys) against the new content.
+    // The sibling on the same file was recomputed from its recipe (with its keys) against the new content; the keys
+    // waiting for the replaced proposal were dropped.
     expect(h.mcp.proposePreset).toHaveBeenCalledTimes(2);
+    expect(h.mcp.discard).toHaveBeenCalledTimes(1);
+    expect(h.mcp.discard).toHaveBeenLastCalledWith(expect.objectContaining({ id: id2 }));
     const pending = (await h.controller.snapshot()).proposals;
     expect(pending).toHaveLength(1);
     expect(pending[0]?.id).not.toBe(id2);
     await call("proposal.discard", { proposalId: pending[0]?.id });
-    expect(h.mcp.discard).toHaveBeenCalledTimes(1);
+    expect(h.mcp.discard).toHaveBeenCalledTimes(2);
+    expect(h.mcp.discard).toHaveBeenLastCalledWith(expect.objectContaining({ id: pending[0]?.id }));
     expect(h.controller.pendingCount).toBe(0);
+  });
+
+  it("keeps a declined MCP proposal and the keys waiting for it", async () => {
+    const reply = await call("mcp.proposePreset", { presetId: "brave-search", keys: { BRAVE_API_KEY: "k" } });
+    const id = (reply as { data: { proposal: ConfigProposal } }).data.proposal.id;
+    h.mcp.applyProposal.mockResolvedValueOnce({
+      result: { ok: false, proposalId: id, reason: "declined" } as ApplyResult,
+    });
+    await call("proposal.apply", { proposalId: id });
+    expect(h.controller.pendingCount).toBe(1);
+    expect(h.mcp.discard).not.toHaveBeenCalled();
   });
 
   it("recomputes a stale proposal so the user reviews the new diff", async () => {
