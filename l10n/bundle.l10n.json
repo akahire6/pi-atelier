@@ -130,7 +130,6 @@
   "A server with this name already exists.": "A server with this name already exists.",
   "A settings change needs Pi to restart, which would end this incognito conversation. It applies to new chats; to use it here, run Restart Pi.": "A settings change needs Pi to restart, which would end this incognito conversation. It applies to new chats; to use it here, run Restart Pi.",
   "A URL (streamable HTTP)": "A URL (streamable HTTP)",
-  "Accept edits": "Accept edits",
   "Actions": "Actions",
   "Add {0} to the message": "Add {0} to the message",
   "Add a server…": "Add a server…",
@@ -206,7 +205,6 @@
   "Approval needed: {0} {1}": "Approval needed: {0} {1}",
   "Arguments": "Arguments",
   "Arguments received so far": "Arguments received so far",
-  "Ask": "Ask",
   "Ask every time": "Ask every time",
   "Ask Pi to explain, change or review code. Type @ to attach files and / for commands.": "Ask Pi to explain, change or review code. Type @ to attach files and / for commands.",
   "Ask/Name of an approval mode": {
@@ -220,7 +218,6 @@
   "Attachments": "Attachments",
   "Attachments for the next message": "Attachments for the next message",
   "Authentication": "Authentication",
-  "Auto": "Auto",
   "Auto (Pi native)/Name of an approval mode": {
     "message": "Auto (Pi native)",
     "comment": [
@@ -924,7 +921,6 @@
   "Pi's default compaction keeps more history than these models can hold, so it would compact again and again. The change goes into Pi's settings.json, so the Pi CLI uses it too.": "Pi's default compaction keeps more history than these models can hold, so it would compact again and again. The change goes into Pi's settings.json, so the Pi CLI uses it too.",
   "Pi's default: called from JavaScript (codemode) scripts. Needs a model that writes code reliably.": "Pi's default: called from JavaScript (codemode) scripts. Needs a model that writes code reliably.",
   "Pick a server to change it, or an action": "Pick a server to change it, or an action",
-  "Plan": "Plan",
   "Plan ready": "Plan ready",
   "Plan/Name of an approval mode": {
     "message": "Plan",

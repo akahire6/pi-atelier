@@ -392,8 +392,10 @@ A pill at the bottom left shows `snapshot.mode`. Its menu lists `snapshot.modes`
 | `auto`        | Auto (Pi native) | Nothing asks. Shown in a warning color; first use asks once                    |
 | `plan`        | Plan             | Read-only: explore and propose a plan                                          |
 
-Shift+Tab cycles modes (as in Claude Code). Pi's own Shift+Tab (cycle thinking) moves to `alt+t` (`ctrl+cmd+t` on
-macOS).
+Shift+Tab in the composer's text field cycles modes (as in Claude Code). Pi's own Shift+Tab (cycle thinking) moves to
+`alt+t` (`ctrl+cmd+t` on macOS). On the pill and everywhere else Shift+Tab keeps moving focus back. A switch to a mode
+that asks less (plan → ask → auto-edit → auto) is announced assertively; one that asks more, politely. The notice row
+for a mode change uses the picker's names (`modeLabel`).
 
 ### 8.2 Plan card
 

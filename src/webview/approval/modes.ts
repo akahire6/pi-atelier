@@ -23,3 +23,11 @@ export function nextMode(
 export function needsAutoConfirmation(mode: PermissionMode, autoConfirmed: boolean): boolean {
   return mode === "auto" && !autoConfirmed;
 }
+
+/** From the most restrictive to the least: what each mode lets run without asking only grows along this list. */
+const STRICTNESS: readonly PermissionMode[] = ["plan", "ask", "acceptEdits", "auto"];
+
+/** True when `next` lets more run without asking than `previous` (announced assertively). */
+export function isLooser(next: PermissionMode, previous: PermissionMode): boolean {
+  return STRICTNESS.indexOf(next) > STRICTNESS.indexOf(previous);
+}

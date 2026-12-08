@@ -5,7 +5,7 @@ import type { ChatSnapshot } from "@shared/protocol/viewmodel";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Rendered, renderWithStore, settle } from "../platform/testing";
 import { ModePicker } from "./ModePicker";
-import { byText, click, focus, KEYS, press } from "./testUtils";
+import { byText, click, focus, KEYS, press, wait } from "./testUtils";
 
 const views: Rendered[] = [];
 afterEach(() => {
@@ -62,6 +62,32 @@ describe("ModePicker", () => {
     setMode(view, "plan", 0);
     press(textarea, KEYS.shiftTab);
     expect(modeSets(view)).toEqual(["acceptEdits", "plan", "ask"]);
+  });
+
+  it("lets Shift+Tab on the pill move focus back instead of cycling", () => {
+    const view = mount(readySnapshot("t"));
+    const button = pill(view) as HTMLElement;
+    focus(button);
+    expect(press(button, KEYS.shiftTab).defaultPrevented).toBe(false);
+    expect(modeSets(view)).toEqual([]);
+  });
+
+  it("announces a switch to a less restrictive mode assertively, and a stricter one politely", async () => {
+    const view = mount(readySnapshot("t", { mode: "acceptEdits" }));
+    const textarea = view.container.querySelector("textarea") as HTMLTextAreaElement;
+    const said = async () => {
+      await wait(80);
+      const regions = view.platform.announcer.store.getState();
+      view.platform.announcer.store.setState({ polite: "", assertive: "" });
+      return regions;
+    };
+    focus(textarea);
+    press(textarea, KEYS.shiftTab); // Auto-edit → Plan (Auto is not confirmed): stricter
+    expect(await said()).toEqual({ polite: "Approval mode: Plan", assertive: "" });
+    press(textarea, KEYS.shiftTab); // Plan → Ask: looser
+    expect(await said()).toEqual({ polite: "", assertive: "Approval mode: Ask" });
+    press(textarea, KEYS.shiftTab); // Ask → Auto-edit: looser
+    expect(await said()).toEqual({ polite: "", assertive: "Approval mode: Auto-edit" });
   });
 
   it("does not cycle during IME composition or outside the composer", () => {

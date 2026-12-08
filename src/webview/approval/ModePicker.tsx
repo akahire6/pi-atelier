@@ -5,7 +5,9 @@
 // - Auto is shown in the warning color. Choosing it the first time asks for confirmation inside the menu; after
 //   that (or when the chat is already in Auto) it is chosen directly. The confirmation is remembered for the life
 //   of this webview.
-// - Shift+Tab in the composer cycles the modes. Auto joins the cycle only once it has been confirmed.
+// - Shift+Tab in the composer's text field cycles the modes. Auto joins the cycle only once it has been confirmed. On
+//   the pill and everywhere else Shift+Tab moves focus back, as it should. A switch to a less restrictive mode is
+//   announced assertively: it changes what runs without asking.
 // - The host's `openPicker: "mode"` UI action opens the menu.
 
 import { PERMISSION_MODES, type PermissionMode } from "@shared/protocol/common";
@@ -26,7 +28,7 @@ import {
 } from "../platform";
 import { Button, Codicon, Kbd, Menu } from "../ui";
 import { modeDescription, modeIcon, modeLabel } from "./labels";
-import { needsAutoConfirmation, nextMode } from "./modes";
+import { isLooser, needsAutoConfirmation, nextMode } from "./modes";
 import "./approval.css";
 
 /** Platforms (one per webview page) on which the user already confirmed Auto. */
@@ -46,10 +48,9 @@ function composerRoot(pill: HTMLElement): HTMLElement | null {
   return null;
 }
 
-/** Shift+Tab cycles modes when the composer's text field (or the pill itself) has focus. */
+/** Shift+Tab cycles modes when the composer's text field has focus (never on the pill: there it moves focus back). */
 function isComposerFocus(target: EventTarget | null, pill: HTMLElement | null): boolean {
   if (!pill || !(target instanceof HTMLElement)) return false;
-  if (target === pill) return true;
   if (target.closest(".pia-dock")) return false;
   return composerRoot(pill)?.contains(target) === true && isTextEntryTarget(target);
 }
@@ -98,11 +99,12 @@ export function ModePicker(): ReactNode {
   useGlobalKeydown((event) => {
     if (event.defaultPrevented || !matchesChord(event, "shift+tab", host.platform)) return;
     if (!isComposerFocus(event.target, pill.current)) return;
-    const next = nextMode(base(), modes, autoConfirmed.has(platform));
+    const from = base();
+    const next = nextMode(from, modes, autoConfirmed.has(platform));
     if (!next) return;
     event.preventDefault();
     apply(next);
-    announce(l10n.t("Approval mode: {0}", modeLabel(next)));
+    announce(l10n.t("Approval mode: {0}", modeLabel(next)), isLooser(next, from) ? "assertive" : "polite");
   });
 
   useUiAction("openPicker", (action) => {

@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+
+import { PERMISSION_MODES } from "@shared/protocol/common";
 import {
   assistantRow,
   getScenario,
@@ -11,10 +13,12 @@ import {
   toolCall,
   userRow,
 } from "@shared/protocol/fixtures";
-import type { ChatSnapshot } from "@shared/protocol/viewmodel";
+import type { ChatSnapshot, NoticeRowVM } from "@shared/protocol/viewmodel";
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
+import { modeLabel } from "../approval/labels";
 import { type Rendered, renderWithStore } from "../platform/testing";
+import { modeName, noticeText } from "./labels";
 import { MessageList } from "./MessageList";
 
 let views: Rendered[] = [];
@@ -248,6 +252,13 @@ describe("other rows", () => {
     expect(view.container.querySelector('[data-row-id="n1"]')?.textContent).toContain("Approval mode changed to Ask");
     const notify = mount(scenario("ext-dialogs"));
     expect(notify.container.querySelector('[data-row-id="n1"]')?.textContent).toContain("Deployed v1.4.0 to staging");
+  });
+
+  it("names modes in notices exactly as the mode picker does", () => {
+    for (const mode of PERMISSION_MODES) expect(modeName(mode)).toBe(modeLabel(mode));
+    const notice = { kind: "notice", code: "modeChanged", params: { mode: "acceptEdits" } } as unknown as NoticeRowVM;
+    expect(noticeText(notice)).toBe("Approval mode changed to Auto-edit");
+    expect(modeName("custom")).toBe("custom");
   });
 
   it("shows the system prompt row with its size and loads the full text on demand", () => {

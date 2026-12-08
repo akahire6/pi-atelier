@@ -1,7 +1,7 @@
 import { approval } from "@shared/protocol/fixtures";
 import type { SuggestedRuleVM } from "@shared/protocol/viewmodel";
 import { describe, expect, it } from "vitest";
-import { needsAutoConfirmation, nextMode } from "./modes";
+import { isLooser, needsAutoConfirmation, nextMode } from "./modes";
 import { chosenRule, currentApproval, offeredRules, ruleText, similarApprovals, stepIndex } from "./rules";
 
 const GLOB: SuggestedRuleVM = { id: "r1", scope: "session", tool: "edit", pattern: "src/**", match: "glob" };
@@ -85,5 +85,14 @@ describe("modes", () => {
     expect(needsAutoConfirmation("auto", false)).toBe(true);
     expect(needsAutoConfirmation("auto", true)).toBe(false);
     expect(needsAutoConfirmation("acceptEdits", false)).toBe(false);
+  });
+
+  it("orders modes by what they let run without asking", () => {
+    expect(isLooser("acceptEdits", "ask")).toBe(true);
+    expect(isLooser("auto", "acceptEdits")).toBe(true);
+    expect(isLooser("ask", "plan")).toBe(true);
+    expect(isLooser("plan", "auto")).toBe(false);
+    expect(isLooser("plan", "acceptEdits")).toBe(false);
+    expect(isLooser("ask", "ask")).toBe(false);
   });
 });

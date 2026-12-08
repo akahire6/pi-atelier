@@ -1,22 +1,13 @@
 // Localized text for transcript codes. One literal `l10n.t` per case so the extractor finds every string (design §13).
 
-import type { PermissionMode } from "@shared/protocol/common";
+import { PERMISSION_MODES, type PermissionMode } from "@shared/protocol/common";
 import type { AttachmentKind, CompactionRowVM, NoticeRowVM } from "@shared/protocol/viewmodel";
 import * as l10n from "@vscode/l10n";
+import { modeLabel } from "../approval/labels";
 
+/** The mode's name as the mode picker shows it (one source for a safety-relevant name). Unknown codes stay raw. */
 export function modeName(mode: string): string {
-  switch (mode as PermissionMode) {
-    case "ask":
-      return l10n.t("Ask");
-    case "acceptEdits":
-      return l10n.t("Accept edits");
-    case "auto":
-      return l10n.t("Auto");
-    case "plan":
-      return l10n.t("Plan");
-    default:
-      return mode;
-  }
+  return (PERMISSION_MODES as readonly string[]).includes(mode) ? modeLabel(mode as PermissionMode) : mode;
 }
 
 function param(notice: NoticeRowVM, key: string): string {
