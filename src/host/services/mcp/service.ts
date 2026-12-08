@@ -53,7 +53,14 @@ import {
 import { type McpSignInOutcome, signInMcpServer } from "./login";
 import type { McpConfigIo, McpPiCli, McpSecretStore } from "./ports";
 import { findPreset, presetEntry } from "./presets";
-import { buildConfigView, type McpConfigView, type McpFileView, parseMcpFile } from "./read";
+import {
+  buildConfigView,
+  type McpConfigView,
+  type McpFileKind,
+  type McpFileView,
+  parseMcpFile,
+  unreadableMcpFile,
+} from "./read";
 import { detectMcpReplacement, type McpReplacement } from "./replacement";
 import {
   buildLaunchEnv,
@@ -242,12 +249,16 @@ export class McpService {
     return folder ? path.join(folder, ".pi", "mcp.json") : undefined;
   }
 
-  /** Reads both files and merges them like Pi. Connects to nothing. */
+  /**
+   * Reads both files and merges them like Pi. Connects to nothing. In an untrusted workspace the project's file is not
+   * read at all (security audit 2026-12-08, S-2); a file that cannot be read is reported, not thrown, so a session
+   * still starts.
+   */
   async load(): Promise<McpConfigView> {
     const userPath = this.userFilePath();
-    const projectPath = this.projectFilePath();
-    const user = parseMcpFile("mcp.json", await this.deps.io.read(userPath));
-    const project = projectPath ? parseMcpFile("project-mcp.json", await this.deps.io.read(projectPath)) : undefined;
+    const projectPath = this.deps.isWorkspaceTrusted() ? this.projectFilePath() : undefined;
+    const user = await this.readFile("mcp.json", userPath);
+    const project = projectPath ? await this.readFile("project-mcp.json", projectPath) : undefined;
     const folder = this.deps.workspaceFolder();
     // A project counts as trusted only when both VS Code and Pi trust it (audit B-3).
     const trust = !folder
@@ -257,6 +268,15 @@ export class McpService {
         : { trusted: false };
     if ("error" in trust && trust.error) this.deps.logger.warn(`mcp: cannot read trust.json: ${trust.error}`);
     return buildConfigView(user, project, trust.trusted);
+  }
+
+  private async readFile(kind: McpFileKind, file: string): Promise<McpFileView> {
+    try {
+      return parseMcpFile(kind, await this.deps.io.read(file));
+    } catch (error) {
+      this.deps.logger.warn(`mcp: cannot read ${file}: ${errorMessage(error)}`);
+      return unreadableMcpFile(kind, file, errorMessage(error));
+    }
   }
 
   /** Whether sessions use something other than Pi's built-in MCP (the UI is then read-only). */
@@ -301,7 +321,7 @@ export class McpService {
     const contextWindow = this.deps.contextWindow?.();
     return buildMcpTab({
       view,
-      projectPathFallback: path.join(".pi", "mcp.json"),
+      projectPathFallback: this.projectFilePath() ?? path.join(".pi", "mcp.json"),
       statusState: this.statusState,
       ...(this.statusResult ? { status: this.statusResult } : {}),
       candidates: [...this.candidates.values()].map(toCandidateVM),
@@ -378,9 +398,9 @@ export class McpService {
     const replacement = this.replacement(view);
     if (replacement) return { kind: "read-only", replacedBy: replacement.name };
     if (scope === "global") return view.user;
-    if (!view.project) return { kind: "no-workspace" };
+    if (!this.deps.workspaceFolder()) return { kind: "no-workspace" };
     if (!this.deps.isWorkspaceTrusted()) return { kind: "untrusted-workspace" };
-    return view.project;
+    return view.project ?? { kind: "no-workspace" };
   }
 
   private otherNames(view: McpConfigView, scope: McpScope): string[] {

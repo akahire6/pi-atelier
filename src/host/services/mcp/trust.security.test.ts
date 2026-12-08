@@ -101,6 +101,45 @@ describe("B-3: Pi's MCP commands in an untrusted workspace", () => {
   });
 });
 
+describe("S-2: the project's own mcp.json", () => {
+  it("is not read at all in an untrusted workspace", async () => {
+    const reads: string[] = [];
+    const io = createMcpConfigIo({ backupDir: path.join(root, "backups"), confirm: async () => true });
+    const { service: s } = service(false, {
+      io: {
+        ...io,
+        read: (file) => {
+          reads.push(file);
+          return io.read(file);
+        },
+      },
+    });
+    const view = await s.load();
+    await s.getLaunchEnv();
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.every((file) => !file.startsWith(ws))).toBe(true);
+    expect(view.project).toBeUndefined();
+    expect((await s.tab()).projectFile).toMatchObject({ path: path.join(ws, ".pi", "mcp.json"), exists: false });
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "that is not a regular file is reported, and sessions still get their variables",
+    async () => {
+      fs.rmSync(path.join(ws, ".pi", "mcp.json"));
+      fs.symlinkSync("/dev/zero", path.join(ws, ".pi", "mcp.json"));
+      const { service: s } = service(true);
+      await expect(s.getLaunchEnv()).resolves.toEqual({});
+      const view = await s.load();
+      expect(view.project).toMatchObject({ unreadable: true });
+      expect(view.project?.parseError).toMatch(/not a regular file/);
+      expect(await s.proposeSettings("lint-helper", "project", { enabled: false })).toMatchObject({
+        ok: false,
+        error: { kind: "parse-error" },
+      });
+    },
+  );
+});
+
 describe("B-4: importing MCP servers", () => {
   it("an untrusted workspace offers none of its own files and never expands ${workspaceFolder}", () => {
     const found = service(false).service.scanImports();

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,6 +8,7 @@ import {
   applyProposal,
   backupFolderFor,
   LockedError,
+  MAX_CONFIG_FILE_BYTES,
   readConfigFile,
   resolveThroughLinks,
 } from "./apply";
@@ -197,6 +199,39 @@ describe("applyProposal", () => {
       const file = path.join(opened, ".pi", "mcp.json");
       expect(await applyProposal(projectProposal(file), { backupDir })).toMatchObject({ ok: true });
       expect(fs.readFileSync(path.join(real, ".pi", "mcp.json"), "utf8")).toBe('{ "mcpServers": {} }\n');
+    },
+  );
+});
+
+describe("readConfigFile (security audit S-2)", () => {
+  it("reads a regular file through a link, and reports a missing one", async () => {
+    const real = path.join(root, "real.json");
+    fs.writeFileSync(real, "{}\n");
+    const link = path.join(agentDir, "mcp.json");
+    if (process.platform !== "win32") fs.symlinkSync(real, link);
+    else fs.copyFileSync(real, link);
+    expect(await readConfigFile(link)).toMatchObject({ exists: true, text: "{}\n" });
+    expect(await readConfigFile(path.join(agentDir, "missing.json"))).toMatchObject({ exists: false, hash: null });
+    expect(await readConfigFile(path.join(link, "below.json"))).toMatchObject({ exists: false });
+  });
+
+  it("refuses a folder and a file over the limit", async () => {
+    await expect(readConfigFile(agentDir)).rejects.toThrow();
+    const big = path.join(agentDir, "big.json");
+    fs.writeFileSync(big, "");
+    fs.truncateSync(big, MAX_CONFIG_FILE_BYTES + 1);
+    await expect(readConfigFile(big)).rejects.toThrow(/larger than/);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "refuses a link to a device, and a pipe without waiting for a writer",
+    async () => {
+      const device = path.join(agentDir, "device.json");
+      fs.symlinkSync("/dev/zero", device);
+      await expect(readConfigFile(device)).rejects.toThrow(/not a regular file/);
+      const fifo = path.join(agentDir, "fifo.json");
+      execFileSync("mkfifo", [fifo]);
+      await expect(readConfigFile(fifo)).rejects.toThrow(/not a regular file/);
     },
   );
 });

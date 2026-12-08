@@ -122,6 +122,7 @@ function makeProposal(
 
 /** Whether the file can be edited: it is missing, empty (written from scratch) or a valid object. */
 function editable(file: McpFileView): McpProposalError | undefined {
+  if (file.unreadable) return { kind: "parse-error", ...(file.parseError ? { detail: file.parseError } : {}) };
   if (!file.snapshot.exists || file.snapshot.text.trim() === "") return undefined;
   return file.parseError === undefined ? undefined : { kind: "parse-error", detail: file.parseError };
 }

@@ -15,6 +15,7 @@
 // Nothing is ever written next to the file except the short-lived temp file and lock directory.
 
 import { randomBytes } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { ApplyResult, ConfigProposal } from "@shared/proposals";
@@ -33,13 +34,44 @@ function isErrno(error: unknown, code: string): boolean {
   return typeof error === "object" && error !== null && (error as { code?: unknown }).code === code;
 }
 
+/** Pi's configuration files are a few KiB; anything larger than this is not one of them. */
+export const MAX_CONFIG_FILE_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Reads a configuration file. Links are followed (dotfiles), but only a regular file of at most
+ * MAX_CONFIG_FILE_BYTES is read: a project's `.pi/mcp.json` may be a link to a device or a pipe, which would fill the
+ * extension host's memory or never end (security audit 2026-12-08, S-2). Rejects for those and for read errors;
+ * a missing file resolves `exists: false`.
+ */
 export async function readConfigFile(filePath: string): Promise<ConfigFileSnapshot> {
+  let handle: fs.FileHandle;
   try {
-    const text = await fs.readFile(filePath, "utf8");
-    return { path: filePath, exists: true, text, hash: sha256(text) };
+    // Non-blocking: opening a pipe for reading would otherwise wait for a writer. No effect on a regular file.
+    handle = await fs.open(filePath, fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0));
   } catch (error) {
-    if (isErrno(error, "ENOENT")) return { path: filePath, exists: false, text: "", hash: null };
+    if (isErrno(error, "ENOENT") || isErrno(error, "ENOTDIR")) {
+      return { path: filePath, exists: false, text: "", hash: null };
+    }
     throw error;
+  }
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) throw new Error(`${filePath} is not a regular file`);
+    if (stat.size > MAX_CONFIG_FILE_BYTES) throw new Error(`${filePath} is larger than ${MAX_CONFIG_FILE_BYTES} bytes`);
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for (;;) {
+      const chunk = Buffer.alloc(Math.min(64 * 1024, MAX_CONFIG_FILE_BYTES + 1 - total));
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+      if (bytesRead === 0) break;
+      chunks.push(chunk.subarray(0, bytesRead));
+      total += bytesRead;
+      if (total > MAX_CONFIG_FILE_BYTES) throw new Error(`${filePath} is larger than ${MAX_CONFIG_FILE_BYTES} bytes`);
+    }
+    const text = Buffer.concat(chunks).toString("utf8");
+    return { path: filePath, exists: true, text, hash: sha256(text) };
+  } finally {
+    await handle.close().catch(() => undefined);
   }
 }
 

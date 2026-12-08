@@ -28,6 +28,8 @@ export interface McpFileView {
   json?: Record<string, unknown>;
   /** Set when the file exists but is not a JSON object with an `mcpServers` object. Edits are refused. */
   parseError?: string;
+  /** The file exists but could not be read (not a regular file, too large, no access); `parseError` says why. */
+  unreadable?: true;
 }
 
 export interface McpServerEntry {
@@ -89,6 +91,11 @@ export function parseMcpFile(kind: McpFileKind, snapshot: FileSnapshot): McpFile
   }
   view.json = parsed;
   return view;
+}
+
+/** A file that exists but could not be read: shown with the reason, never edited or used. */
+export function unreadableMcpFile(kind: McpFileKind, path: string, reason: string): McpFileView {
+  return { kind, snapshot: { path, exists: true, text: "", hash: null }, parseError: reason, unreadable: true };
 }
 
 /** The raw `mcpServers` object of a parsed file ({} when absent). */
