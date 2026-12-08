@@ -18,7 +18,7 @@ import { createLocalActions, type LocalActions } from "./local";
 import { createPersister, emptyPersisted, NO_PERSISTER, type PersistedUiState, sanitizePersisted } from "./persist";
 import { isRequestError, type RequestOptions, RequestTracker } from "./requests";
 import { createResourceCache, type ResourceCache } from "./resources";
-import { type ChatStoreApi, createChatStore, persistedOf } from "./store";
+import { type ChatStoreApi, createChatStore, type LocalUiState, persistedOf } from "./store";
 import { observeTheme } from "./theme";
 import { createToastQueue, type ToastAction, type ToastQueue } from "./toasts";
 import { createUiActionBus, type UiActionBus } from "./uiActions";
@@ -190,10 +190,15 @@ export function createPlatform(options: PlatformOptions): Platform {
   };
 
   let undoToastId: number | null = null;
+  /** The stash the undo toast offers; the toast goes once that stash is restored or discarded elsewhere. */
+  let undoStash: LocalUiState["stashedDraft"] = null;
 
   const showUndoToast = () => {
-    if (!store.getState().local.stashedDraft) return;
+    const stash = store.getState().local.stashedDraft;
+    if (!stash) return;
     if (undoToastId !== null) toasts.dismiss(undoToastId);
+    undoStash = stash;
+    // Sticky (it has an action). The composer also offers the kept text until it is restored or discarded.
     undoToastId = toasts.show({
       level: "info",
       title: l10n.t("Your message was replaced. The previous text was kept."),
@@ -285,6 +290,13 @@ export function createPlatform(options: PlatformOptions): Platform {
 
   // --- persistence --------------------------------------------------------------------------
 
+  const unsubscribeStash = store.subscribe((state) => {
+    if (undoToastId === null || state.local.stashedDraft === undoStash) return;
+    toasts.dismiss(undoToastId);
+    undoToastId = null;
+    undoStash = null;
+  });
+
   const unsubscribePersist = store.subscribe((state, prev) => {
     const a = state.local;
     const b = prev.local;
@@ -350,6 +362,7 @@ export function createPlatform(options: PlatformOptions): Platform {
       announcer.dispose();
       stopTheme();
       unsubscribePersist();
+      unsubscribeStash();
       doc?.defaultView?.removeEventListener("pagehide", onPageHide);
       doc?.removeEventListener("visibilitychange", onVisibility);
     },

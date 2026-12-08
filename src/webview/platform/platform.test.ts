@@ -161,6 +161,33 @@ describe("platform: config and ui actions", () => {
     expect(toast?.action).toBeDefined();
     toast?.action?.run();
     expect(platform.store.getState().local.draft.text).toBe("my text");
+    // Nothing typed is lost: the replacing text is kept in turn.
+    expect(platform.store.getState().local.stashedDraft?.text).toBe("from extension");
+  });
+
+  it("keeps the undo toast until it is dismissed, and drops it once the stash is restored or discarded elsewhere", () => {
+    const { platform, host } = createTestPlatform(base());
+    platform.local.setDraft("my text");
+    host.emit({ type: "ui", action: { t: "setDraft", text: "from extension" } });
+    expect(platform.toasts.store.getState().toasts.at(-1)).toMatchObject({ level: "info", sticky: true });
+    // An empty draft replaced later does not lose the earlier stash.
+    platform.local.setDraft("");
+    host.emit({ type: "ui", action: { t: "setDraft", text: "queued text" } });
+    expect(platform.store.getState().local.stashedDraft?.text).toBe("my text");
+    expect(platform.toasts.store.getState().toasts).toHaveLength(1);
+    platform.local.discardStashedDraft();
+    expect(platform.store.getState().local.stashedDraft).toBeNull();
+    expect(platform.toasts.store.getState().toasts).toHaveLength(0);
+  });
+
+  it("keeps error toasts and toasts with an action until dismissed", () => {
+    const { platform } = createTestPlatform(base());
+    const run = () => {};
+    platform.toasts.show({ level: "info", title: "a" });
+    platform.toasts.show({ level: "info", title: "b", action: { label: "Show", run } });
+    platform.toasts.show({ level: "error", title: "c", sticky: false });
+    platform.toasts.show({ level: "warning", title: "d" });
+    expect(platform.toasts.store.getState().toasts.map((toast) => toast.sticky)).toEqual([false, true, true, true]);
   });
 
   it("delivers other actions to subscribers and appends insertText to the draft when nobody listens", () => {

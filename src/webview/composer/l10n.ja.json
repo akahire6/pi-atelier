@@ -116,5 +116,8 @@
   "Remove {0}": "{0} を削除",
   "Attachments": "添付",
   "Context": "コンテキスト",
-  "Terminal": "ターミナル"
+  "Terminal": "ターミナル",
+  "Replaced text kept ({0} characters):": "置き換えられたテキストを保持しています ({0} 文字):",
+  "Restore": "復元",
+  "Discard the replaced text": "置き換えられたテキストを破棄"
 }

@@ -440,6 +440,22 @@ describe("host UI actions", () => {
     act(() => toast?.action?.run());
     expect(view.textarea.value).toBe("mine");
   });
+
+  it("offers the replaced text in the composer until it is restored or discarded", () => {
+    const view = mount({}, { draft: "a long message I was writing" });
+    expect(view.container.querySelector(".pia-composer__stash")).toBeNull();
+    view.emit({ type: "ui", action: { t: "setDraft", text: "queued text" } });
+    const bar = () => view.container.querySelector(".pia-composer__stash");
+    expect(bar()?.textContent).toContain("Replaced text kept (28 characters):");
+    expect(bar()?.textContent).toContain("a long message I was writing");
+    act(() => [...(bar()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Restore")?.click());
+    expect(view.textarea.value).toBe("a long message I was writing");
+    // The text it replaced is kept in turn, and can be discarded.
+    expect(bar()?.textContent).toContain("queued text");
+    act(() => bar()?.querySelector<HTMLButtonElement>('button[aria-label="Discard the replaced text"]')?.click());
+    expect(bar()).toBeNull();
+    expect(view.textarea.value).toBe("a long message I was writing");
+  });
 });
 
 describe("queue strip", () => {

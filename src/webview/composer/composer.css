@@ -7,6 +7,31 @@
   min-width: 0;
 }
 
+/* --- replaced text kept (stashed draft) ------------------------------------------------------- */
+
+.pia-composer__stash {
+  display: flex;
+  gap: var(--pia-space-2);
+  align-items: center;
+  min-width: 0;
+  padding: var(--pia-space-1) var(--pia-space-2) var(--pia-space-1) var(--pia-space-3);
+  border: 1px dashed var(--pia-border);
+  border-radius: var(--pia-radius);
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-composer__stash-icon {
+  flex: none;
+}
+
+.pia-composer__stash-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* --- queue strip ----------------------------------------------------------------------------- */
 
 .pia-queue__list {

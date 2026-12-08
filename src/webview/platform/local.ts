@@ -13,10 +13,15 @@ export interface LocalActions {
   /** Records a manual expand (true) or collapse (false) of a card; null forgets the override. */
   setExpanded(key: string, open: boolean | null): void;
   setDockSelection(id: ApprovalId | null): void;
-  /** Stashes the current draft and replaces it (host `setDraft`). */
+  /** Stashes the current draft and replaces it (host `setDraft`). An empty draft keeps the earlier stash. */
   replaceDraftWithStash(text: string): void;
-  /** Puts the stashed draft back. Returns false when there is nothing to restore. */
+  /**
+   * Puts the stashed draft back. The text it replaces is stashed in turn (when not empty), so nothing typed is lost.
+   * Returns false when there is nothing to restore.
+   */
   restoreStashedDraft(): boolean;
+  /** Forgets the stashed draft. */
+  discardStashedDraft(): void;
 }
 
 function draftOf(value: DraftState | string): DraftState {
@@ -68,15 +73,22 @@ export function createLocalActions(store: ChatStoreApi): LocalActions {
     replaceDraftWithStash(text) {
       update((local) => ({
         ...local,
-        stashedDraft: local.draft.text.length > 0 ? local.draft : null,
+        stashedDraft: local.draft.text.length > 0 ? local.draft : local.stashedDraft,
         draft: draftOf(text),
       }));
     },
     restoreStashedDraft() {
       const stashed = store.getState().local.stashedDraft;
       if (!stashed) return false;
-      update((local) => ({ ...local, draft: stashed ?? EMPTY_DRAFT, stashedDraft: null }));
+      update((local) => ({
+        ...local,
+        draft: stashed ?? EMPTY_DRAFT,
+        stashedDraft: local.draft.text.length > 0 && local.draft.text !== stashed.text ? local.draft : null,
+      }));
       return true;
+    },
+    discardStashedDraft() {
+      update((local) => (local.stashedDraft === null ? local : { ...local, stashedDraft: null }));
     },
   };
 }

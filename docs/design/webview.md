@@ -445,7 +445,9 @@ the card is **Plan ready** with **Execute (ask)** as the primary button and the 
 - **Pickers**: mode (§8.1), model (`model.list` → searchable list with context window, vision, reasoning and local
   badges → `model.set`), thinking level (`model.thinkingLevels` → `thinking.set`; hidden when `model.reasoning` is false).
 - **Draft persistence**: the draft and caret are saved with `setState` on every change (debounced) and restored on load.
-  A `setDraft` UI action stashes the current draft and shows an "undo" toast.
+  A `setDraft` UI action stashes the current draft and shows an "undo" toast. The toast stays until dismissed, and
+  the composer shows the kept text with Restore and Discard until one is used; restoring keeps the replacing text in
+  turn, so nothing typed is lost.
 
 ## 10. Local-LLM indicators (footer, `config.showPerf`)
 
@@ -466,7 +468,8 @@ the card is **Plan ready** with **Execute (ask)** as the primary button and the 
   and only offers Dismiss (`dialog.cancel`). Pi never tells us a dialog closed, so the host manages `expired`. Nor
   does it say that it dropped a dialog when the run's signal was aborted: after an aborted run, the host closes the
   dialogs that run opened (answered `cancelled`, as Stop does).
-- **Notifications**: a `ui` message with a `toast` action → a toast above the composer. Warnings and errors are sticky.
+- **Notifications**: a `ui` message with a `toast` action → a toast above the composer. Warnings, errors and toasts
+  with an action are sticky; only plain info toasts time out (6 s, paused on hover and focus).
 - **Status** (`ext.statuses`): chips in the bottom strip, one per key.
 - **Widgets** (`ext.widgets`): monospace, ANSI-rendered, collapsible blocks above or below the composer per `placement`.
 - **Title** (`ext.title`): a subtitle in the session header.

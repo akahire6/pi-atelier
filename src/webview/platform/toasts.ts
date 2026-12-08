@@ -18,7 +18,10 @@ export interface ToastItem {
   title: string;
   /** Raw detail shown below the title (an extension's message, a path). Not localized. */
   detail?: string;
-  /** Sticky toasts stay until dismissed. Defaults: warnings and errors are sticky, info is not. */
+  /**
+   * Sticky toasts stay until dismissed. Errors and toasts with an action are always sticky (there must be time to read
+   * and to act: WCAG 2.2.1); warnings are by default; info is not unless asked.
+   */
   sticky: boolean;
   action?: ToastAction;
 }
@@ -42,7 +45,8 @@ export function createToastQueue(): ToastQueue {
     store,
     show(input) {
       const id = nextId++;
-      const toast: ToastItem = { ...input, id, sticky: input.sticky ?? input.level !== "info" };
+      const sticky = input.level === "error" || input.action !== undefined || (input.sticky ?? input.level !== "info");
+      const toast: ToastItem = { ...input, id, sticky };
       let toasts = [...store.getState().toasts, toast];
       while (toasts.length > MAX_TOASTS) {
         const drop = toasts.findIndex((item) => !item.sticky);

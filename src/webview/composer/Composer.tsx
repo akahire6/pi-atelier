@@ -11,8 +11,8 @@
 
 import * as l10n from "@vscode/l10n";
 import { memo, type ReactNode } from "react";
-import { useConfig, useLocalUi, useSnapshot } from "../platform";
-import { Button, IconButton } from "../ui";
+import { useConfig, useFormat, useLocalActions, useLocalUi, useSnapshot } from "../platform";
+import { Button, Codicon, IconButton } from "../ui";
 import { AttachmentTray } from "./AttachmentTray";
 import { type ComposerActions, useComposerActions } from "./actions";
 import { EditorBox } from "./EditorBox";
@@ -79,12 +79,42 @@ const SendControls = memo(function SendControls({ canSend, actions }: { canSend:
   );
 });
 
+/**
+ * The text a host `setDraft` replaced (a rewind, a returned queue item, an extension) is kept until the user restores
+ * or discards it: the undo toast is not the only way back.
+ */
+const StashedDraft = memo(function StashedDraft() {
+  const stashed = useLocalUi((l) => l.stashedDraft);
+  const local = useLocalActions();
+  const format = useFormat();
+  if (!stashed) return null;
+  const preview = stashed.text.replace(/\s+/g, " ").trim();
+  return (
+    <div className="pia-composer__stash">
+      <Codicon name="history" className="pia-composer__stash-icon" />
+      <span className="pia-composer__stash-text">
+        {l10n.t("Replaced text kept ({0} characters):", format.integer(stashed.text.length))}{" "}
+        <span className="pia-muted pia-composer__stash-preview">{preview}</span>
+      </span>
+      <Button size="sm" variant="ghost" icon="discard" onClick={() => local.restoreStashedDraft()}>
+        {l10n.t("Restore")}
+      </Button>
+      <IconButton
+        icon="close"
+        label={l10n.t("Discard the replaced text")}
+        onClick={() => local.discardStashedDraft()}
+      />
+    </div>
+  );
+});
+
 /** Region: queue strip, attachment tray, editor, and the controls row (mode / model / thinking pickers, send / stop). */
 export function Composer({ canSend, modePicker }: ComposerProps) {
   const actions = useComposerActions(canSend);
   return (
     <section className="pia-composer" aria-label={l10n.t("Message composer")}>
       <QueueStrip />
+      <StashedDraft />
       <div className="pia-composer__frame">
         <AttachmentTray />
         <EditorBox canSend={canSend} actions={actions} />
