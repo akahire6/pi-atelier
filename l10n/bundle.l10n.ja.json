@@ -1164,6 +1164,7 @@
   "This part of the view stopped working.": "表示の一部が動作しなくなりました。",
   "This project": "このプロジェクト",
   "This project's .pi/mcp.json": "このプロジェクトの .pi/mcp.json",
+  "This project's servers are in:": "このプロジェクトのサーバーの設定ファイル:",
   "this session": "このセッション",
   "This session": "このセッション",
   "This session is open in a chat. Close that chat or open another session in it, then delete the session.": "このセッションはチャットで開いています。そのチャットを閉じるか別のセッションを開いてから削除してください。",

@@ -85,7 +85,7 @@ export interface McpServiceDeps {
   logger: Logger;
   /** Pi's agent directory (`~/.pi/agent` unless overridden). */
   agentDir(): string;
-  /** The workspace folder Pi sessions run in (the first one), if any. */
+  /** The workspace folder whose project file and trust apply (multi-root: the focused chat's), if any. */
   workspaceFolder(): string | undefined;
   homeDir: string;
   platform: NodeJS.Platform;
@@ -198,6 +198,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export class McpService {
   private readonly deps: McpServiceDeps;
   private statusResult: McpStatusResult | undefined;
+  /** Where the last `pi mcp list` ran: its result is about that folder's project servers. */
+  private statusCwd: string | undefined;
   private statusState: McpStatusState = "never";
   private running: Promise<McpStatusResult> | undefined;
   private candidates = new Map<string, ScannedCandidate>();
@@ -322,11 +324,13 @@ export class McpService {
     const view = await this.load();
     const replacement = this.replacement(view);
     const contextWindow = this.deps.contextWindow?.();
+    // A status checked in another folder (multi-root: the focused chat changed) is not this folder's.
+    const status = this.statusCwd === this.cwd() ? this.statusResult : undefined;
     return buildMcpTab({
       view,
       projectPathFallback: this.projectFilePath() ?? path.join(".pi", "mcp.json"),
-      statusState: this.statusState,
-      ...(this.statusResult ? { status: this.statusResult } : {}),
+      statusState: status || this.statusState === "refreshing" ? this.statusState : "never",
+      ...(status ? { status } : {}),
       candidates: [...this.candidates.values()].map(toCandidateVM),
       ...(replacement ? { replacement } : {}),
       ...(contextWindow !== undefined ? { contextWindow } : {}),
@@ -362,8 +366,10 @@ export class McpService {
     this.changed.fire();
     const run = (async () => {
       const env = await this.variablesForPi().catch(() => ({}));
-      const result = await runMcpList(this.deps.cli, { cwd: this.cwd(), env }, this.deps.now ?? Date.now);
+      const cwd = this.cwd();
+      const result = await runMcpList(this.deps.cli, { cwd, env }, this.deps.now ?? Date.now);
       this.statusResult = result;
+      this.statusCwd = cwd;
       this.statusState = result.ok ? "done" : "failed";
       if (result.ok) {
         const failed = result.list.servers.filter((s) => s.enabled && s.state !== "connected").map((s) => s.name);

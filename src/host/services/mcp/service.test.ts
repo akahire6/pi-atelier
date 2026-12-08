@@ -485,6 +485,24 @@ describe("servers started by a package runner (audit S-1)", () => {
   });
 });
 
+describe("multi-root workspaces", () => {
+  it("follow the chosen folder, and do not show one folder's status for another", async () => {
+    const other = path.join(root, "other");
+    fs.mkdirSync(other);
+    let folder = ws;
+    const h = harness({ workspaceFolder: () => folder });
+    h.setList({ servers: [connected("a", ["t"])], errors: [] });
+    await h.service.refreshStatus();
+    expect((await h.service.tab()).status.state).toBe("done");
+    folder = other;
+    const tab = await h.service.tab();
+    expect(tab.projectFile.path).toBe(path.join(other, ".pi", "mcp.json"));
+    expect(tab.status.state).toBe("never");
+    await h.service.refreshStatus();
+    expect((await h.service.tab()).status.state).toBe("done");
+  });
+});
+
 describe("status", () => {
   it("shares one pi mcp list run between concurrent refreshes", async () => {
     const h = harness();

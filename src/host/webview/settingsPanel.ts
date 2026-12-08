@@ -422,6 +422,8 @@ export interface SettingsActivationDeps {
   locatePi: PiLauncher["locate"];
   /** Pi's agent directory as the Pi child sees it. */
   agentDir(): string;
+  /** The workspace folder the project settings are about (multi-root: the focused chat's). Default: the first. */
+  projectFolder?(): string | undefined;
   showLogs(): void;
   checkpoints?: CheckpointsPort;
 }
@@ -460,7 +462,7 @@ export function activateSettingsPanel(
     update: (key, value) => Promise.resolve(section().update(key, value, vscode.ConfigurationTarget.Global)),
   };
   const workspace = (): WorkspaceInfo => {
-    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const folder = deps.projectFolder ? deps.projectFolder() : vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     return {
       ...(folder ? { folder } : {}),
       trusted: vscode.workspace.isTrusted,

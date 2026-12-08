@@ -59,6 +59,8 @@ function Servers() {
   const servers = useSnap((s) => s.mcp.servers);
   const status = useSnap((s) => s.mcp.status);
   const userFile = useSnap((s) => s.mcp.userFile);
+  const projectFile = useSnap((s) => s.mcp.projectFile);
+  const hasFolder = useSnap((s) => Boolean(s.workspace.folder));
   const validation = useSnap((s) => s.mcp.validationErrors);
   const contextWindow = useSnap((s) => s.mcp.contextWindow);
   const projectTrusted = useSnap((s) => s.workspace.projectTrusted);
@@ -72,6 +74,12 @@ function Servers() {
       description={
         <>
           {l10n.t("Pi connects to these servers itself. User servers are in:")} <Mono>{userFile.path}</Mono>
+          {hasFolder && (
+            <>
+              {" "}
+              {l10n.t("This project's servers are in:")} <Mono>{projectFile.path}</Mono>
+            </>
+          )}
         </>
       }
       actions={

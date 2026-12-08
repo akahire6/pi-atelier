@@ -95,6 +95,20 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     return piEnvReady;
   };
   const agentDir = () => resolveAgentDir({ env: piEnv });
+  // The workspace folder the MCP tab and the settings view's project trust are about. A multi-root workspace has
+  // several: the folder of the chat focused last (chats start in the active editor's folder), else the active
+  // editor's, else the first.
+  let focusedChatCwd: string | undefined;
+  const projectFolder = (): string | undefined => {
+    const folders = vscode.workspace.workspaceFolders ?? [];
+    if (folders.length <= 1) return folders[0]?.uri.fsPath;
+    const folderOf = (uri: vscode.Uri | undefined) => (uri ? vscode.workspace.getWorkspaceFolder(uri) : undefined);
+    return (
+      folderOf(focusedChatCwd ? vscode.Uri.file(focusedChatCwd) : undefined) ??
+      folderOf(vscode.window.activeTextEditor?.document.uri) ??
+      folders[0]
+    )?.uri.fsPath;
+  };
   // Folders Pi reads during normal work (skills, prompts, its bundled docs): reads there do not ask.
   let readRoots: string[] = [];
   const refreshReadRoots = async () => {
@@ -212,6 +226,7 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
       return cli ? { cli: { command: cli.command, prefixArgs: cli.prefixArgs }, env: cli.env } : undefined;
     },
     agentDir,
+    projectFolder,
     // `Manage MCP Servers` opens the settings view's MCP tab (the QuickPick is `piAtelier.manageMcpQuick`).
     openSettings: () => settingsPanel?.open("mcp"),
   });
@@ -245,6 +260,7 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     mcp: mcp.api,
     locatePi: () => launcher.locate(),
     agentDir,
+    projectFolder,
     showLogs: () => log.show(),
   });
   settingsPanel = settings.panel;
@@ -340,6 +356,15 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     setPref: setUiPref,
   }).register();
   context.subscriptions.push(hub, ...registerChatCommands({ hub, actions: host.actions, logger: log }));
+  // Multi-root: the settings view follows the focused chat's folder (its `.pi/mcp.json` and trust).
+  context.subscriptions.push(
+    hub.onDidChangeTarget((session) => {
+      if (!session || session.cwd === focusedChatCwd) return;
+      const before = projectFolder();
+      focusedChatCwd = session.cwd;
+      if (projectFolder() !== before) settings.controller.invalidate(["workspace", "mcp"]);
+    }),
+  );
   const views = activateSessionViews({
     hub,
     registry: chats,

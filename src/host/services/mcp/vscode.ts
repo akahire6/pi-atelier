@@ -74,6 +74,11 @@ export interface McpServicesDeps {
   resolvePiCli(): Promise<PiCliEnvironment | undefined>;
   /** Pi's agent directory as the Pi child sees it (`resolveAgentDir` with the child's environment). */
   agentDir(): string;
+  /**
+   * The workspace folder whose `.pi/mcp.json` and trust the MCP tab shows: in a multi-root workspace, the folder of the
+   * focused chat (or of the active editor). Default: the first folder.
+   */
+  projectFolder?(): string | undefined;
   /** Whether Pi gets this variable from its own environment. Default: the extension host's `process.env`. */
   hasEnvironmentVariable?(name: string): boolean;
   /** Context window of the active chat model, for exposure recommendations. */
@@ -147,7 +152,7 @@ export function activateMcpServices(
     secrets: createSecretStore(context),
     logger: deps.logger,
     agentDir: deps.agentDir,
-    workspaceFolder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+    workspaceFolder: deps.projectFolder ?? (() => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath),
     homeDir: os.homedir(),
     platform: process.platform,
     importEnv: { vscodeUserDir, ...(process.env.APPDATA ? { appData: process.env.APPDATA } : {}) },
