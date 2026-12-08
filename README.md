@@ -147,9 +147,9 @@ the model's context window (the guard) and add `web_search` and `web_fetch`. Mor
   [Tavily](https://tavily.com) or [Exa](https://exa.ai), or a self-hosted [SearXNG](https://docs.searxng.org)
   instance (no key).
 
-**Windows** is less tested than macOS and Linux: CI builds and type-checks Pi Atelier on Windows, but its unit,
-end-to-end and VS Code integration tests run only on Linux and macOS so far (several tests still assume POSIX paths).
-Expect rough edges there, and please report them.
+**Windows** is less tested than macOS and Linux: CI builds Pi Atelier and runs its type check and unit tests on
+Windows too, but the end-to-end tests (with the real Pi) run only on Linux and macOS, and the VS Code integration tests
+only on Linux. Expect rough edges there, and please report them.
 
 ## Install
 

@@ -44,7 +44,8 @@ When you change one of these, also run:
 | User-facing text                       | `npm run l10n:export`, Japanese in `l10n/bundle.l10n.ja.json`    |
 | A bundled dependency                   | `npm run notices` and `npm run notices:audit`                    |
 
-CI runs all of these on every pull request. The end-to-end and VS Code integration tests run on Linux and macOS only.
+CI runs all of these on every pull request: the unit tests on Linux, macOS and Windows, the end-to-end tests on Linux
+and macOS, and the VS Code integration and webview tests on Linux.
 
 ## Conventions
 

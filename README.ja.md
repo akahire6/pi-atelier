@@ -148,10 +148,9 @@ Pi Atelier は Pi を RPC モードで起動し、標準入出力で通信しま
 - Web 検索を使う場合: [Brave Search](https://brave.com/search/api/)(既定)、[Tavily](https://tavily.com)、
   [Exa](https://exa.ai) のいずれかの API キー、またはセルフホストの [SearXNG](https://docs.searxng.org)(キー不要)。
 
-**Windows** は macOS や Linux ほど確かめられていません。CI では Windows でもビルドと型チェックを行っていますが、
-ユニットテスト、エンドツーエンドテスト、VS Code の結合テストはまだ Linux と macOS でしか実行していません(一部の
-テストが POSIX 形式のパスを前提にしているため)。Windows では不具合があるかもしれません。見つけたらぜひ報告して
-ください。
+**Windows** は macOS や Linux ほど確かめられていません。CI では Windows でもビルド、型チェック、ユニットテストを
+行っていますが、エンドツーエンドテスト(実際の Pi を使うテスト)は Linux と macOS でだけ、VS Code の結合テストは
+Linux でだけ実行しています。Windows では不具合があるかもしれません。見つけたらぜひ報告してください。
 
 ## インストール
 
