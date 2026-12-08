@@ -76,3 +76,6 @@ GitHub; not on the Visual Studio Marketplace or Open VSX.
   change them. A run opens at most 20 pages from search results or your messages without asking.
 - The approval gate is not a sandbox: see "Security" in the README, and report vulnerabilities as described in
   [SECURITY.md](SECURITY.md).
+
+[Unreleased]: https://github.com/akahire6/pi-atelier/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/akahire6/pi-atelier/releases/tag/v0.1.0

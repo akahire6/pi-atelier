@@ -13,16 +13,23 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-/** The lines under `## [version]` up to the next `## [` heading, without surrounding blank lines. */
+/** Keep a Changelog's link definitions for the headings (`[Unreleased]: …`, `[1.2.3]: …`) at the end of the file. */
+const HEADING_LINK = /^\[(?:Unreleased|\d+\.\d+\.\d+[^\]]*)\]:\s/i;
+
+/**
+ * The lines under `## [version]` up to the next `## [` heading, without surrounding blank lines and without the
+ * headings' link definitions that end the file.
+ */
 export function changelogSection(changelog, version) {
   const lines = changelog.replace(/\r\n?/g, "\n").split("\n");
   const start = lines.findIndex((l) => l.startsWith(`## [${version}]`));
   if (start < 0) return undefined;
   const end = lines.findIndex((l, i) => i > start && l.startsWith("## ["));
-  return lines
-    .slice(start + 1, end < 0 ? undefined : end)
-    .join("\n")
-    .trim();
+  const section = lines.slice(start + 1, end < 0 ? undefined : end);
+  while (section.length > 0 && (section.at(-1)?.trim() === "" || HEADING_LINK.test(section.at(-1) ?? ""))) {
+    section.pop();
+  }
+  return section.join("\n").trim();
 }
 
 const isRelative = (dest) => dest !== "" && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(dest);

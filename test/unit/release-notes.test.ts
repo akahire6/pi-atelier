@@ -51,6 +51,10 @@ const CHANGELOG = `# Changelog
 ## [9.9.8] - 2026-01-01
 
 - [older](docs/older.md)
+
+[Unreleased]: https://github.com/o/r/compare/v9.9.9...HEAD
+[9.9.9]: https://github.com/o/r/compare/v9.9.8...v9.9.9
+[9.9.8]: https://github.com/o/r/releases/tag/v9.9.8
 `;
 
 describe("release notes", () => {
@@ -98,6 +102,12 @@ describe("release notes", () => {
     ]) {
       expect(stdout).toContain(kept);
     }
+  });
+
+  it("leaves out the headings' link definitions at the end of the file", () => {
+    const { status, stdout } = notes("9.9.8", CHANGELOG);
+    expect(status).toBe(0);
+    expect(stdout).toBe("- [older](https://github.com/o/r/blob/v9.9.8/docs/older.md)\n");
   });
 
   it("fails for a version without a section", () => {
