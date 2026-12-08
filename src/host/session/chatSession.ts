@@ -186,6 +186,11 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
 
   private agentActive = false;
   private promptPending = false;
+  /**
+   * Stop was pressed while a prompt was being accepted (its preprocessing, a compaction before the run). Pi forgets
+   * an abort that arrives before its run starts, so the abort is sent again when the run starts.
+   */
+  private stopBeforeRun = false;
   private compacting = false;
   /** Manual compactions sent and not answered yet (`compaction_start` comes a little later). */
   private compactRequests = 0;
@@ -797,6 +802,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     }
     this.agentActive = false;
     this.promptPending = false;
+    this.stopBeforeRun = false;
     this.compacting = false;
     this.bashRowId = undefined;
     this.run.settle();
@@ -870,13 +876,17 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   }
 
   private async restartProcess(): Promise<IntentResult<"process.restart">> {
-    this.crashTimes = [];
-    this.clearOnboarding(["crashed", "bridgeConflict"]);
     const connection = this.conn;
+    const starting = this.starting;
     if (connection) {
       await connection.dispose().catch((error: unknown) => this.logger.warn("stopping Pi failed", error));
       this.onExit(connection, { code: 0, signal: null, expected: true, stderrTail: "" });
     }
+    // A start still under way (Restart pressed during the handshake) ends with the process stopped above: wait for
+    // it, or `ensureStarted` below would hand back its failure instead of starting again.
+    if (starting) await starting;
+    this.crashTimes = [];
+    this.clearOnboarding(["crashed", "bridgeConflict"]);
     this.startAttempted = false;
     const ok = await this.ensureStarted();
     return ok ? done() : fail("notReady", `Pi did not start (${this.store.current.link.error ?? "see onboarding"})`);
@@ -1126,12 +1136,19 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     if (isKnownEvent(event)) this.afterTranscript(connection, event);
   }
 
-  private beforeTranscript(_connection: PiConnection, event: KnownPiEvent): void {
+  private beforeTranscript(connection: PiConnection, event: KnownPiEvent): void {
     switch (event.type) {
       case "agent_start":
         this.agentActive = true;
         this.approvals.beginRun();
         this.promptPending = false;
+        if (this.stopBeforeRun) {
+          this.stopBeforeRun = false;
+          this.logger.info("stopping the run that started after Stop was pressed");
+          void connection
+            .request("abort", {}, { timeoutMs: LONG_COMMAND_TIMEOUT_MS })
+            .catch((error: unknown) => this.logger.warn("abort failed", error));
+        }
         this.permissiveAutoAllow = this.configuredAutoAllow;
         if (this.state === "idle") this.state = "running";
         this.run.begin("connecting");
@@ -1175,6 +1192,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       case "agent_settled":
         this.agentActive = false;
         this.promptPending = false;
+        this.stopBeforeRun = false;
         this.readArgs.clear();
         this.transcript.finishRun(event.aborted === true);
         this.approvals.clear();
@@ -1471,6 +1489,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   private promptDone(): void {
     this.transcript.expectPrompt(undefined);
     this.promptPending = false;
+    this.stopBeforeRun = false;
     if (!this.agentActive && !this.compacting) {
       this.run.settle();
       if (this.state === "running") this.state = "idle";
@@ -1514,6 +1533,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
   async stop(): Promise<void> {
     const connection = this.conn;
     if (!connection || !(this.state === "idle" || this.state === "running")) return;
+    if (this.promptPending && !this.agentActive) this.stopBeforeRun = true;
     this.bridge?.denyAllPending(noDecisionReason("cancelled"));
     this.approvals.clear();
     this.extui.cancelAll();

@@ -327,3 +327,44 @@ describe("visibility", () => {
     expect(h.bridge.disposed).toBe(true);
   });
 });
+
+describe("Stop and Restart at awkward moments", () => {
+  it("Stop while a prompt is being accepted stops the run that starts afterwards", async () => {
+    const h = await createHarness();
+    let accept: (value: { disposition: "started" }) => void = () => {};
+    // Pi's preprocessing (input handlers, a compaction before the run) holds the prompt's answer.
+    h.conn.on("prompt", () => new Promise((resolve) => (accept = resolve)));
+    const sending = h.session.handleIntent({ kind: "send", text: "do it", delivery: "auto" });
+    for (let i = 0; i < 50 && h.prompts().length === 0; i++) await vi.advanceTimersByTimeAsync(5);
+    expect(h.prompts()).toHaveLength(1);
+    await h.intent({ kind: "abort" });
+    const aborts = () => h.conn.requests.filter((r) => r.type === "abort").length;
+    expect(aborts()).toBe(1); // Pi drops this one: its run has not started
+    accept({ disposition: "started" });
+    await sending;
+    h.emit(ev.agentStart());
+    await h.settle();
+    expect(aborts()).toBe(2);
+    h.emit(ev.agentEnd(), ev.settled(true));
+    await h.settle();
+    // The next run is not stopped.
+    h.conn.on("prompt", () => ({ disposition: "started" }));
+    await h.intent({ kind: "send", text: "again", delivery: "auto" });
+    h.emit(ev.agentStart());
+    await h.settle();
+    expect(aborts()).toBe(2);
+  });
+
+  it("Restart during the handshake ends with a running Pi", async () => {
+    const h = await createHarness({ noStart: true, launcher: { autoHello: false } });
+    h.session.setVisible(true);
+    await vi.advanceTimersByTimeAsync(5); // launched, waiting for the hello
+    expect(h.launcher.launches).toHaveLength(1);
+    h.launcher.options.autoHello = true; // the next process says hello at once
+    const result = await h.intent({ kind: "process.restart" });
+    await h.settle();
+    expect(result).toEqual({ ok: true, data: null });
+    expect(h.launcher.launches).toHaveLength(2);
+    expect(h.snap.link.state).toBe("ready");
+  });
+});

@@ -360,6 +360,10 @@ extensions' handlers, which could change the input after we approved it. Step 7 
 Step 1 matters because another extension's hook may be waiting on a dialog without a signal, and `abort`
 would then never return.
 
+Pi forgets an `abort` that arrives before its run starts (while a prompt is preprocessed, or compacted before the
+run): the run resets its abort flag when it starts **[code]** `PI/dist/core/agent-session.js` (`_runAgentPrompt`).
+A Stop pressed in that window is remembered, and `abort` is sent again on `agent_start`.
+
 ---
 
 ## 5. Approval engine
