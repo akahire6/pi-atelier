@@ -1,5 +1,10 @@
 # Services design: local models, MCP, web tools, guard, build and release
 
+> **About this document.** It was written for the AI agents before the code was (see [docs/TEAM.md](../TEAM.md)) and is
+> kept as the record of what they were asked to build. Process notes in it, such as "Wave 0", "frozen" contracts, the
+> integrator and **(unverified)** research claims, are historical. Where it and the code differ, the code, the
+> [README](../../README.md) and [docs/RELEASING.md](../RELEASING.md) are current.
+
 This document is the design for everything around the chat core:
 
 - local model management (`src/host/services/models`, `src/host/services/config`)
@@ -725,9 +730,12 @@ Scripts: `typecheck`, `lint`, `test`, `build`, `test:integration`, `test:pi-comp
 
 ## 10. Publishing
 
+> Historical: this section is the plan from before the first release. The current release process (the workflow,
+> the registries, which are off for now, and the checks) is in [docs/RELEASING.md](../RELEASING.md).
+
 ### Manifest
 
-- `publisher` is a placeholder until the owner decides. `license: MIT`, `repository`, `icon` (PNG, at
+- `publisher` is `akahire6` (a placeholder while this was planned). `license: MIT`, `repository`, `icon` (PNG, at
   least 128 px), `categories: ["AI", "Chat"]`, at most 30 keywords, `main: ./dist/extension.js`,
   `l10n: ./l10n`, `preview: true` until 1.0.
 - `engines.vscode: ^1.100.0`. `@types/vscode` is pinned to that version, and CI runs the integration tests

@@ -1,8 +1,11 @@
-# Working agreement for parallel development
+# Working agreement of the AI agent team
 
-> This is the working agreement the AI coding agents followed while they built Pi Atelier (see "How this was built"
-> in the [README](../README.md)). It is kept as the record of how the work was organised, and it still applies to an
-> agent working on the code. Human contributors can read it as the project's conventions.
+> This file describes the process of the AI coding agents that built Pi Atelier: several agents working in parallel
+> in one checkout, each on assigned paths, with an integrator who owned the shared files (see "How this was built" in
+> the [README](../README.md)). It is kept as the record of how that work was organised, and it still applies to an
+> agent working on the code that way. Its hard rules (no commits, no `package.json` edits, contracts frozen after
+> "Wave 0") belong to that process. Human contributors follow [CONTRIBUTING.md](../CONTRIBUTING.md) instead; the
+> layering and conventions below apply to everyone.
 
 Pi Atelier is built by several agents working in the same checkout at the same time.
 These rules keep that safe. Read this file and the design doc for your area before writing code.

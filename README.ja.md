@@ -704,7 +704,8 @@ npm run dev:webview    # Webview のハーネスと状態ギャラリーをブ�
 
 VS Code で F5 を押すと拡張機能を実行できます。テストについては [docs/TESTING.md](docs/TESTING.md)、リリース
 手順については [docs/RELEASING.md](docs/RELEASING.md) を参照してください(いずれも英語)。不具合の報告や
-要望は [Issues](../../issues) へどうぞ。
+要望は [Issues](../../issues) へどうぞ。開発環境の準備、プルリクエスト前の確認、規約、セキュリティ問題の報告方法は
+[CONTRIBUTING.md](CONTRIBUTING.md)(英語)にまとめています。
 
 ## ライセンス
 

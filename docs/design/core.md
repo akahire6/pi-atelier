@@ -1,5 +1,10 @@
 # Core design: the extension host and the bridge
 
+> **About this document.** It was written for the AI agents before the code was (see [docs/TEAM.md](../TEAM.md)) and is
+> kept as the record of what they were asked to build. Process notes in it, such as "Wave 0", "frozen" contracts, the
+> integrator and **(unverified)** research claims, are historical. Where it and the code differ, the code, the
+> [README](../../README.md) and [docs/RELEASING.md](../RELEASING.md) are current.
+
 This document is the design for everything between VS Code and the Pi process: starting Pi, talking to
 it, approving tool calls, showing diffs before files are written, checkpoints and rewind, plan mode,
 and session management. It is written for implementers who have not seen the design discussion.

@@ -1,5 +1,10 @@
 # Webview UI/UX design
 
+> **About this document.** It was written for the AI agents before the code was (see [docs/TEAM.md](../TEAM.md)) and is
+> kept as the record of what they were asked to build. Process notes in it, such as "Wave 0", "frozen" contracts, the
+> integrator and **(unverified)** research claims, are historical. Where it and the code differ, the code, the
+> [README](../../README.md) and [docs/RELEASING.md](../RELEASING.md) are current.
+
 This document specifies the chat and settings webviews of Pi Atelier and the VS Code contributions that surround
 them. It is written for implementers who have not seen the discussions that led to it. Read `docs/TEAM.md` first.
 

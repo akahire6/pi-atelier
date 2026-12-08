@@ -687,7 +687,9 @@ npm run dev:webview    # the webview harness and state gallery in a browser
 ```
 
 Press F5 in VS Code to run the extension. Testing is described in [docs/TESTING.md](docs/TESTING.md), releases in
-[docs/RELEASING.md](docs/RELEASING.md). Bug reports and ideas are welcome in the [issue tracker](../../issues).
+[docs/RELEASING.md](docs/RELEASING.md). Bug reports and ideas are welcome in the [issue tracker](../../issues);
+[CONTRIBUTING.md](CONTRIBUTING.md) covers setting up, the checks before a pull request, the conventions and how to
+report a security problem.
 
 ## License
 
