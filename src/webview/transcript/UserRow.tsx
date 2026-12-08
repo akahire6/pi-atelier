@@ -5,8 +5,8 @@
 import type { RewindTarget } from "@shared/protocol/intents";
 import type { AttachmentVM, UserRowVM } from "@shared/protocol/viewmodel";
 import * as l10n from "@vscode/l10n";
-import { memo, useCallback, useState } from "react";
-import { useExpanded, useRequest, useSend } from "../platform";
+import { memo, useCallback, useId, useState } from "react";
+import { useExpanded, useRequest, useSend, useSnapshot } from "../platform";
 import { Badge, Button, Codicon, IconButton, Menu, Popover, TextInput } from "../ui";
 import { useTranscriptView } from "./context";
 import { attachmentIcon, attachmentKindName } from "./labels";
@@ -50,19 +50,53 @@ function Chip({ attachment }: { attachment: AttachmentVM }) {
   );
 }
 
+/**
+ * Rewind, fork, switching branches and labels need an idle agent: the host refuses them during a run. While one runs
+ * their controls stay visible and focusable but are `aria-disabled`, and say why (tooltip and description).
+ */
+function useBlockedByRun(): { blocked: boolean; reason: string; reasonId: string } {
+  const blocked = useSnapshot((s) => s.run.phase !== "idle");
+  return { blocked, reason: l10n.t("Not possible while the agent is running."), reasonId: useId() };
+}
+
+/** Props for a control that a run blocks: no action, the reason as tooltip and description. */
+function blockedProps(label: string, block: ReturnType<typeof useBlockedByRun>) {
+  return block.blocked
+    ? {
+        "aria-disabled": true,
+        "aria-describedby": block.reasonId,
+        tooltip: `${label}\n${block.reason}`,
+        "data-blocked": "",
+      }
+    : {};
+}
+
+function BlockedReason({ block }: { block: ReturnType<typeof useBlockedByRun> }) {
+  return block.blocked ? (
+    <span id={block.reasonId} className="pia-sr-only">
+      {block.reason}
+    </span>
+  ) : null;
+}
+
 function BranchPager({ row }: { row: UserRowVM }) {
   const request = useRequest();
+  const block = useBlockedByRun();
   const branch = row.branch;
   if (!branch || branch.count < 2) return null;
   const go = (index: number) => {
+    if (block.blocked) return;
     void request({ kind: "branch.switch", rowId: row.id, index }).catch(() => {});
   };
+  const previous = l10n.t("Previous branch");
+  const next = l10n.t("Next branch");
   return (
     <span className="pia-pager">
       <IconButton
         icon="chevron-left"
-        label={l10n.t("Previous branch")}
+        label={previous}
         disabled={branch.index <= 1}
+        {...blockedProps(previous, block)}
         onClick={() => go(branch.index - 1)}
       />
       <span className="pia-pager__text" role="img" aria-label={l10n.t("Branch {0} of {1}", branch.index, branch.count)}>
@@ -70,15 +104,17 @@ function BranchPager({ row }: { row: UserRowVM }) {
       </span>
       <IconButton
         icon="chevron-right"
-        label={l10n.t("Next branch")}
+        label={next}
         disabled={branch.index >= branch.count}
+        {...blockedProps(next, block)}
         onClick={() => go(branch.index + 1)}
       />
+      <BlockedReason block={block} />
     </span>
   );
 }
 
-function LabelEditor({ row }: { row: UserRowVM }) {
+function LabelEditor({ row, block }: { row: UserRowVM; block: ReturnType<typeof useBlockedByRun> }) {
   const send = useSend();
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState(row.label ?? "");
@@ -86,6 +122,8 @@ function LabelEditor({ row }: { row: UserRowVM }) {
     send({ kind: "label.set", rowId: row.id, label: label?.trim() ? label.trim() : null });
     setOpen(false);
   };
+  const label = l10n.t("Set label");
+  if (block.blocked) return <IconButton icon="tag" label={label} {...blockedProps(label, block)} />;
   return (
     <Popover.Root
       open={open}
@@ -94,7 +132,7 @@ function LabelEditor({ row }: { row: UserRowVM }) {
         if (next) setValue(row.label ?? "");
       }}
     >
-      <Popover.Trigger render={<IconButton icon="tag" label={l10n.t("Set label")} />} />
+      <Popover.Trigger render={<IconButton icon="tag" label={label} />} />
       <Popover.Popup side="bottom" align="end">
         <Popover.Title>{l10n.t("Label this message")}</Popover.Title>
         <form
@@ -124,7 +162,7 @@ function LabelEditor({ row }: { row: UserRowVM }) {
   );
 }
 
-function RewindMenu({ row }: { row: UserRowVM }) {
+function RewindMenu({ row, block }: { row: UserRowVM; block: ReturnType<typeof useBlockedByRun> }) {
   const request = useRequest();
   const rewind = (what: RewindTarget) => {
     void request({ kind: "rewind", rowId: row.id, what }).catch(() => {});
@@ -134,9 +172,11 @@ function RewindMenu({ row }: { row: UserRowVM }) {
   let codeHint = l10n.t("No file changes recorded after this message");
   if (checkpoint) codeHint = files === 1 ? l10n.t("Restores 1 file") : l10n.t("Restores {0} files", files);
   if (checkpoint?.incomplete) codeHint = l10n.t("{0}. Changes made by shell commands cannot be rewound.", codeHint);
+  const label = l10n.t("Rewind");
+  if (block.blocked) return <IconButton icon="discard" label={label} {...blockedProps(label, block)} />;
   return (
     <Menu.Root>
-      <Menu.Trigger render={<IconButton icon="discard" label={l10n.t("Rewind")} />} />
+      <Menu.Trigger render={<IconButton icon="discard" label={label} />} />
       <Menu.Popup align="end">
         <Menu.Item icon="file-code" description={codeHint} disabled={!checkpoint} onClick={() => rewind("code")}>
           {l10n.t("Restore code")}
@@ -175,9 +215,31 @@ function viaBadge(via: UserRowVM["via"]) {
   }
 }
 
-export const UserRow = memo(function UserRow({ row, position }: { row: UserRowVM; position: RowPosition }) {
+/** Copy, fork, rewind and label. Mounted only once the row is armed, so idle rows do not watch the run. */
+function RowActions({ row }: { row: UserRowVM }) {
   const send = useSend();
   const request = useRequest();
+  const block = useBlockedByRun();
+  const fork = l10n.t("Fork from here");
+  return (
+    <>
+      <IconButton icon="copy" label={l10n.t("Copy message")} onClick={() => send({ kind: "copy", text: row.text })} />
+      <IconButton
+        icon="repo-forked"
+        label={fork}
+        {...blockedProps(fork, block)}
+        onClick={() => {
+          if (!block.blocked) void request({ kind: "fork", rowId: row.id }).catch(() => {});
+        }}
+      />
+      <RewindMenu row={row} block={block} />
+      <LabelEditor row={row} block={block} />
+      <BlockedReason block={block} />
+    </>
+  );
+}
+
+export const UserRow = memo(function UserRow({ row, position }: { row: UserRowVM; position: RowPosition }) {
   const differs = row.sentText !== row.text;
   const [showSent, setShowSent] = useExpanded(`${row.id}:sent`, false);
   // The actions (with their tooltip, menu and popover roots) mount the first time the row is hovered or focused, or
@@ -194,22 +256,7 @@ export const UserRow = memo(function UserRow({ row, position }: { row: UserRowVM
   // In the header when there is one; otherwise floating over the top-right corner of the message.
   const actions = (
     <span className={hasHead ? "pia-row__actions" : "pia-row__actions pia-user__actions--float"}>
-      {showActions && (
-        <>
-          <IconButton
-            icon="copy"
-            label={l10n.t("Copy message")}
-            onClick={() => send({ kind: "copy", text: row.text })}
-          />
-          <IconButton
-            icon="repo-forked"
-            label={l10n.t("Fork from here")}
-            onClick={() => void request({ kind: "fork", rowId: row.id }).catch(() => {})}
-          />
-          <RewindMenu row={row} />
-          <LabelEditor row={row} />
-        </>
-      )}
+      {showActions && <RowActions row={row} />}
     </span>
   );
 

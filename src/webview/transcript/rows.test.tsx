@@ -148,6 +148,28 @@ describe("user row", () => {
     });
   });
 
+  it("blocks rewind, fork, branch and label during a run, and says why", () => {
+    const running = readySnapshot("s", {
+      rows: [userRow("u1", "Fix it", { branch: { index: 2, count: 3 } }), assistantRow("a1", [textBlock("…", false)])],
+      run: { phase: "generating", since: 0, startedAt: 0 },
+    });
+    const view = mount(running);
+    act(() => view.container.querySelector<HTMLElement>('article[data-row-id="u1"]')?.focus());
+    for (const label of ["Fork from here", "Rewind", "Set label", "Next branch"]) {
+      const control = button(view, label);
+      expect(control?.getAttribute("aria-disabled"), label).toBe("true");
+      const description = document.getElementById(control?.getAttribute("aria-describedby") ?? "");
+      expect(description?.textContent, label).toBe("Not possible while the agent is running.");
+      click(control);
+    }
+    expect(view.host.intents().filter((i) => ["fork", "rewind", "branch.switch"].includes(i.kind))).toHaveLength(0);
+    // No menu or popover opens.
+    expect(document.body.querySelector('[role="menu"]')).toBeNull();
+    // Copying still works.
+    click(button(view, "Copy message"));
+    expect(view.host.lastIntent("copy")).toBeDefined();
+  });
+
   it("marks steered and follow-up messages", () => {
     const view = mount(scenario("queue-steer-followup"));
     expect(view.container.querySelector('[data-row-id="u2"]')?.textContent).toContain("Steered");

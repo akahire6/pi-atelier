@@ -110,12 +110,13 @@
   outline-offset: -1px;
 }
 
-.pia-icon-button:disabled {
+.pia-icon-button:disabled,
+.pia-icon-button[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
 }
 
-.pia-icon-button:hover:not(:disabled) {
+.pia-icon-button:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--pia-toolbar-hover-bg);
   outline: 1px dashed var(--pia-contrast-active-border);
   outline-offset: -1px;

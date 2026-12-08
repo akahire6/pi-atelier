@@ -299,6 +299,9 @@ state; the others are banners above the composer and input stays enabled.
 - **Rows out of context are dimmed** (`inContext === false`), with the compaction divider explaining why.
 - **Raw is one click away.** A user row has a "sent" toggle that shows `sentText` (the text after attachments were
   expanded) whenever it differs from `text`.
+- **Say why instead of failing.** Rewind, fork, the branch pager and the label editor need an idle agent (the host
+  refuses them during a run). While a run is active they stay visible and focusable but are `aria-disabled`, with
+  "Not possible while the agent is running." as tooltip and description.
 
 ### 7.2 Density (`UiConfig.density`, cycled with a key, persisted with `pref.set`)
 
