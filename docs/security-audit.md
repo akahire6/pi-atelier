@@ -28,7 +28,8 @@ described by class, as an advisory would describe them.
   commit SHAs.
 - **Status now**: 38 findings fixed; 1 accepted as designed (A-13); 1 open, waiting for an upstream fix (UP-1); the
   unverified one (B-11) unchanged. Two of the fixed findings (B-1, C-4) are Windows-only: they were fixed and
-  unit-tested, but not run on Windows.
+  unit-tested; since 0.1.1 CI runs the unit tests on Windows too, but the attacks themselves were not reproduced on
+  Windows.
 - **Second audit**: on 2026-12-08, after the repository became public, a second review of the whole repository
   found 2 High and several Medium issues, fixed in 0.1.1 and published as advisories: see
   [§10](#10-second-audit-after-publication-2026-12-08).
@@ -359,7 +360,8 @@ What some of the non-shell steps changed, briefly:
   a guarantee.
 - **B-11** (unverified): not reproduced and not changed.
 - **Windows-only findings B-1 and C-4** (and the Windows part of B-10): fixed in code and covered by unit tests with
-  spies and string checks, but not run on Windows.
+  spies and string checks, which CI runs on Windows since 0.1.1; the attacks themselves (a network share, a
+  PowerShell terminal) were not reproduced on Windows.
 - **UP-1**: fixed upstream in Pi 1.8.0; Pi Atelier recommends it (see [§10](#10-second-audit-after-publication-2026-12-08)).
 
 **Other limits recorded during the fixes**
