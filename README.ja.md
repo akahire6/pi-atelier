@@ -141,6 +141,8 @@ Pi Atelier は Pi を RPC モードで起動し、標準入出力で通信しま
 - **VS Code 1.100 以降**。1.106 以降ではチャットがセカンダリサイドバーに表示されます。
 - **Pi 1.0.2 以降**。作業対象のファイルがあるマシンに別途インストールしてください(Remote - SSH、WSL、
   Dev Container ではリモート側)。Pi には Node.js 22.19 以降が必要ですが、Pi のインストーラーが用意してくれます。
+  **Pi 1.8.0 以降を推奨します**。それより前の Pi は、セキュリティ勧告が公開されている版の依存パッケージ
+  (`undici` と、Windows で問題になる `cross-spawn`)に固定されています。
 - Pi が使える**モデル**: ローカルの OpenAI 互換サーバー(llama.cpp、Ollama、LM Studio、vLLM)か、Pi に設定済みの
   任意のプロバイダー。
 - Web 検索を使う場合: [Brave Search](https://brave.com/search/api/)(既定)、[Tavily](https://tavily.com)、

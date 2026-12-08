@@ -138,7 +138,9 @@ the model's context window (the guard) and add `web_search` and `web_fetch`. Mor
 
 - **VS Code 1.100 or newer.** The chat moves to the secondary side bar on 1.106 or newer.
 - **Pi 1.0.2 or newer**, installed separately on the machine where your files are (with Remote - SSH, WSL or a dev
-  container: the remote side). Pi needs Node.js 22.19 or newer; its installer can set that up.
+  container: the remote side). Pi needs Node.js 22.19 or newer; its installer can set that up. **Pi 1.8.0 or newer
+  is recommended**: earlier Pi releases pin versions of their dependencies (`undici`, and `cross-spawn`, which
+  matters on Windows) that have published security advisories.
 - **A model** Pi can use: a local OpenAI-compatible server (llama.cpp, Ollama, LM Studio, vLLM) or any provider you
   have configured in Pi.
 - Optional, for web search: an API key for [Brave Search](https://brave.com/search/api/) (default),
