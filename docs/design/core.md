@@ -570,11 +570,22 @@ For `write`, before is the current file and after is `input.content`.
 
 ### 6.3 If the file changes while the user is deciding
 
-- The host watches the file. On a change it answers `recompute`; the bridge sends a new gate with
-  `rev + 1` and a fresh preview, and the card updates.
+What is implemented:
+
 - On `allow` the host sends `expect` = the `beforeHash` it showed and checkpointed. The bridge verifies it
-  against the file at that instant and re-issues the gate on mismatch.
-- If the editor has unsaved changes for that file, require "save and recompute" before approving.
+  against the file at that instant and re-issues the gate on mismatch, with `rev + 1` and a fresh preview: the
+  card shows the new proposal (and when the user had allowed their own version, the diff editor opens again with
+  it, 6.4), and the user decides again. After five mismatches the call is blocked (`MAX_EXPECT_MISMATCHES` in the
+  bridge).
+- The protocol has the pieces for more: a `recompute` reply that makes the bridge re-issue the gate, and the
+  `stale` flag of `ApprovalVM`, which disables Allow in the card.
+
+Not implemented (the `expect` check above is what keeps a stale proposal from being written):
+
+- Watching the file while the card waits, answering `recompute` on a change so that the card updates before the
+  user decides.
+- Requiring "save and recompute" when the editor has unsaved changes for that file. Unsaved changes are not on
+  disk, so the proposal is computed, checked and applied without them.
 
 ### 6.4 Editing the proposal before approving
 
