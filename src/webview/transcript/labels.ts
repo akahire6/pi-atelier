@@ -53,6 +53,8 @@ export function noticeText(notice: NoticeRowVM): string {
     }
     case "bridgeMissing":
       return l10n.t("The approval bridge is not loaded, so tool calls cannot be gated.");
+    case "loadFailed":
+      return l10n.t("The conversation could not be loaded from Pi. What is shown may be incomplete or out of date.");
     case "incognitoRestarted":
       return l10n.t(
         "Pi started again. An incognito conversation lives only in Pi's memory, so it is gone: the model starts over.",

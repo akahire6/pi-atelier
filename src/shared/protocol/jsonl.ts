@@ -8,12 +8,8 @@
 // so splitting bytes on 0x0A and decoding whole records is safe even when a chunk boundary falls
 // in the middle of a character.
 
-/**
- * Default cap for one record. Pi can legitimately emit very large records (`get_entries` of a session with many
- * base64 images), but parsing one costs several times its size in memory, in an extension host shared with every
- * other extension.
- */
-export const DEFAULT_MAX_RECORD_BYTES = 128 * 1024 * 1024;
+/** Default cap for one record. Pi can legitimately emit very large records (base64 images). */
+export const DEFAULT_MAX_RECORD_BYTES = 256 * 1024 * 1024;
 
 /** How much of an oversized record is kept to tell what it was (`overflow.head`). */
 const OVERFLOW_HEAD_BYTES = 512;

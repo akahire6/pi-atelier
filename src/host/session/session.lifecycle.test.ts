@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PiLaunchError } from "../ports";
+import { PiCommandError, PiLaunchError } from "../ports";
 import {
   assistantMessage,
   ev,
@@ -366,5 +366,42 @@ describe("Stop and Restart at awkward moments", () => {
     expect(result).toEqual({ ok: true, data: null });
     expect(h.launcher.launches).toHaveLength(2);
     expect(h.snap.link.state).toBe("ready");
+  });
+});
+
+describe("a transcript that cannot be loaded", () => {
+  const tooLarge = () => {
+    throw new PiCommandError("get_entries", "the response was larger than the size limit and was dropped");
+  };
+
+  it("says so in the chat when the session cannot be read at start", async () => {
+    const h = await createHarness({ setup: (conn) => conn.on("get_entries", tooLarge) });
+    expect(h.snap.link.state).toBe("ready");
+    expect(h.rows()).toEqual([
+      expect.objectContaining({
+        kind: "notice",
+        code: "loadFailed",
+        level: "error",
+        text: "get_entries: the response was larger than the size limit and was dropped",
+      }),
+    ]);
+    h.expectMirrored();
+  });
+
+  it("says so once when a reload fails, and keeps what was shown", async () => {
+    const h = await createHarness({
+      setup: (conn) => {
+        conn.entries.push(userEntry("u1", null, "Hello there", 1));
+        conn.leafId = "u1";
+      },
+    });
+    expect(h.rows().map((row) => row.kind)).toEqual(["user"]);
+    h.conn.on("get_entries", tooLarge);
+    for (const leafId of ["x1", "x2"]) {
+      h.bridge.event({ name: "tree", leafId } as never);
+      await h.settle();
+    }
+    expect(h.rows().map((row) => (row.kind === "notice" ? row.code : row.kind))).toEqual(["user", "loadFailed"]);
+    h.expectMirrored();
   });
 });

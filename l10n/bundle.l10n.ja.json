@@ -1068,6 +1068,7 @@
   "The context length is the one the server runs with now, never its trained maximum. Enter it where the server does not report it.": "コンテキスト長には、学習時の最大値ではなく、サーバーが現在動いている値を使います。サーバーが報告しない場合は入力してください。",
   "The context was just compacted. Usage is reported again after the next response.": "コンテキストを圧縮した直後です。使用量は次の応答の後に再び表示されます。",
   "The conversation continues from here.": "会話はここから続きます。",
+  "The conversation could not be loaded from Pi. What is shown may be incomplete or out of date.": "Pi から会話を読み込めませんでした。表示中の内容は不完全か、古い可能性があります。",
   "The current mode asks for this": "現在のモードでは確認が必要です",
   "The current model cannot read images, so the image was not attached.": "現在のモデルは画像を読めないため、画像は添付されませんでした。",
   "The current model cannot read images.": "現在のモデルは画像を読めません。",

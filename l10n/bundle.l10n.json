@@ -1203,6 +1203,7 @@
   "The context length is the one the server runs with now, never its trained maximum. Enter it where the server does not report it.": "The context length is the one the server runs with now, never its trained maximum. Enter it where the server does not report it.",
   "The context was just compacted. Usage is reported again after the next response.": "The context was just compacted. Usage is reported again after the next response.",
   "The conversation continues from here.": "The conversation continues from here.",
+  "The conversation could not be loaded from Pi. What is shown may be incomplete or out of date.": "The conversation could not be loaded from Pi. What is shown may be incomplete or out of date.",
   "The current mode asks for this": "The current mode asks for this",
   "The current model cannot read images, so the image was not attached.": "The current model cannot read images, so the image was not attached.",
   "The current model cannot read images.": "The current model cannot read images.",

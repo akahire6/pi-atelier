@@ -376,6 +376,11 @@ export type NoticeCode =
   /** The approval bridge is not loaded, so tool calls cannot be gated. */
   | "bridgeMissing"
   /**
+   * The conversation could not be read from Pi (`get_entries` failed: too large, or another error), so the
+   * transcript may be incomplete or out of date. `text`: the error.
+   */
+  | "loadFailed"
+  /**
    * Incognito: Pi started again (a crash, or a restart the user confirmed) and the conversation it kept in memory is
    * gone: the model starts over.
    */

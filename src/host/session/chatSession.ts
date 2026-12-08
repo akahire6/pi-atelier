@@ -79,6 +79,7 @@ import {
   type IntentResult,
   isNoModelMessage,
   type Logger,
+  PiCommandError,
   type PiConnection,
   type PiExitInfo,
   PiLaunchError,
@@ -626,12 +627,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       return false;
     }
     if (this.conn !== connection) return false;
-    try {
-      await this.loadSession(connection, hello);
-    } catch (error) {
-      this.logger.error("loading the session failed", error);
-      if (this.conn !== connection) return false;
-    }
+    await this.loadSession(connection, hello);
     if (this.conn !== connection || !connection.alive) return false;
     if (lostConversation) this.transcript.addNotice("incognitoRestarted", undefined, "warning");
     this.state = this.agentActive ? "running" : "idle";
@@ -1001,8 +997,30 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     }
   }
 
-  /** Reads everything from Pi and replaces the snapshot (start, restart, session switch, navigation). */
-  private async loadSession(connection: PiConnection, hello: BridgeHello | undefined): Promise<void> {
+  /**
+   * Reads everything from Pi and replaces the snapshot (start, restart, session switch, navigation). A failure is
+   * said in the chat (`loadFailed`, with the error), not only logged: the transcript may be incomplete or stale.
+   * Resolves false then.
+   */
+  private async loadSession(connection: PiConnection, hello: BridgeHello | undefined): Promise<boolean> {
+    try {
+      await this.buildSession(connection, hello);
+      return true;
+    } catch (error) {
+      // The process went away meanwhile: its exit has a notice of its own.
+      if (this.conn !== connection || this.isDisposed()) return false;
+      this.logger.error("loading the session failed", error);
+      const last = this.store.current.rows.at(-1);
+      if (last?.kind !== "notice" || last.code !== "loadFailed") {
+        const detail = error instanceof Error ? error.message : String(error);
+        const command = error instanceof PiCommandError ? `${error.command}: ` : "";
+        this.transcript.addNotice("loadFailed", undefined, "error", `${command}${detail}`);
+      }
+      return false;
+    }
+  }
+
+  private async buildSession(connection: PiConnection, hello: BridgeHello | undefined): Promise<void> {
     if (hello) {
       this.applyHello(hello);
       await this.configureBridge();
