@@ -494,7 +494,8 @@ SSE is not supported by Pi. `type` may be `stdio`, `http` or `streamable-http`.
 
 ### 6.2 Reading and writing
 
-- **Read** by parsing the files directly: instant, no connections.
+- **Read** by parsing the files directly: instant, no connections. Only a regular file of at most 8 MiB is read
+  (`readConfigFile`; links are followed); a file that cannot be read is shown with the reason and never edited.
 - **Write** with `jsoncEdit` minimal edits, keeping keys we do not know (`$schema`, `protocol`,
   `autoEnableCodemode`, anything else). Temp file + rename, with an mtime/hash check before writing.
   The output is strict JSON.
@@ -632,7 +633,10 @@ project, Restricted Mode included, so (`startsPackageByName`, `packageRunnerRisk
 - The host reads `~/.pi/agent/trust.json` and never writes it. When project configuration is ignored, the
   UI says so (the `note` field of `pi mcp list --json`).
 - Granting trust is done by the bridge's `project_trust` handler with `remember`, so Pi writes the file.
-- In an untrusted VS Code workspace: start Pi with `--no-approve` and disable editing of project files.
+- In an untrusted VS Code workspace: start Pi with `--no-approve`, disable editing of project files, and do not read
+  the project's `.pi/mcp.json` at all.
+- In a multi-root workspace, the MCP tab and the project trust shown are those of the focused chat's folder (else the
+  active editor's, else the first folder); the tab names the project file it shows.
 
 ### 6.11 When another extension replaced built-in MCP
 
