@@ -14,7 +14,10 @@ describe("the bridge token from the host's secrets file", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pia-bridge-secrets-"));
     try {
       const file = path.join(dir, "s.json");
-      fs.writeFileSync(file, JSON.stringify({ v: 1, env: { PIA_BRIDGE_TOKEN: TOKEN, PIA_PROJECT_TRUST: "yes" } }));
+      // Private, as the host writes it (a file others could change is ignored).
+      fs.writeFileSync(file, JSON.stringify({ v: 1, env: { PIA_BRIDGE_TOKEN: TOKEN, PIA_PROJECT_TRUST: "yes" } }), {
+        mode: 0o600,
+      });
       const env: Record<string, string | undefined> = { [SECRETS_FILE_ENV]: file };
       const state = bridgeState(env);
       expect(state).toMatchObject({ token: TOKEN, trust: "yes" });

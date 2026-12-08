@@ -12,6 +12,7 @@
 // The name `PIA_SECRETS_FILE` is duplicated in src/host/pi/secretsFile.ts (the two areas may not import each other).
 
 import fs from "node:fs";
+import path from "node:path";
 
 export const SECRETS_FILE_ENV = "PIA_SECRETS_FILE";
 
@@ -27,14 +28,31 @@ export interface SecretsFileIo {
   remove(file: string): void;
 }
 
+/**
+ * Whether a file or folder is this user's and closed to everyone else. The host makes both so; anything else was
+ * made or swapped by someone else, who would then choose the bridge token or the project trust answer (audit
+ * 2026-12-08, I-5). Not checked on Windows, where owner and mode bits mean nothing.
+ */
+export function isPrivateEntry(stat: fs.Stats, uid: number | null = process.getuid ? process.getuid() : null): boolean {
+  if (uid === null) return true;
+  return stat.uid === uid && (stat.mode & 0o077) === 0;
+}
+
 const nodeIo: SecretsFileIo = {
   read(file) {
+    let fd: number | undefined;
     try {
-      const stat = fs.statSync(file);
-      if (!stat.isFile() || stat.size > MAX_FILE_BYTES) return undefined;
-      return fs.readFileSync(file, "utf8");
+      // Never through a link, never waiting on a pipe; then checked on the open file itself.
+      fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+      const stat = fs.fstatSync(fd);
+      if (!stat.isFile() || stat.size > MAX_FILE_BYTES || !isPrivateEntry(stat)) return undefined;
+      const folder = fs.lstatSync(path.dirname(file));
+      if (!folder.isDirectory() || !isPrivateEntry(folder)) return undefined;
+      return fs.readFileSync(fd, "utf8");
     } catch {
       return undefined;
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd);
     }
   },
   remove(file) {

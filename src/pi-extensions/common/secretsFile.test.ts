@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readWebEnvironment } from "../web/env";
-import { loadSecretsFile, parseSecretsFile, SECRETS_FILE_ENV, takeHandedOver } from "./secretsFile";
+import { isPrivateEntry, loadSecretsFile, parseSecretsFile, SECRETS_FILE_ENV, takeHandedOver } from "./secretsFile";
 
 let dir: string;
 beforeEach(() => {
@@ -67,5 +67,34 @@ describe("the host's secrets file", () => {
     expect(fs.existsSync(file)).toBe(false);
     // A reload (module imported again) keeps the values.
     expect(readWebEnvironment(env, slot)).toBe(web);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "is ignored unless the file and its folder are this user's and private (audit I-5)",
+    () => {
+      const take = (file: string) => takeHandedOver(["PIA_BRIDGE_TOKEN"], { [SECRETS_FILE_ENV]: file }, {});
+      const open = secretsFile({ PIA_BRIDGE_TOKEN: "x" });
+      fs.chmodSync(open, 0o644);
+      expect(take(open)).toEqual({});
+      const inOpenFolder = secretsFile({ PIA_BRIDGE_TOKEN: "x" });
+      fs.chmodSync(dir, 0o755);
+      expect(take(inOpenFolder)).toEqual({});
+      fs.chmodSync(dir, 0o700);
+      const target = path.join(dir, "target.json");
+      fs.writeFileSync(target, JSON.stringify({ v: 1, env: { PIA_BRIDGE_TOKEN: "x" } }), { mode: 0o600 });
+      const link = path.join(dir, "link.json");
+      fs.symlinkSync(target, link);
+      expect(take(link)).toEqual({});
+      // The same file through no link, private: read.
+      expect(take(target)).toEqual({ PIA_BRIDGE_TOKEN: "x" });
+    },
+  );
+
+  it("checks owner and mode bits only where they mean something", () => {
+    const stat = { uid: 501, mode: 0o100600 } as fs.Stats;
+    expect(isPrivateEntry(stat, 501)).toBe(true);
+    expect(isPrivateEntry(stat, 502)).toBe(false);
+    expect(isPrivateEntry({ uid: 501, mode: 0o100640 } as fs.Stats, 501)).toBe(false);
+    expect(isPrivateEntry({ uid: 0, mode: 0o100666 } as fs.Stats, null)).toBe(true);
   });
 });

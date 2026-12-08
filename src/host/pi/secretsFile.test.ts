@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Logger } from "../ports";
-import { createSecretsHandoff, SECRETS_FILE_ENV, splitLaunchEnv } from "./secretsFile";
+import { createSecretsHandoff, isPrivateFolder, SECRETS_FILE_ENV, splitLaunchEnv } from "./secretsFile";
 
 const quiet: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 const TOKEN = "a".repeat(48);
@@ -65,6 +65,32 @@ describe("handing secrets to Pi", () => {
     const c = await handoff.handOff({ PIA_BRIDGE_TOKEN: TOKEN });
     expect(fs.existsSync(c.env[SECRETS_FILE_ENV] as string)).toBe(true);
     handoff.disposeAll();
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "uses a new folder when the old one is no longer private (audit I-5)",
+    async () => {
+      const handoff = createSecretsHandoff({ logger: quiet, tmpRoot: root });
+      const first = await handoff.handOff({ PIA_BRIDGE_TOKEN: "a".repeat(32) });
+      const firstDir = path.dirname(first.env[SECRETS_FILE_ENV] ?? "");
+      fs.chmodSync(firstDir, 0o777);
+      const second = await handoff.handOff({ PIA_BRIDGE_TOKEN: "b".repeat(32) });
+      const secondDir = path.dirname(second.env[SECRETS_FILE_ENV] ?? "");
+      expect(secondDir).not.toBe(firstDir);
+      expect(fs.statSync(secondDir).mode & 0o777).toBe(0o700);
+      fs.chmodSync(firstDir, 0o700);
+      handoff.disposeAll();
+    },
+  );
+
+  it("tells a private folder by type, owner and mode", () => {
+    const folder = { isDirectory: () => true, isSymbolicLink: () => false, uid: 501, mode: 0o40700 } as fs.Stats;
+    expect(isPrivateFolder(folder, 501)).toBe(true);
+    expect(isPrivateFolder(folder, 0)).toBe(false);
+    expect(isPrivateFolder({ ...folder, mode: 0o40750 } as fs.Stats, 501)).toBe(false);
+    expect(isPrivateFolder({ ...folder, isSymbolicLink: () => true } as fs.Stats, 501)).toBe(false);
+    expect(isPrivateFolder(undefined, 501)).toBe(false);
+    expect(isPrivateFolder({ ...folder, mode: 0o40777 } as fs.Stats, null)).toBe(true);
   });
 
   it("keeps MCP variables and our non-secret settings in the environment", () => {

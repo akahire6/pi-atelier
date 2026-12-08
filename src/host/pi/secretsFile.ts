@@ -64,6 +64,20 @@ export function splitLaunchEnv(env: Record<string, string>): {
   return { env: kept, secrets };
 }
 
+/**
+ * Whether a folder is still the private one we made: a real folder (not a link), ours, and closed to everyone else.
+ * The temporary folder may have been cleaned up and its name taken by someone else, who could then swap the files
+ * Pi reads (audit 2026-12-08, I-5). Owner and mode are not checked on Windows, where they mean nothing.
+ */
+export function isPrivateFolder(
+  stat: fs.Stats | undefined,
+  uid: number | null = process.getuid ? process.getuid() : null,
+): boolean {
+  if (!stat?.isDirectory() || stat.isSymbolicLink()) return false;
+  if (uid === null) return true;
+  return stat.uid === uid && (stat.mode & 0o077) === 0;
+}
+
 export function createSecretsHandoff(options: { logger: Logger; tmpRoot?: string }): SecretsHandoff {
   const tmpRoot = options.tmpRoot ?? os.tmpdir();
   let folder: string | undefined;
@@ -71,7 +85,8 @@ export function createSecretsHandoff(options: { logger: Logger; tmpRoot?: string
   const privateFolder = async (): Promise<string> => {
     if (folder) {
       const stat = await fs.promises.lstat(folder).catch(() => undefined);
-      if (stat?.isDirectory() && !stat.isSymbolicLink()) return folder;
+      if (isPrivateFolder(stat)) return folder;
+      if (stat) options.logger.warn(`the private folder ${folder} changed owner, mode or type; using a new one`);
     }
     // mkdtemp creates the folder with mode 0700; chmod again in case a umask or the platform differs.
     folder = await fs.promises.mkdtemp(path.join(tmpRoot, "pi-atelier-"));
