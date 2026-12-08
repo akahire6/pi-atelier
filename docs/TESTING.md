@@ -175,7 +175,7 @@ stable, in English and Japanese (`Configure Display Language`), before a release
 
 - [ ] On ≥ 1.106 the chat appears in the secondary side bar next to other chat views; on 1.100 in the
       activity bar. Dragging the view to another container keeps working after a reload.
-- [ ] The sidebar chat is readable at 300 px width; the editor tab chat respects `chat.maxContentWidth`.
+- [ ] The sidebar chat is readable at 300 px width; the editor tab chat respects `piAtelier.chat.maxContentWidth`.
 - [ ] Every theme kind: Dark Modern, Light Modern, High Contrast Dark, High Contrast Light. Code blocks,
       diffs, the approval dock, focus rings and the context meter stay legible; no hard-coded colors.
 - [ ] Codicons render (no empty boxes); KaTeX fonts render; long lines in code blocks scroll horizontally.

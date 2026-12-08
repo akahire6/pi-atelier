@@ -177,7 +177,7 @@ Expect rough edges there, and please report them.
 
      Then run `code --install-extension pi-atelier-<version>.vsix` (or Extensions view › `…` ›
      **Install from VSIX…**).
-   - Before the first release, or to run the latest `main`, build it from a clone of this repository:
+   - To run the latest `main`, build it from a clone of this repository:
      `npm ci && npm run package` writes `pi-atelier-<version>.vsix`.
 
    An extension installed from a VSIX does not update itself: watch the repository's releases for new versions.
@@ -411,15 +411,22 @@ context window and page through long documents.
 
 `web_fetch` refuses local and private network addresses unless `piAtelier.web.allowLocalFetch` allows them, follows
 redirects only within the same site (a redirect to another site is reported to the model, and fetching that address
-is a new call that is approved like any other), and marks fetched text as untrusted content. Domains in `piAtelier.web.allowedDomains` can be
-fetched without asking. If another Pi extension already provides tools with these names, Pi Atelier leaves them out.
-This is not a complete network boundary: the agent's shell commands (in modes that allow them) can still reach the
-network.
+is a new call that is approved like any other), and marks fetched text as untrusted content. If another Pi extension
+already provides tools with these names, Pi Atelier leaves them out. This is not a complete network boundary: the
+agent's shell commands (in modes that allow them) can still reach the network.
+
+What asks first, in Ask, Auto-edit and Plan (Auto runs every tool without asking):
+
+- `web_search` asks before every search, because the query leaves your machine, unless you turn on
+  `piAtelier.approval.autoApproveWebSearch`.
+- `web_fetch` opens an address from your messages or from search results without asking, up to 20 pages per run;
+  after that, and for an address the model made up, it asks. Domains in `piAtelier.web.allowedDomains` can be fetched
+  without asking.
 
 ## MCP servers
 
 Pi has MCP support built in; Pi Atelier manages its configuration (`~/.pi/agent/mcp.json`, and `.pi/mcp.json` in
-a trusted project) and shows Pi's status. Open it with **Pi Atelier: Manage MCP Servers…**.
+a trusted project) and shows Pi's status. Open it with **Pi Atelier: Manage MCP Servers**.
 
 - See each server's state and tools, and what the directly declared tools cost on every request.
 - Enable, disable or remove servers, sign in to servers that use OAuth, and choose how tools are exposed to the model
@@ -428,7 +435,7 @@ a trusted project) and shows Pi's status. Open it with **Pi Atelier: Manage MCP 
 - **Import MCP Servers from Other Apps…** finds the servers you set up in Claude Code, Claude Desktop, Cursor,
   VS Code, GitHub Copilot CLI and Cline, converts them for Pi, and shows the change as a diff. In Restricted Mode it
   offers none of the workspace's own files, and a server that runs files of the workspace can only be added to the
-  project's `.pi/mcp.json`, never to every project. **Check** and the other MCP commands run Pi outside an untrusted
+  project's `.pi/mcp.json`, never to every project. **Check status** and the other MCP commands run Pi outside an untrusted
   workspace, so its project servers never start.
 - **Add Brave Search MCP Server…** adds the Brave Search MCP server.
 - Secrets for a server can stay in VS Code's secret storage. They reach Pi as **environment variables**, because Pi
@@ -582,7 +589,7 @@ Where things are kept:
 | --------------------------------------- | ----------------------------------------------------------------------- |
 | Sessions, models, settings, MCP servers | Pi's own files in `~/.pi/agent` (changed only with your consent)        |
 | API keys and endpoint keys              | VS Code secret storage                                                  |
-| Checkpoints                             | VS Code's extension storage, per workspace (200 MB / 30 days by default) |
+| Checkpoints                             | VS Code's extension storage, per workspace (at most 200 MB, oldest first out; kept 30 days) |
 | Workspace and user approval rules       | VS Code's extension state, never a file in your repository              |
 | What Pi Atelier changed in Pi's files   | The **Pi Atelier** output channel (**Pi Atelier: Show Logs**); never secret values |
 | Approval decisions                      | The same output channel: one `approval:` line per call — who allowed or denied it (policy, a rule, you, or Auto mode), why, how long the card waited, and the command, file or page (credentials and URL queries hidden) |

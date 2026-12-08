@@ -12,8 +12,8 @@ model's context window.
 3. Run **Pi Atelier: Test Web Search**.
 
 Fetched pages are marked as untrusted content. `web_fetch` refuses local and private addresses unless you allow
-them (`piAtelier.web.allowLocalFetch`), and in Ask mode it asks before opening a URL that the model made up rather
-than one that came from you or a search result.
+them (`piAtelier.web.allowLocalFetch`), and in Ask, Auto-edit and Plan it asks before opening a URL that the model
+made up rather than one that came from you or a search result.
 
 ## MCP servers
 

@@ -4,12 +4,12 @@ The mode decides what Pi may do without asking. Pick it from the pill at the bot
 Shift+Tab in the chat, or with **Pi Atelier: Set Approval Mode…**. New chats start in
 `piAtelier.approval.defaultMode`.
 
-| Mode                 | Reads | Edits in the workspace | Shell commands, other tools |
-| -------------------- | ----- | ---------------------- | --------------------------- |
-| **Ask** (default)    | run   | ask, with a diff       | ask                         |
-| **Auto-edit**        | run   | run                    | ask                         |
-| **Auto (Pi native)** | run   | run                    | run                         |
-| **Plan**             | run   | refused                | read-only commands only     |
+| Mode                 | Reads in the workspace | Edits in the workspace | Shell commands, other tools |
+| -------------------- | ---------------------- | ---------------------- | --------------------------- |
+| **Ask** (default)    | run                    | ask, with a diff       | ask                         |
+| **Auto-edit**        | run                    | run                    | ask                         |
+| **Auto (Pi native)** | run                    | run                    | run                         |
+| **Plan**             | run                    | refused                | read-only commands only     |
 
 Auto is how Pi behaves in its terminal. Plan asks Pi to explore and propose a plan; when the plan is ready you
 can run it in Ask or Auto-edit, ask for changes, or keep planning.
