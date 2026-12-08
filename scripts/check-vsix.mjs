@@ -90,7 +90,7 @@ const forbidden = [
   /\.tsx?$/,
   /(^|\/)\.env/,
   // README screenshots and the icon source are served from the repository, not from the package.
-  /^extension\/media\/(screenshots|src)\//,
+  /^extension\/media\/(screenshots|readme|src)\//,
 ];
 for (const entry of entries) {
   if (forbidden.some((re) => re.test(entry))) problems.push(`should not ship: ${entry}`);

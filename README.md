@@ -1,6 +1,28 @@
-# Pi Atelier
+<p align="center">
+  <img src="media/icon.png" width="112" alt="">
+</p>
 
-**English** | [日本語](README.ja.md)
+<h1 align="center">Pi Atelier</h1>
+
+<p align="center">
+  <b>A chat workbench for the <a href="https://pi.dev">Pi coding agent</a> in VS Code</b><br>
+  diff approvals · checkpoints and rewind · local models · web search · MCP
+</p>
+
+<p align="center">
+  <a href="https://github.com/akahire6/pi-atelier/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/akahire6/pi-atelier/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="VS Code 1.100 or newer" src="https://img.shields.io/badge/VS_Code-1.100%2B-2f80ed">
+  <img alt="Pi 1.0.2 or newer" src="https://img.shields.io/badge/Pi-1.0.2%2B-5b5fd6">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-34c38f"></a>
+  <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-34c38f">
+  <img alt="Preview" src="https://img.shields.io/badge/status-preview-f2a33a">
+</p>
+
+<p align="center"><b>English</b> · <a href="README.ja.md">日本語</a></p>
+
+<p align="center">
+  <img src="media/readme/hero.png" width="100%" alt="Three Pi Atelier views: a chat that shows a failing test run with its raw tool call, an edit waiting for approval as a diff, and the Models settings with detected local servers">
+</p>
 
 A chat workbench for the [Pi coding agent](https://pi.dev) in VS Code. Pi Atelier runs Pi in RPC mode and adds
 what an editor is good at: diff approvals before a file is written, checkpoints and rewind, a session tree,
@@ -15,11 +37,51 @@ model Pi can use.
 > Pi Atelier is an independent project: it is not made, endorsed or supported by the authors of Pi. Most of its code
 > was written by AI agents; see [How this was built](#how-this-was-built).
 
-![The chat in the side bar: a read and a failing test run, with token costs, then the answer](media/screenshots/chat-tools.png)
+## Highlights
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="media/readme/feature-plan.png" alt="A plan card in Plan mode: a numbered plan with Execute (Ask), Execute (Auto-edit) and Keep planning"><br>
+      <b>Plan, then execute.</b> Pi explores with read-only tools and proposes a numbered plan. Run it in Ask or
+      Auto-edit, ask for changes, or keep planning.
+    </td>
+    <td width="50%" valign="top">
+      <img src="media/readme/feature-incognito.png" alt="An empty incognito chat tab that explains what is not kept"><br>
+      <b>Incognito chats.</b> No session file, no checkpoints on disk, no log lines; the conversation ends with the
+      tab.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="media/readme/feature-context.png" alt="The @ mention popup offering the selection and files, above a message with attached file chips"><br>
+      <b>Editor context.</b> <code>@</code> mentions files and the selection. Each message shows what was sent to
+      the model and what it cost in tokens.
+    </td>
+    <td width="50%" valign="top">
+      <img src="media/readme/feature-permissions.png" alt="The Permissions tab: default approval mode, saved allow and deny rules, paths that always ask"><br>
+      <b>Rules you can read.</b> The default mode, every saved allow and deny rule, and the paths that always ask,
+      in one place.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="media/readme/feature-mcp.png" alt="The MCP tab: servers with their state, how their tools reach the model, and what they cost per request"><br>
+      <b>MCP, imported and checked.</b> Bring servers over from Claude Code, Cursor, VS Code and others, see their
+      state, and choose how their tools reach the model.
+    </td>
+    <td width="50%" valign="top">
+      <img src="media/readme/feature-japanese.png" alt="A chat in Japanese: the question, a short reasoning note and an answer with a code block"><br>
+      <b>English and Japanese.</b> The whole interface in both languages, with typography that suits Japanese
+      text.
+    </td>
+  </tr>
+</table>
 
 ## Contents
 
 - [Features](#features)
+- [How it works](#how-it-works)
 - [Requirements](#requirements)
 - [Install](#install)
 - [Quick start with a local model](#quick-start-with-a-local-model)
@@ -60,6 +122,17 @@ model Pi can use.
   Copilot CLI and Cline.
 - **Pi extensions keep working**: their dialogs, notifications, status and widgets appear in the chat.
 - English and Japanese user interface.
+
+## How it works
+
+<p align="center">
+  <img src="media/readme/architecture.png" width="100%" alt="Diagram: the Pi Atelier webviews and extension host in VS Code talk to an unchanged Pi over JSON-RPC; Pi Atelier's bridge in Pi sends each tool call to the extension's approval policy before it runs; Pi talks to your model, the search provider and MCP servers. Below: one tool call in five steps, from the model's request to the policy's decision (run, ask or refuse) and the checkpoint before an edit.">
+</p>
+
+Pi Atelier starts Pi in RPC mode and talks to it over standard input and output; Pi itself is not changed. The small
+extensions that Pi Atelier loads into Pi ask the extension before a tool runs (the bridge), keep tool output within
+the model's context window (the guard) and add `web_search` and `web_fetch`. More in
+[docs/architecture.md](docs/architecture.md).
 
 ## Requirements
 
@@ -359,6 +432,9 @@ Changes take effect in running chats once Pi has checked the file; chats restart
 All settings are under **Pi Atelier** in the Settings editor. Structured settings (models, MCP servers, web search
 keys, permission rules) are in **Pi Atelier: Open Settings**.
 
+<details>
+<summary><b>All settings</b> (select to expand)</summary>
+
 <!-- generated:settings -->
 
 **Chat**
@@ -433,6 +509,8 @@ keys, permission rules) are in **Pi Atelier: Open Settings**.
 † Machine-scoped: read from your user (or remote) settings only, never from a workspace's settings.
 
 <!-- /generated:settings -->
+
+</details>
 
 ## Keyboard shortcuts
 

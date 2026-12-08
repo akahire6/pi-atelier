@@ -14,7 +14,8 @@
       "!package.nls.json",
       "!package.nls.ja.json",
       "!l10n",
-      "!test/fixtures"
+      "!test/fixtures",
+      "!media/src/readme"
     ]
   },
   "formatter": {

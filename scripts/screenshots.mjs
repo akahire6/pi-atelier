@@ -1,9 +1,11 @@
-// Renders the README screenshots (media/screenshots/*.png) and the extension icon (media/icon.png) with Playwright's
-// Chromium. Nothing here ships in the VSIX; run it by hand after a visible UI change:
+// Renders the README screenshots (media/screenshots/*.png), the README art (media/readme/*.png: the hero composite and
+// the architecture diagram, from the HTML in media/src/readme/) and the extension icon (media/icon.png) with
+// Playwright's Chromium. Nothing here ships in the VSIX; run it by hand after a visible UI change:
 //
-//   node scripts/screenshots.mjs                # everything
+//   node scripts/screenshots.mjs                # everything (the art last: the hero is made of screenshots)
 //   node scripts/screenshots.mjs icon           # only the icon
 //   node scripts/screenshots.mjs shots <name>   # only the screenshots whose name contains <name>
+//   node scripts/screenshots.mjs art            # only the README art
 //
 // Screenshots come from the webview state galleries (src/webview/harness/gallery.html and
 // src/webview/settings/harness/gallery.html), which render fixture scenarios frozen in time with the real
@@ -66,6 +68,42 @@ const SHOTS = [
     entry: "settings/models",
     query: { theme: "dark", locale: "ja", width: 760 },
   },
+  // README highlights (the feature grid).
+  ...["en", "ja"].flatMap((locale) => {
+    const suffix = locale === "ja" ? ".ja" : "";
+    return [
+      {
+        name: `plan-card${suffix}`,
+        page: "src/webview/harness/gallery.html",
+        entry: "approval/plan-card",
+        query: { theme: "dark", locale, width: SIDEBAR, height: 800 },
+      },
+      {
+        name: `incognito${suffix}`,
+        page: "src/webview/harness/gallery.html",
+        entry: "at/incognito-chat/0",
+        query: { theme: "dark", locale, width: SIDEBAR, height: 380, all: 1 },
+      },
+      {
+        name: `settings-permissions${suffix}`,
+        page: "src/webview/settings/harness/gallery.html",
+        entry: "settings/permissions",
+        query: { theme: "dark", locale, width: 760 },
+      },
+      {
+        name: `mention-popup${suffix}`,
+        page: "src/webview/harness/gallery.html",
+        entry: "composer/mention-popup",
+        query: { theme: "dark", locale, width: SIDEBAR, height: 560 },
+      },
+      {
+        name: `settings-mcp${suffix}`,
+        page: "src/webview/settings/harness/gallery.html",
+        entry: "settings/mcp",
+        query: { theme: "dark", locale, width: 760 },
+      },
+    ];
+  }),
 ];
 
 /** Makes the chat harness's `ja` locale use the real Japanese bundle (the harness only has a small test bundle). */
@@ -138,6 +176,43 @@ async function renderIcon(browser) {
 }
 
 /**
+ * README art: each HTML page in media/src/readme/ in English and Japanese. A page with `[data-art]` elements gives one
+ * image per element (media/readme/<data-art>[.ja].png); any other page gives media/readme/<name>[.ja].png.
+ */
+const ART = ["hero", "architecture", "features"];
+
+async function renderArt(browser) {
+  const artDir = path.join(root, "media/readme");
+  fs.mkdirSync(artDir, { recursive: true });
+  for (const name of ART) {
+    for (const lang of ["en", "ja"]) {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+      const url = new URL(`file://${path.join(root, "media/src/readme", `${name}.html`)}`);
+      url.searchParams.set("lang", lang);
+      await page.goto(url.href, { waitUntil: "load" });
+      await page.evaluate(() => document.fonts.ready);
+      await page.evaluate(() =>
+        Promise.all([...document.images].map((img) => (img.complete ? null : img.decode().catch(() => null)))),
+      );
+      const broken = await page.evaluate(() => [...document.images].filter((img) => img.naturalWidth === 0).length);
+      if (broken > 0) throw new Error(`screenshots: ${name} (${lang}): ${broken} image(s) did not load`);
+      const suffix = lang === "ja" ? ".ja" : "";
+      const parts = await page.locator("[data-art]").all();
+      const targets =
+        parts.length > 0
+          ? await Promise.all(parts.map(async (part) => ({ part, base: await part.getAttribute("data-art") })))
+          : [{ part: page.locator("body"), base: name }];
+      for (const { part, base } of targets) {
+        const file = path.join(artDir, `${base}${suffix}.png`);
+        await part.screenshot({ path: file, animations: "disabled" });
+        console.log(`wrote ${path.relative(root, file)}`);
+      }
+      await page.close();
+    }
+  }
+}
+
+/**
  * Playwright's own Chromium when it is installed (`npx playwright install chromium`). Otherwise the newest Chromium
  * that another Playwright version left in the browser cache, or the one named by PIA_CHROMIUM.
  */
@@ -191,6 +266,7 @@ try {
       await server.close();
     }
   }
+  if (mode === "all" || mode === "art") await renderArt(browser);
 } finally {
   await browser.close();
 }

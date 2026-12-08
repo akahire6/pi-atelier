@@ -1,0 +1,148 @@
+<!doctype html>
+<!-- README diagram: where Pi Atelier sits and how an approval travels. Rendered by
+     `node scripts/screenshots.mjs art` to media/readme/architecture.png (?lang=en) and architecture.ja.png (?lang=ja). -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --bg: #14152e; --panel: #1d1f45; --line: #3a3d7a; --text: #eef0ff; --muted: #a9addb;
+    --accent: #7c83ff; --ok: #34c38f; --warn: #f2c14e; --red: #f0607a;
+  }
+  html, body { margin: 0; }
+  body {
+    width: 1280px; box-sizing: border-box; padding: 36px 40px 40px; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    position: relative;
+  }
+  .cols { display: grid; grid-template-columns: 330px 330px 320px; justify-content: space-between; align-items: stretch; }
+  .col { border: 1px solid var(--line); border-radius: 16px; padding: 16px; background: rgba(255,255,255,.02);
+         display: flex; flex-direction: column; gap: 14px; }
+  .col > h2 { margin: 0 0 2px; font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .col > h2 small { text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .box h3 { margin: 0 0 6px; font-size: 17px; }
+  .box p, .box li { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.45; }
+  .box ul { margin: 0; padding-left: 18px; }
+  .box.ours { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(124,131,255,.35) inset; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 600; color: #fff; background: var(--accent);
+         border-radius: 999px; padding: 1px 8px; margin-left: 6px; vertical-align: 2px; }
+  svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+  .label { font-size: 12.5px; fill: var(--text); }
+  .label-bg { fill: var(--bg); }
+  .flow { margin-top: 16px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 30px; }
+  .step { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; position: relative; }
+  .step b { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+            background: var(--accent); color: #fff; font-size: 13px; margin-right: 8px; }
+  .step span { font-size: 14px; line-height: 1.45; }
+  .step:not(:last-child)::after { content: "→"; position: absolute; right: -15px; top: 50%; transform: translate(50%, -50%);
+            color: var(--muted); font-size: 22px; }
+  .vconn { align-self: center; color: var(--muted); font-size: 13px; margin: -4px 0; }
+  .flow-title { margin: 30px 0 0; font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .chips { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .chip { font-size: 12px; border-radius: 999px; padding: 2px 9px; border: 1px solid; }
+  .chip.ok { color: var(--ok); border-color: var(--ok); } .chip.ask { color: var(--warn); border-color: var(--warn); }
+  .chip.no { color: var(--red); border-color: var(--red); }
+</style>
+</head>
+<body>
+<div class="cols">
+  <section class="col" id="vscode">
+    <h2 data-t="vscode"></h2>
+    <div class="box ours" id="webviews"><h3 data-t="webviews"></h3><p data-t="webviews-p"></p></div>
+    <div class="vconn">↕ <span data-t="a1"></span></div>
+    <div class="box ours" id="host"><h3 data-t="host"></h3>
+      <ul><li data-t="host-1"></li><li data-t="host-2"></li><li data-t="host-3"></li><li data-t="host-4"></li></ul></div>
+  </section>
+  <section class="col" id="pi">
+    <h2 data-t="pi"></h2>
+    <div class="box" id="loop"><h3 data-t="loop"></h3><p data-t="loop-p"></p></div>
+    <div class="box ours" id="exts"><h3 data-t="exts"></h3>
+      <ul><li data-t="exts-1"></li><li data-t="exts-2"></li><li data-t="exts-3"></li></ul></div>
+  </section>
+  <section class="col" id="outside">
+    <h2 data-t="outside"></h2>
+    <div class="box" id="model"><h3 data-t="model"></h3><p data-t="model-p"></p></div>
+    <div class="box" id="search"><h3 data-t="search"></h3><p data-t="search-p"></p></div>
+    <div class="box" id="mcp"><h3 data-t="mcp"></h3><p data-t="mcp-p"></p></div>
+  </section>
+</div>
+<h2 class="flow-title" data-t="flow"></h2>
+<div class="flow">
+  <div class="step"><b>1</b><span data-t="s1"></span></div>
+  <div class="step"><b>2</b><span data-t="s2"></span></div>
+  <div class="step"><b>3</b><span data-t="s3"></span>
+    <div class="chips"><span class="chip ok" data-t="run"></span><span class="chip ask" data-t="ask"></span><span class="chip no" data-t="refuse"></span></div></div>
+  <div class="step"><b>4</b><span data-t="s4"></span></div>
+  <div class="step"><b>5</b><span data-t="s5"></span></div>
+</div>
+<svg id="arrows"><defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#a9addb"/></marker></defs></svg>
+<script>
+const T = {
+  en: {
+    vscode: "VS Code", webviews: "Chat and settings", "webviews-p": "React webviews: transcript, tool cards, approval dock, diff review, model and MCP setup",
+    host: "Pi Atelier extension host", "host-1": "Chat sessions and the session tree", "host-2": "Approval policy: modes, rules, read-only checks",
+    "host-3": "Checkpoints and rewind", "host-4": "Model, MCP and web search setup (diff before every write)",
+    pi: "Pi <small>(RPC mode, unchanged)</small>", loop: "Pi's agent loop", "loop-p": "Your Pi settings, sessions, extensions, skills and prompts keep working",
+    exts: "Pi Atelier's extensions in Pi", "exts-1": "Bridge: asks before a tool runs", "exts-2": "Guard: keeps tool output within the context", "exts-3": "web_search and web_fetch",
+    outside: "Outside the editor", model: "Your model", "model-p": "llama.cpp, Ollama, LM Studio, vLLM, or any provider Pi can use",
+    search: "Search provider", "search-p": "Brave, Tavily, Exa or self-hosted SearXNG", mcp: "MCP servers", "mcp-p": "The servers you configured for Pi",
+    flow: "One tool call, step by step",
+    s1: "The model asks for a tool call", s2: "The bridge in Pi asks Pi Atelier before it runs", s3: "The policy decides from the mode and your rules",
+    s4: "If it asks: you see the exact diff or command", s5: "Pi runs it; edited files were checkpointed first",
+    run: "run", ask: "ask", refuse: "refuse",
+    a1: "messages (schema-checked)", a2: "JSON-RPC\nover stdio", a3: "approval request\n(token-signed)", a4: "chat\ncompletions", a5: "search\nqueries", a6: "MCP",
+  },
+  ja: {
+    vscode: "VS Code", webviews: "チャットと設定", "webviews-p": "React の Webview: 会話、ツールカード、承認ドック、差分の確認、モデルと MCP の設定",
+    host: "Pi Atelier の拡張機能ホスト", "host-1": "チャットのセッションとセッションツリー", "host-2": "承認の判定: モード、ルール、読み取り専用の確認",
+    "host-3": "チェックポイントと巻き戻し", "host-4": "モデル・MCP・Web 検索の設定(書き込み前に必ず差分)",
+    pi: "Pi <small>(RPC モード、改変なし)</small>", loop: "Pi のエージェントループ", "loop-p": "Pi の設定、セッション、拡張機能、スキル、プロンプトはそのまま動きます",
+    exts: "Pi に読み込む Pi Atelier の拡張", "exts-1": "ブリッジ: ツールの実行前に確認", "exts-2": "ガード: ツールの出力をコンテキストに収める", "exts-3": "web_search と web_fetch",
+    outside: "エディターの外", model: "あなたのモデル", "model-p": "llama.cpp、Ollama、LM Studio、vLLM、または Pi が使える任意のプロバイダー",
+    search: "検索プロバイダー", "search-p": "Brave、Tavily、Exa、セルフホストの SearXNG", mcp: "MCP サーバー", "mcp-p": "Pi に設定したサーバー",
+    flow: "ツール呼び出し 1 回の流れ",
+    s1: "モデルがツールの呼び出しを求める", s2: "Pi の中のブリッジが、実行前に Pi Atelier に問い合わせる", s3: "モードとルールから判定する",
+    s4: "確認する場合は、実際の差分やコマンドを見て決める", s5: "Pi が実行する。編集するファイルは先にチェックポイントへ",
+    run: "実行", ask: "確認", refuse: "拒否",
+    a1: "メッセージ(スキーマで検証)", a2: "JSON-RPC\n(標準入出力)", a3: "承認の問い合わせ\n(トークン署名)", a4: "チャット\n補完", a5: "検索\nクエリ", a6: "MCP",
+  },
+};
+const t = T[new URLSearchParams(location.search).get("lang") === "ja" ? "ja" : "en"];
+document.documentElement.lang = t === T.ja ? "ja" : "en";
+for (const el of document.querySelectorAll("[data-t]")) el.innerHTML = t[el.dataset.t];
+
+const svg = document.getElementById("arrows");
+const NS = "http://www.w3.org/2000/svg";
+const rect = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, cx: (r.left + r.right) / 2, cy: (r.top + r.bottom) / 2 }; };
+/** A horizontal arrow at height y from x1 to x2, with a label of one or two lines (\n) above it. */
+function arrow(x1, x2, y, text, both = false) {
+  const p = document.createElementNS(NS, "path");
+  p.setAttribute("d", `M${x1},${y} L${x2},${y}`);
+  p.setAttribute("stroke", "#a9addb"); p.setAttribute("stroke-width", "1.6"); p.setAttribute("fill", "none");
+  p.setAttribute("marker-end", "url(#head)"); if (both) p.setAttribute("marker-start", "url(#head)");
+  svg.appendChild(p);
+  const lines = text.split("\n");
+  lines.forEach((line, i) => {
+    const tx = document.createElementNS(NS, "text");
+    tx.setAttribute("class", "label"); tx.setAttribute("text-anchor", "middle");
+    tx.setAttribute("x", (x1 + x2) / 2); tx.setAttribute("y", y - 8 - (lines.length - 1 - i) * 15);
+    tx.textContent = line; svg.appendChild(tx);
+  });
+}
+/** The middle of the vertical overlap of two boxes. */
+const overlap = (a, b) => (Math.max(a.t, b.t) + Math.min(a.b, b.b)) / 2;
+const h = rect("host"), l = rect("loop"), e = rect("exts"), m = rect("model"), s = rect("search"), c = rect("mcp");
+const vs = rect("vscode"), pi = rect("pi"), out = rect("outside");
+const gap = 3;
+const approvalY = overlap(e, h) + 26;
+arrow(e.l - gap, vs.r + gap, approvalY, t.a3);
+arrow(vs.r + gap, pi.l - gap, approvalY - 74, t.a2, true);
+arrow(l.r + gap, out.l - gap, overlap(l, m) + 10, t.a4);
+arrow(e.r + gap, out.l - gap, overlap(e, s) + 10, t.a5);
+arrow(pi.r + gap, out.l - gap, c.cy + 10, t.a6);
+document.body.dataset.ready = "1";
+</script>
+</body>
+</html>

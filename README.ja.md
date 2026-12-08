@@ -1,6 +1,28 @@
-# Pi Atelier
+<p align="center">
+  <img src="media/icon.png" width="112" alt="">
+</p>
 
-[English](README.md) | **日本語**
+<h1 align="center">Pi Atelier</h1>
+
+<p align="center">
+  <b><a href="https://pi.dev">Pi コーディングエージェント</a>を VS Code で使うためのチャット拡張機能</b><br>
+  差分承認 · チェックポイントと巻き戻し · ローカルモデル · Web 検索 · MCP
+</p>
+
+<p align="center">
+  <a href="https://github.com/akahire6/pi-atelier/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/akahire6/pi-atelier/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="VS Code 1.100 or newer" src="https://img.shields.io/badge/VS_Code-1.100%2B-2f80ed">
+  <img alt="Pi 1.0.2 or newer" src="https://img.shields.io/badge/Pi-1.0.2%2B-5b5fd6">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-34c38f"></a>
+  <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-34c38f">
+  <img alt="Preview" src="https://img.shields.io/badge/status-preview-f2a33a">
+</p>
+
+<p align="center"><a href="README.md">English</a> · <b>日本語</b></p>
+
+<p align="center">
+  <img src="media/readme/hero.ja.png" width="100%" alt="Pi Atelier の 3 つの画面。日本語で回答するチャット、差分で承認を待つ編集、ローカルサーバーを検出したモデル設定">
+</p>
 
 [Pi コーディングエージェント](https://pi.dev)を VS Code で使うためのチャット拡張機能です。Pi を RPC モードで
 起動し、エディターならではの機能を加えます。ファイルを書き込む前の差分承認、チェックポイントと巻き戻し、
@@ -17,11 +39,50 @@ Pi が使えるモデルならどれでも動きます。
 > Pi Atelier は独立したプロジェクトで、Pi の作者が作ったもの、推奨しているもの、サポートしているものではありません。
 > コードの大部分は AI エージェントが書きました([どう作られたか](#どう作られたか) を参照)。
 
-![サイドバーのチャット。日本語の回答、コードブロック、表](media/screenshots/chat-japanese.ja.png)
+## 主な機能
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="media/readme/feature-plan.ja.png" alt="プランモードのプランカード。番号付きのプランと、「実行(確認あり)」「実行(編集のみ自動)」「プランを続ける」のボタン"><br>
+      <b>計画してから実行。</b> Pi は読み取り専用のツールで調べ、番号付きのプランを提案します。「確認あり」か「編集のみ
+      自動」で実行するか、修正を頼むか、プランを続けるかを選べます。
+    </td>
+    <td width="50%" valign="top">
+      <img src="media/readme/feature-incognito.ja.png" alt="何を残さないかを説明する、空のシークレット チャットのタブ"><br>
+      <b>シークレット チャット。</b> セッションファイルも、ディスク上のチェックポイントも、ログも残しません。
+      会話はタブを閉じると終わります。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="media/readme/feature-context.ja.png" alt="選択範囲とファイルを候補に出す @ メンションのポップアップと、ファイルを添付したメッセージ"><br>
+      <b>エディターのコンテキスト。</b> <code>@</code> でファイルや選択範囲を添付できます。メッセージごとに、
+      モデルに何を送ったか、何トークンかかったかが見えます。
+    </td>
+    <td width="50%" valign="top">
+      <img src="media/readme/feature-permissions.ja.png" alt="権限タブ。既定の承認モード、保存した許可・拒否ルール、常に確認するパス"><br>
+      <b>読めるルール。</b> 既定のモード、保存した許可と拒否のルール、常に確認するパスを 1 か所で確認・削除
+      できます。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="media/readme/feature-mcp.ja.png" alt="MCP タブ。サーバーの状態、ツールのモデルへの見せ方、リクエストごとのコスト"><br>
+      <b>MCP の取り込みと確認。</b> Claude Code、Cursor、VS Code などからサーバーを取り込み、状態を確かめ、
+      ツールをモデルにどう見せるかを選べます。
+    </td>
+    <td width="50%" valign="top">
+      <img src="media/readme/feature-japanese.ja.png" alt="日本語のチャット。質問、短い思考メモ、コードブロック付きの回答"><br>
+      <b>日本語と英語。</b> 画面はすべて両方の言語に対応し、日本語の文章に合った組版にしています。
+    </td>
+  </tr>
+</table>
 
 ## 目次
 
 - [できること](#できること)
+- [仕組み](#仕組み)
 - [必要なもの](#必要なもの)
 - [インストール](#インストール)
 - [ローカルモデルで始める](#ローカルモデルで始める)
@@ -63,6 +124,17 @@ Pi が使えるモデルならどれでも動きます。
   GitHub Copilot CLI・Cline からのインポート。
 - **Pi 拡張機能もそのまま動きます**。拡張機能のダイアログ・通知・ステータス・ウィジェットはチャット内に表示されます。
 - 英語と日本語の UI。
+
+## 仕組み
+
+<p align="center">
+  <img src="media/readme/architecture.ja.png" width="100%" alt="構成図。VS Code の中の Pi Atelier(Webview と拡張機能ホスト)は、改変していない Pi と JSON-RPC で通信する。Pi に読み込んだブリッジが、ツールの実行前に拡張機能の承認判定に問い合わせる。Pi はモデル、検索プロバイダー、MCP サーバーとつながる。下段は、ツール呼び出し 1 回の 5 つの段階(モデルの要求から、実行・確認・拒否の判定、編集前のチェックポイントまで)。">
+</p>
+
+Pi Atelier は Pi を RPC モードで起動し、標準入出力で通信します。Pi 本体には手を加えていません。Pi に読み込む
+小さな拡張が、ツールの実行前に拡張機能へ問い合わせ(ブリッジ)、ツールの出力をモデルのコンテキストに収め
+(ガード)、`web_search` と `web_fetch` を加えます。詳しくは [docs/architecture.md](docs/architecture.md)
+(英語)を参照してください。
 
 ## 必要なもの
 
@@ -371,6 +443,9 @@ Pi は MCP に標準で対応しています。Pi Atelier はその設定(`~/.pi
 設定はすべて設定エディターの **Pi Atelier** にあります。モデル・MCP サーバー・Web 検索のキー・権限のルールなど
 構造のある設定は、**Pi Atelier: 設定を開く** で開く画面で扱います。
 
+<details>
+<summary><b>すべての設定</b>(選ぶと開きます)</summary>
+
 <!-- generated:settings -->
 
 **チャット**
@@ -445,6 +520,8 @@ Pi は MCP に標準で対応しています。Pi Atelier はその設定(`~/.pi
 † マシン単位の設定: ユーザー設定(またはリモートの設定)からのみ読み込み、ワークスペースの設定は無視します。
 
 <!-- /generated:settings -->
+
+</details>
 
 ## キーボードショートカット
 

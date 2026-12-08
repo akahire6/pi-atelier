@@ -162,6 +162,9 @@ source.
 - `vsce` rejects images that are not HTTPS after this rewriting, and SVG images other than badges from trusted
   hosts. Keep README images as PNG in `media/`, referenced with relative paths.
 - In README and CHANGELOG text, `#` followed by a number after a space becomes a link to that issue of the repository.
+- The README art in `media/readme/` (the hero composite, the highlight cards and the architecture diagram, in English
+  and Japanese) comes from the HTML pages in `media/src/readme/`, rendered by `node scripts/screenshots.mjs art` from
+  the screenshots; run it after the screenshots change. Like the screenshots, it is not part of the VSIX.
 - The screenshots and the icon come from `node scripts/screenshots.mjs`, which renders the webview state galleries
   (`src/webview/harness/gallery.html`, `src/webview/settings/harness/gallery.html`) and `media/src/icon.svg` with
   Playwright's Chromium (install it with `npx playwright install chromium`, or set `PIA_CHROMIUM` to a Chromium
