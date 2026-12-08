@@ -1,16 +1,59 @@
 # Keeps the workflow actions (and the npm lockfile) current. Actions are pinned to commit SHAs with the version in a
 # comment (security audit 2026-12-03, C-6); Dependabot updates the SHA and the comment together.
+#
+# Version updates wait a week after a release (two for a new major version), so a compromised or broken release has
+# time to be noticed and pulled before it reaches a pull request here. Security updates do not wait.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    groups:
+      # Packages whose code ships in the VSIX (THIRD_PARTY_NOTICES.md), and the grammar and theme metadata the notices
+      # are generated from. A pull request for this group needs `npm run notices` on its branch (CI fails until then);
+      # check the new versions' licenses and, for a Shiki update, that tm-grammars and tm-themes match the versions
+      # that Shiki release was built from (docs/RELEASING.md, section 7).
+      bundled:
+        patterns:
+          - "@base-ui/react"
+          - "@floating-ui/dom"
+          - "@mozilla/readability"
+          - "@vscode/codicons"
+          - "@vscode/l10n"
+          - anser
+          - diff
+          - esbuild
+          - jsonc-parser
+          - katex
+          - linkedom
+          - marked
+          - marked-cjk-friendly
+          - partial-json
+          - react
+          - react-dom
+          - remend
+          - shiki
+          - tm-grammars
+          - tm-themes
+          - turndown
+          - vite
+          - zustand
+        update-types: [minor, patch]
+      # Everything else: type checking, linting, tests and packaging. None of it ships.
+      tooling:
+        patterns: ["*"]
+        update-types: [minor, patch]
     ignore:
       # Pinned on purpose to the lowest Pi version Pi Atelier supports; newer Pi versions are tested by the nightly
       # Pi compatibility workflow (scripts/pi-compat.mjs).
