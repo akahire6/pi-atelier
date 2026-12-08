@@ -7,9 +7,15 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { type BlobHash, CHECKPOINT_LIMITS } from "@shared/checkpoint";
 
+/** What `FileOps.read` found: the bytes, nothing (no such file), or only the hash of a file over the size limit. */
+export type FileRead = Buffer | null | { tooLarge: true; hash: BlobHash };
+
 export interface FileOps {
-  /** File bytes, or null when the file does not exist. Other failures throw. */
-  read(abs: string): Promise<Buffer | null>;
+  /**
+   * File bytes, or null when the file does not exist. A file larger than `maxBytes` is hashed without being kept.
+   * Anything that is not a regular file (a device, a pipe, a folder) and other failures throw.
+   */
+  read(abs: string, maxBytes?: number): Promise<FileRead>;
   /** Size of a regular file, or null when there is none (missing, or a directory). */
   size(abs: string): Promise<number | null>;
   /** Writes the bytes, creating parent folders. An existing file keeps its permissions. */
@@ -29,6 +35,23 @@ function isMissing(error: unknown): boolean {
   return code === "ENOENT" || code === "ENOTDIR";
 }
 
+/** Chunk size for hashing a file that is too large to keep. */
+const HASH_CHUNK_BYTES = 1024 * 1024;
+
+/** The SHA-256 of the first `size` bytes, read in chunks (a file too large to keep in memory). */
+async function hashHandle(handle: fs.FileHandle, size: number): Promise<BlobHash> {
+  const hash = createHash("sha256");
+  const chunk = Buffer.alloc(Math.min(HASH_CHUNK_BYTES, Math.max(1, size)));
+  let position = 0;
+  while (position < size) {
+    const { bytesRead } = await handle.read(chunk, 0, Math.min(chunk.length, size - position), position);
+    if (bytesRead === 0) break;
+    hash.update(chunk.subarray(0, bytesRead));
+    position += bytesRead;
+  }
+  return hash.digest("hex");
+}
+
 /** Folders a write to `abs` would create: its missing ancestors, nearest first (at most `max`). */
 export async function missingParents(ops: FileOps, abs: string, max = 32): Promise<string[]> {
   const missing: string[] = [];
@@ -43,12 +66,31 @@ export async function missingParents(ops: FileOps, abs: string, max = 32): Promi
 }
 
 export const nodeFileOps: FileOps = {
-  async read(abs) {
+  async read(abs, maxBytes = Number.POSITIVE_INFINITY) {
+    // Non-blocking open: a named pipe must not wait for a writer before `stat` can refuse it.
+    const nonBlocking = process.platform === "win32" ? 0 : constants.O_NONBLOCK;
+    let handle: fs.FileHandle;
     try {
-      return await fs.readFile(abs);
+      handle = await fs.open(abs, constants.O_RDONLY | nonBlocking);
     } catch (error) {
       if (isMissing(error)) return null;
       throw error;
+    }
+    try {
+      // Only regular files, within the limit: a device or a pipe could feed bytes without end.
+      const stat = await handle.stat();
+      if (!stat.isFile()) throw new Error(`${abs} is not a regular file`);
+      if (stat.size > maxBytes) return { tooLarge: true, hash: await hashHandle(handle, stat.size) };
+      const data = Buffer.alloc(stat.size);
+      let read = 0;
+      while (read < stat.size) {
+        const { bytesRead } = await handle.read(data, read, stat.size - read, read);
+        if (bytesRead === 0) break;
+        read += bytesRead;
+      }
+      return read === stat.size ? data : data.subarray(0, read);
+    } finally {
+      await handle.close();
     }
   },
   async size(abs) {
@@ -187,13 +229,14 @@ export async function snapshotFile(
   abs: string,
   maxBytes: number = CHECKPOINT_LIMITS.maxFileBytes,
 ): Promise<FileSnapshot> {
-  let data: Buffer | null;
+  let data: FileRead;
   try {
-    data = await ops.read(abs);
+    data = await ops.read(abs, maxBytes);
   } catch (error) {
     return { kind: "unreadable", error: error instanceof Error ? error.message : String(error) };
   }
   if (data === null) return { kind: "absent" };
+  if (!Buffer.isBuffer(data)) return { kind: "tooLarge", hash: data.hash };
   const hash = sha256(data);
   if (data.length > maxBytes) return { kind: "tooLarge", hash };
   if (isBinary(data)) return { kind: "binary", hash };
