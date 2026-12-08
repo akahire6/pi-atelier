@@ -451,7 +451,6 @@ export function EditorBox({ canSend, actions }: EditorBoxProps) {
         aria-label={l10n.t("Message")}
         // An editable combobox: the `@` and `/` suggestions pop up from the text field, which keeps the focus.
         role="combobox"
-        aria-multiline
         aria-expanded={popup !== null}
         aria-haspopup="listbox"
         aria-autocomplete="list"
