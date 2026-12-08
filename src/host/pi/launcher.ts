@@ -1,6 +1,8 @@
 // `PiLauncher`: locate Pi, build its command line and environment, start it, and hand back a connection once
 // it answers `get_state` (core.md 3.3, 10).
 
+import { execFile } from "node:child_process";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -109,6 +111,84 @@ export function redactArgs(args: readonly string[]): string[] {
 
 /** Text for the log with credentials hidden (security audit B-13). Lives in src/host/logText.ts. */
 export { redactSecrets } from "../logText";
+
+// ---------------------------------------------------------------------------------------------------------
+// Extension paths
+// ---------------------------------------------------------------------------------------------------------
+
+/**
+ * Unicode spaces that Pi replaces with an ASCII space in an `-e` path before loading it (Pi 1.0.2,
+ * `normalizePath(…, { normalizeUnicodeSpaces })` in dist/utils/paths.js). A path with one of them names a file that
+ * does not exist, and Pi cannot start: for example a Windows user name with a full-width space.
+ */
+const PI_REWRITTEN_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/;
+
+export function hasPiRewrittenSpace(text: string): boolean {
+  return PI_REWRITTEN_SPACES.test(text);
+}
+
+/** Pi cannot load a bundled extension from where VS Code keeps it (`hasPiRewrittenSpace`, no short form). */
+export class ExtensionPathError extends PiLaunchError {
+  constructor(readonly extensionDir: string) {
+    super(
+      "spawn",
+      `Pi cannot load Pi Atelier's extensions from ${extensionDir}: the path has a non-ASCII space (for example a ` +
+        "full-width space in the user name), and Pi changes it to an ASCII space before loading the file. Start VS " +
+        "Code with --user-data-dir set to a folder whose path has no such space.",
+    );
+    this.name = "ExtensionPathError";
+  }
+}
+
+/**
+ * The `-e` arguments for the bundled extensions. Pi turns Unicode spaces into ASCII spaces in an extension's path,
+ * after resolving it to an absolute path, so neither `~/…` nor a relative path avoids them (checked with Pi 1.0.2).
+ * On Windows the 8.3 short form of the path (`C:\Users\YAMADA~1\…`) has none, when the volume keeps short names;
+ * `shortPath` returns it, checked to be the same file. Otherwise this throws ExtensionPathError, which the chat shows.
+ */
+export async function piExtensionArguments(
+  files: readonly string[],
+  options: { platform: NodeJS.Platform; shortPath?: ((file: string) => Promise<string | undefined>) | undefined },
+): Promise<string[]> {
+  const out: string[] = [];
+  for (const file of files) {
+    if (!hasPiRewrittenSpace(file)) {
+      out.push(file);
+      continue;
+    }
+    const short = options.platform === "win32" ? await options.shortPath?.(file).catch(() => undefined) : undefined;
+    if (short === undefined || hasPiRewrittenSpace(short)) {
+      throw new ExtensionPathError(options.platform === "win32" ? path.win32.dirname(file) : path.posix.dirname(file));
+    }
+    out.push(short);
+  }
+  return out;
+}
+
+/**
+ * The 8.3 short form of an existing Windows path (`for %I in (…) do echo %~sI`), only when it names the same file.
+ * Undefined when the volume has no short names or anything fails.
+ */
+export async function windowsShortPath(file: string): Promise<string | undefined> {
+  if (/["%^&|<>\r\n]/.test(file)) return undefined;
+  const shell = path.win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "cmd.exe");
+  const output = await new Promise<string | undefined>((resolve) => {
+    execFile(
+      shell,
+      ["/d", "/s", "/c", `"for %I in ("${file}") do @echo %~sI"`],
+      { windowsVerbatimArguments: true, windowsHide: true, timeout: 5_000, encoding: "utf8" },
+      (error, stdout) => resolve(error ? undefined : stdout),
+    );
+  });
+  const short = output?.trim().split(/\r?\n/)[0];
+  if (!short || !/^[A-Za-z]:\\/.test(short) || short === file) return undefined;
+  try {
+    const [a, b] = await Promise.all([fs.promises.stat(short), fs.promises.stat(file)]);
+    return a.dev === b.dev && a.ino === b.ino && a.isFile() ? short : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 // ---------------------------------------------------------------------------------------------------------
 // Environment
@@ -283,6 +363,8 @@ export interface LauncherInternals {
   maxRecordBytes?: number;
   /** Replaces the built-in list of known install directories. */
   knownDirs?: () => Promise<string[]>;
+  /** The 8.3 short form of a Windows path (`windowsShortPath`); for extension paths Pi would rewrite. */
+  shortPath?: (file: string) => Promise<string | undefined>;
 }
 
 export type LauncherDeps = Parameters<CreatePiLauncher>[0];
@@ -296,6 +378,7 @@ export function defaultLauncherInternals(): LauncherInternals {
     loadShellEnv: (logger) =>
       captureLoginShellEnv({ platform, env: process.env, timeoutMs: SHELL_ENV_TIMEOUT_MS, logger }),
     spawn: (command, args, options) => spawnPiProcess(command, args, { ...options, platform }),
+    ...(platform === "win32" ? { shortPath: windowsShortPath } : {}),
     startupTimeoutMs: 30_000,
     versionTimeoutMs: 15_000,
     shutdown: {},
@@ -364,9 +447,6 @@ class Launcher implements PiLauncher {
     }
 
     const settings = this.settings();
-    const args = buildPiArgs(options, settings.extraArgs, (arg, why) =>
-      logger.warn(`Ignoring the Pi argument "${arg}": it ${why}`),
-    );
     // The chat's Pi runs the model's shell commands: its git gets the hardening last, over every layer.
     const env = hardenGitEnvironment(
       mergeEnvironment({
@@ -378,6 +458,18 @@ class Launcher implements PiLauncher {
         appendPath: this.shebangPath(located.binary.path),
       }),
       this.internals.platform,
+    );
+    // Pi rewrites Unicode spaces in `-e` paths (audit 2026-12-08, M5): use a form without them, or say why not.
+    const extensions = await piExtensionArguments(options.extensions, {
+      platform: this.internals.platform,
+      shortPath: this.internals.shortPath,
+    });
+    extensions.forEach((arg, i) => {
+      const original = options.extensions[i];
+      if (arg !== original) logger.info(`Passing ${original} to Pi as ${arg}: its path has a non-ASCII space`);
+    });
+    const args = buildPiArgs({ ...options, extensions }, settings.extraArgs, (arg, why) =>
+      logger.warn(`Ignoring the Pi argument "${arg}": it ${why}`),
     );
     const fullArgs = [...located.command.prefixArgs, ...args];
     logger.info(

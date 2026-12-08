@@ -778,6 +778,7 @@
   "Pi Atelier's web tools stay off while it is installed.": "それがインストールされている間、Pi Atelier の Web ツールは無効のままです。",
   "Pi cannot get the API key: {0} is not set in Pi's environment.": "Pi が API キーを取得できません: Pi の環境変数に {0} が設定されていません。",
   "Pi cannot get the API key: the apiKey command in models.json failed.": "Pi が API キーを取得できません: models.json の apiKey のコマンドが失敗しました。",
+  "Pi cannot load Pi Atelier's extensions from {0}: the path has a non-ASCII space (such as a full-width space in the user name), which Pi changes to an ASCII space. Start VS Code with --user-data-dir set to a folder whose path has no such space.": "Pi は {0} から Pi Atelier の拡張機能を読み込めません。このパスには ASCII 以外の空白(ユーザー名の全角スペースなど)が含まれており、Pi はそれを ASCII の空白に置き換えてしまいます。そのような空白を含まないフォルダを --user-data-dir に指定して VS Code を起動してください。",
   "Pi cannot open this session because its folder {0} no longer exists.": "フォルダー {0} が存在しないため、Pi はこのセッションを開けません。",
   "Pi connects to these servers itself. User servers are in:": "Pi はこれらのサーバーに自分で接続します。ユーザー単位のサーバーの設定ファイル:",
   "Pi does not expand variables in {0}.": "Pi は {0} の中の変数を展開しません。",

@@ -13,11 +13,13 @@ import { createCheckpointService } from "./checkpoint";
 import { createConfigReaders, onDidChangeConfig, setPiPath, setUiPref } from "./config";
 import { createVscodeIdeContext } from "./ide/vscodeIde";
 import { createLogger } from "./log";
+import { showWarningMessage } from "./notifications";
 import { createPiLauncher } from "./pi";
 import { composeLaunchEnv } from "./pi/launchEnv";
+import { ExtensionPathError } from "./pi/launcher";
 import { piReadRoots } from "./pi/readRoots";
 import { createSecretsHandoff } from "./pi/secretsFile";
-import type { ChatSession, KeyValueStore, LaunchEnvOptions } from "./ports";
+import type { ChatSession, KeyValueStore, LaunchEnvOptions, PiLauncher } from "./ports";
 import { resolveAgentDir } from "./services/agentDir";
 import { activateMcpServices } from "./services/mcp/vscode";
 import { activateModelServices } from "./services/models/vscode";
@@ -317,13 +319,35 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     },
   });
 
+  // Pi cannot load the bundled extensions from a folder whose path has a non-ASCII space (audit 2026-12-08, M5). The
+  // chat shows the launcher's explanation; the first time, a notification also says it in the user's language.
+  let extensionPathNoticeShown = false;
+  const sessionLauncher: PiLauncher = {
+    locate: () => launcher.locate(),
+    invalidate: () => launcher.invalidate(),
+    cliEnvironment: () => launcher.cliEnvironment(),
+    launch: (options) =>
+      launcher.launch(options).catch((error: unknown) => {
+        if (error instanceof ExtensionPathError && !extensionPathNoticeShown) {
+          extensionPathNoticeShown = true;
+          void showWarningMessage(
+            vscode.l10n.t(
+              "Pi cannot load Pi Atelier's extensions from {0}: the path has a non-ASCII space (such as a full-width space in the user name), which Pi changes to an ASCII space. Start VS Code with --user-data-dir set to a folder whose path has no such space.",
+              error.extensionDir,
+            ),
+          );
+        }
+        throw error;
+      }),
+  };
+
   const factory = createChatSessionFactory({
     getLaunchEnv,
     handOffSecrets: (env) => secretsHandoff.handOff(env),
     incognitoFolders,
     checkpoints,
     ide,
-    launcher,
+    launcher: sessionLauncher,
     createBridge: createHostBridge,
     actions: host.actions,
     logger: log,

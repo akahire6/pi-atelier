@@ -878,6 +878,7 @@
   "Pi Atelier's web tools stay off while it is installed.": "Pi Atelier's web tools stay off while it is installed.",
   "Pi cannot get the API key: {0} is not set in Pi's environment.": "Pi cannot get the API key: {0} is not set in Pi's environment.",
   "Pi cannot get the API key: the apiKey command in models.json failed.": "Pi cannot get the API key: the apiKey command in models.json failed.",
+  "Pi cannot load Pi Atelier's extensions from {0}: the path has a non-ASCII space (such as a full-width space in the user name), which Pi changes to an ASCII space. Start VS Code with --user-data-dir set to a folder whose path has no such space.": "Pi cannot load Pi Atelier's extensions from {0}: the path has a non-ASCII space (such as a full-width space in the user name), which Pi changes to an ASCII space. Start VS Code with --user-data-dir set to a folder whose path has no such space.",
   "Pi cannot open this session because its folder {0} no longer exists.": "Pi cannot open this session because its folder {0} no longer exists.",
   "Pi connects to these servers itself. User servers are in:": "Pi connects to these servers itself. User servers are in:",
   "Pi does not expand variables in {0}.": "Pi does not expand variables in {0}.",

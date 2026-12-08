@@ -7,11 +7,14 @@ import { type PiConnection, PiConnectionClosedError, type PiExitInfo, type PiLau
 import {
   buildPiArgs,
   createPiLauncherWith,
+  ExtensionPathError,
   filterExtraArgs,
   hardenGitEnvironment,
+  hasPiRewrittenSpace,
   isNoModelMessage,
   mergeEnvironment,
   PiLaunchError,
+  piExtensionArguments,
   redactArgs,
   redactSecrets,
 } from "./launcher";
@@ -206,6 +209,39 @@ describe("PATH for Pi (audit 2026-12-08, S-3)", () => {
   });
 });
 
+describe("extension paths with Unicode spaces (Pi rewrites them to ASCII spaces, audit M5)", () => {
+  const IDEOGRAPHIC_SPACE = String.fromCharCode(0x3000);
+  const NBSP = String.fromCharCode(0xa0);
+  const winFile = `C:\\Users\\Yamada${IDEOGRAPHIC_SPACE}Taro\\AppData\\Roaming\\Code\\x\\bridge.mjs`;
+
+  it("tells which paths Pi would rewrite", () => {
+    expect(hasPiRewrittenSpace(winFile)).toBe(true);
+    expect(hasPiRewrittenSpace(`a${NBSP}b`)).toBe(true);
+    expect(hasPiRewrittenSpace("C:\\Program Files\\x")).toBe(false);
+  });
+
+  it("passes ordinary paths as they are, and a Windows path in its 8.3 short form", async () => {
+    expect(await piExtensionArguments(["/a b/bridge.mjs"], { platform: "darwin" })).toEqual(["/a b/bridge.mjs"]);
+    const shortPath = async () => "C:\\Users\\YAMADA~1\\AppData\\Roaming\\Code\\x\\bridge.mjs";
+    expect(await piExtensionArguments([winFile, "C:\\ok.mjs"], { platform: "win32", shortPath })).toEqual([
+      "C:\\Users\\YAMADA~1\\AppData\\Roaming\\Code\\x\\bridge.mjs",
+      "C:\\ok.mjs",
+    ]);
+  });
+
+  it("explains the cause when no form avoids the space", async () => {
+    const posix = `/Users/Yamada${IDEOGRAPHIC_SPACE}Taro/x/bridge.mjs`;
+    await expect(piExtensionArguments([posix], { platform: "darwin" })).rejects.toBeInstanceOf(ExtensionPathError);
+    for (const shortPath of [async () => undefined, async () => winFile, async () => Promise.reject(new Error("x"))]) {
+      const error = await piExtensionArguments([winFile], { platform: "win32", shortPath }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ExtensionPathError);
+      expect(error).toBeInstanceOf(PiLaunchError);
+      expect((error as ExtensionPathError).message).toMatch(/non-ASCII space/);
+      expect((error as ExtensionPathError).extensionDir).toBe(winFile.slice(0, winFile.lastIndexOf("\\")));
+    }
+  });
+});
+
 describe("environment()", () => {
   it("is what Pi gets (login shell, then the setting), also while no Pi binary is found", async () => {
     const launcher = createPiLauncherWith(
@@ -383,6 +419,17 @@ posixDescribe("launcher with the fake Pi", () => {
     expect(await launcher.locate()).toMatchObject({ ok: false, failure: { reason: "notExecutable", path: binary } });
     fakePiBinary(); // installed later, without a settings change
     expect(await launcher.locate()).toMatchObject({ ok: true, binary: { path: binary } });
+  });
+
+  it("does not start Pi with an extension path Pi would rewrite, and says why", async () => {
+    const space = String.fromCharCode(0x3000);
+    const { launcher } = setup({});
+    const failure = await launcher
+      .launch({ cwd: root, extensions: [path.join(root, `data${space}dir`, "bridge.mjs")], trust: "ask" })
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ExtensionPathError);
+    expect((failure as PiLaunchError).reason).toBe("spawn");
+    expect((failure as PiLaunchError).message).toContain(`data${space}dir`);
   });
 
   it("starts Pi with the right arguments and environment", async () => {
