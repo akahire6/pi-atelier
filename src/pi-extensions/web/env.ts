@@ -80,13 +80,16 @@ function parseExtras(raw: string | undefined): Pick<WebEnvironment, "enabled" | 
   if (typeof parsed !== "object" || parsed === null) return extras;
   const obj = parsed as Record<string, unknown>;
   if (obj.enabled === false) extras.enabled = false;
-  // Base URL overrides exist for the tests' fake servers; the published build has none (security audit C-7).
-  if (!(typeof PIA_TEST_HOOKS === "undefined" || PIA_TEST_HOOKS)) return extras;
-  const endpoints = obj.endpoints;
-  if (typeof endpoints === "object" && endpoints !== null) {
-    for (const id of KEYED_PROVIDERS) {
-      const base = httpBase((endpoints as Record<string, unknown>)[id]);
-      if (base) extras.endpoints[id] = base;
+  // Base URL overrides exist for the tests' fake servers; the published build has none (security audit C-7). Keep
+  // them inside this block: esbuild drops it from the production build, while code after an early return stayed in
+  // the bundle, unreachable (scripts/check-vsix.mjs checks).
+  if (typeof PIA_TEST_HOOKS === "undefined" || PIA_TEST_HOOKS) {
+    const endpoints = obj.endpoints;
+    if (typeof endpoints === "object" && endpoints !== null) {
+      for (const id of KEYED_PROVIDERS) {
+        const base = httpBase((endpoints as Record<string, unknown>)[id]);
+        if (base) extras.endpoints[id] = base;
+      }
     }
   }
   return extras;
