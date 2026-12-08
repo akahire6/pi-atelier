@@ -7,14 +7,14 @@ import path from "node:path";
 import { NS, PRODUCT_NAME } from "@shared/identity";
 import type { SettingsTab } from "@shared/protocol/intents";
 import * as vscode from "vscode";
-import { createHostActions } from "./actions";
+import { createHostActions, PI_INSTALL_URL } from "./actions";
 import { createHostBridge } from "./bridge";
 import { createCheckpointService } from "./checkpoint";
 import { createConfigReaders, onDidChangeConfig, setPiPath, setUiPref } from "./config";
 import { createVscodeIdeContext } from "./ide/vscodeIde";
 import { createLogger } from "./log";
-import { showWarningMessage } from "./notifications";
-import { createPiLauncher } from "./pi";
+import { showInformationMessage, showWarningMessage } from "./notifications";
+import { createPiLauncher, RECOMMENDED_PI_VERSION, shouldRecommendPiUpdate } from "./pi";
 import { composeLaunchEnv } from "./pi/launchEnv";
 import { ExtensionPathError } from "./pi/launcher";
 import { piReadRoots } from "./pi/readRoots";
@@ -117,13 +117,33 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     await refreshPiEnv();
     readRoots = piReadRoots(agentDir(), await launcher.cliEnvironment().catch(() => undefined));
   };
+  // Pi before 1.8.0 pins dependencies with published advisories: say so once per Pi version, without blocking.
+  const PI_UPDATE_NOTICE_KEY = `${NS}.piUpdateRecommendedFor`;
+  const recommendPiUpdate = (version: string) => {
+    if (!shouldRecommendPiUpdate(version, context.globalState.get<string>(PI_UPDATE_NOTICE_KEY))) return;
+    void context.globalState.update(PI_UPDATE_NOTICE_KEY, version);
+    log.info(`Pi ${version} is older than ${RECOMMENDED_PI_VERSION}; recommending an update`);
+    const howTo = vscode.l10n.t("How to Update");
+    void showInformationMessage(
+      vscode.l10n.t(
+        "Pi {0} works with Pi Atelier, but versions before {1} depend on packages with known security advisories. Updating Pi is recommended.",
+        version,
+        RECOMMENDED_PI_VERSION,
+      ),
+      howTo,
+    ).then((choice) => {
+      if (choice === howTo) void vscode.env.openExternal(vscode.Uri.parse(PI_INSTALL_URL, true));
+    });
+  };
   const detectPi = () => {
     void refreshReadRoots();
     void launcher.locate().then(
       (located) => {
         hub?.setContext(CONTEXT_KEYS.piFound, located.ok);
-        if (located.ok) log.info(`Pi ${located.binary.version} at ${located.binary.path} (${located.binary.source})`);
-        else log.warn(`Pi was not found or cannot be used: ${located.failure.reason}`);
+        if (located.ok) {
+          log.info(`Pi ${located.binary.version} at ${located.binary.path} (${located.binary.source})`);
+          recommendPiUpdate(located.binary.version);
+        } else log.warn(`Pi was not found or cannot be used: ${located.failure.reason}`);
       },
       (err: unknown) => log.error(`looking for Pi failed: ${err instanceof Error ? err.message : String(err)}`),
     );

@@ -13,7 +13,9 @@ import {
   parsePs1Shim,
   parseVersion,
   pathDirectories,
+  RECOMMENDED_PI_VERSION,
   resolveCommand,
+  shouldRecommendPiUpdate,
   splitPathList,
   type Version,
 } from "./locator";
@@ -63,6 +65,16 @@ describe("version parsing and comparison", () => {
     expect(isAtLeast("0.99.0", "1.0.0")).toBe(false);
     expect(isAtLeast("1.0.0-rc.1", "1.0.0")).toBe(false);
     expect(isAtLeast("garbage", "1.0.0")).toBe(false);
+  });
+
+  it("recommends an update once per Pi version before 1.8.0 (audit L-2)", () => {
+    expect(RECOMMENDED_PI_VERSION).toBe("1.8.0");
+    expect(shouldRecommendPiUpdate("1.0.2", undefined)).toBe(true);
+    expect(shouldRecommendPiUpdate("1.7.9", "1.0.2")).toBe(true);
+    expect(shouldRecommendPiUpdate("1.0.2", "1.0.2")).toBe(false);
+    expect(shouldRecommendPiUpdate("1.8.0", undefined)).toBe(false);
+    expect(shouldRecommendPiUpdate("2.0.0", undefined)).toBe(false);
+    expect(shouldRecommendPiUpdate("garbage", undefined)).toBe(false);
   });
 });
 

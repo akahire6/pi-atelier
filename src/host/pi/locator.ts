@@ -79,6 +79,21 @@ export function isAtLeast(version: string, minimum: string): boolean {
   return compareVersions(v, m) >= 0;
 }
 
+/**
+ * Pi releases before this pin dependency versions with published security advisories (undici, cross-spawn); 1.8.0
+ * pins fixed ones. Older Pi still works (the minimum stays the pinned devDependency), but users are told once.
+ */
+export const RECOMMENDED_PI_VERSION = "1.8.0";
+
+/**
+ * Whether to recommend updating a Pi of `version`: it is older than RECOMMENDED_PI_VERSION and the recommendation
+ * was not shown for this version yet (`shownFor`).
+ */
+export function shouldRecommendPiUpdate(version: string, shownFor: string | undefined): boolean {
+  if (parseVersion(version) === undefined || isAtLeast(version, RECOMMENDED_PI_VERSION)) return false;
+  return shownFor !== version;
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Windows shims (pure, unit-tested; UNTESTED on a real Windows machine)
 // ---------------------------------------------------------------------------------------------------------
