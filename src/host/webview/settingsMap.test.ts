@@ -46,7 +46,8 @@ describe("readUiConfig", () => {
       enterWhileStreaming: "followUp",
       pinPrompt: false,
       renderMath: false,
-      renderMermaid: "onClick",
+      // Not a declared setting: a value in settings.json changes nothing.
+      renderMermaid: "off",
       maxContentWidth: 960,
       showTimestamps: true,
       showPerf: false,

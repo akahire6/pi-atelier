@@ -28,7 +28,6 @@ export const CONFIG_KEYS = {
   enterWhileStreaming: "chat.enterWhileStreaming",
   pinPrompt: "chat.pinPrompt",
   renderMath: "chat.renderMath",
-  renderMermaid: "chat.renderMermaid",
   maxContentWidth: "chat.maxContentWidth",
   showTimestamps: "chat.showTimestamps",
   newSessionShortcut: "chat.newSessionShortcut",
@@ -43,7 +42,6 @@ const DENSITIES = ["focus", "standard", "verbose"] as const;
 const THINKING_DISPLAYS = ["collapsed", "preview", "expanded"] as const;
 const SEND_KEYS = ["enter", "modEnter"] as const;
 const STREAMING_DELIVERIES = ["steer", "followUp"] as const;
-const MERMAID_MODES = ["off", "onClick", "auto"] as const;
 export const CHAT_LOCATIONS = ["secondary", "primary", "editor"] as const;
 export type ChatLocationPref = (typeof CHAT_LOCATIONS)[number];
 
@@ -72,7 +70,8 @@ export function readUiConfig(get: ConfigGet): UiConfig {
     enterWhileStreaming: oneOf(STREAMING_DELIVERIES, get(CONFIG_KEYS.enterWhileStreaming), d.enterWhileStreaming),
     pinPrompt: bool(get(CONFIG_KEYS.pinPrompt), d.pinPrompt),
     renderMath: bool(get(CONFIG_KEYS.renderMath), d.renderMath),
-    renderMermaid: oneOf(MERMAID_MODES, get(CONFIG_KEYS.renderMermaid), d.renderMermaid),
+    // Diagrams are not rendered: there is no setting for it (`renderMermaid` stays at the protocol's default).
+    renderMermaid: d.renderMermaid,
     maxContentWidth: number(get(CONFIG_KEYS.maxContentWidth), d.maxContentWidth, 0, 100_000),
     showPerf: bool(get(CONFIG_KEYS.showPerf), d.showPerf),
     meterThreshold: number(get(CONFIG_KEYS.meterThreshold), d.meterThreshold, 0, 100),
