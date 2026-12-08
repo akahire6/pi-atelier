@@ -2709,9 +2709,18 @@ function findReadOnly(args: readonly ShellWord[]): ShellRead[] | undefined {
   return (paths.length > 0 ? paths : ["."]).map((path) => ({ path }));
 }
 
-/** `jq` filters cannot write or run programs, but `env` / `$ENV` dump the environment and modules load files. */
+const JQ_UNSAFE = /\$ENV|\benv\b|\binput_filename\b|\bimport\b|\binclude\b|\$__prog_args/;
+
+/**
+ * `jq` filters cannot write or run programs, but `env` / `$ENV` dump the environment and modules load files. jq 1.6
+ * reads a variable as `$` then a name, with blanks and comments allowed between (`$ ENV`): the filter is also checked
+ * with those removed (security review 2026-12-08).
+ */
 function jqFilterIsSafe(args: readonly ShellWord[]): boolean {
-  return args.every((w) => !/\$ENV|\benv\b|\binput_filename\b|\bimport\b|\binclude\b|\$__prog_args/.test(w.value));
+  return args.every((w) => {
+    const joined = w.value.replace(/\$(?:\s|#[^\n]*(?:\n|$))+/g, () => "$");
+    return !JQ_UNSAFE.test(w.value) && !JQ_UNSAFE.test(joined);
+  });
 }
 
 /** `--version` only. Package managers are missing on purpose: `yarn --version` runs the repository's `yarnPath`. */

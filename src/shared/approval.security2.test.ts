@@ -303,3 +303,27 @@ describe("git diff with two folders reads them whole outside a work tree", () =>
     expect(bash(ctx, "git log . empty")).toBe("allow/readOnlyShell");
   });
 });
+
+describe("jq filters that name the environment with blanks after `$`", () => {
+  const ctx = onDisk({ "/ws/a.json": "{}" });
+
+  it("are not read-only", () => {
+    for (const command of [
+      "jq -n '$ENV'",
+      "jq -n '$ ENV'",
+      "jq -n '$\tENV.HOME'",
+      "jq -n '$\nENV'",
+      "jq -n '$ # note\nENV'",
+      "jq -n 'env'",
+      "jq -n '$ __prog_args'",
+    ]) {
+      expect({ command, d: bash(ctx, command) }).toEqual({ command, d: "ask/default" });
+    }
+  });
+
+  it("controls: ordinary filters and variables bound in the filter still read", () => {
+    expect(bash(ctx, "jq '.a' a.json")).toBe("allow/readOnlyShell");
+    expect(bash(ctx, "jq '.[] as $x | $x' a.json")).toBe("allow/readOnlyShell");
+    expect(bash(ctx, "jq '\"cost: $\" + (.n|tostring)' a.json")).toBe("allow/readOnlyShell");
+  });
+});
