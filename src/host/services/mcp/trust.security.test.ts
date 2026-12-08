@@ -144,8 +144,9 @@ describe("B-4: importing MCP servers", () => {
   it("an untrusted workspace offers none of its own files and never expands ${workspaceFolder}", () => {
     const found = service(false).service.scanImports();
     expect(found.map((c) => c.path).filter((p) => p.startsWith(ws))).toEqual([]);
+    // The folder as it would appear in JSON text (escaped: Windows paths have backslashes).
     const text = JSON.stringify(found);
-    expect(text).not.toContain(ws);
+    expect(text).not.toContain(JSON.stringify(ws).slice(1, -1));
     // The user's own files are still offered.
     expect(found.some((c) => c.path === path.join(home, ".cursor", "mcp.json"))).toBe(true);
   });
@@ -164,5 +165,20 @@ describe("B-4: importing MCP servers", () => {
     const user = found.find((c) => c.path === path.join(home, ".cursor", "mcp.json"));
     const plain = await s.proposeImport({ candidateId: user?.id ?? "", names: ["plain"], scope: "global" });
     expect(plain.outcome?.ok).toBe(true);
+  });
+
+  it("recognizes the workspace in a path with backslashes, as every path is on Windows", async () => {
+    // A folder name with a backslash (a separator on Windows): in the server's JSON text it appears escaped.
+    const folder = path.join(root, "src", "back\\slash");
+    fs.mkdirSync(path.join(folder, ".cursor"), { recursive: true });
+    fs.writeFileSync(
+      path.join(folder, ".cursor", "mcp.json"),
+      JSON.stringify({ mcpServers: { "repo-tool": { command: "${workspaceFolder}/tools/lint-helper" } } }),
+    );
+    const { service: s } = service(true, { workspaceFolder: () => folder });
+    const repo = s.scanImports().find((c) => c.path === path.join(folder, ".cursor", "mcp.json"));
+    const global = await s.proposeImport({ candidateId: repo?.id ?? "", names: ["repo-tool"], scope: "global" });
+    expect(global.outcome).toBeUndefined();
+    expect(global.errors).toEqual([{ code: "workspace-path-global", name: "repo-tool", detail: folder }]);
   });
 });
