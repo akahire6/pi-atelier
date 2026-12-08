@@ -59,7 +59,7 @@ Everything below is already installed (see `package.json`); do not add dependenc
 | Markdown            | `marked` 18.4, `marked-cjk-friendly` 0.1, `remend` 1.5 | See §5. No `innerHTML`, so no sanitizer                                                                                  |
 | Highlighting        | `shiki` 4.6                                            | Core + JavaScript regex engine (no WASM, CSP stays strict); languages loaded with dynamic `import()`; only closed fences |
 | Math                | `katex` 0.19                                           | Lazy chunk, behind `renderMath`                                                                                          |
-| Stick to bottom     | `use-stick-to-bottom` 1.1                              | Or an equivalent small hook if it fights paging                                                                          |
+| Stick to bottom     | Own code in `transcript/scroll.ts`                     | `use-stick-to-bottom` 1.1 was planned but never used: paging needed helpers of our own (removed in 0.1.1)                |
 | ANSI                | `anser` 2.3                                            | Map to `--vscode-terminal-ansi*`                                                                                         |
 | Popup positioning   | `@floating-ui/dom` 1.8                                 | Caret-anchored mention and slash popups                                                                                  |
 | Icons               | `@vscode/codicons` 0.0.46                              | CC-BY-4.0: attribution is generated into `THIRD_PARTY_NOTICES.md`                                                        |

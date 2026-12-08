@@ -1310,7 +1310,6 @@
     "shiki": "^4.6.0",
     "turndown": "^7.2.5",
     "typescript": "7.0.2",
-    "use-stick-to-bottom": "^1.1.6",
     "vite": "^8.4.1",
     "vitest": "^5.1.2",
     "zustand": "^5.1.0"
