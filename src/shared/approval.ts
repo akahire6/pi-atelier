@@ -171,26 +171,31 @@ function joinedToolPath(rawPath: string, cwd: string, home: string): string {
   return `${cwd}/${p}`;
 }
 
+/** Most `..` a path may take after a name before where it leads counts as unknown. */
+const PHYSICAL_DOTDOT_LIMIT = 64;
+
 /**
  * Where a path leads when `..` is taken the way the kernel takes it: after the links before it (`lnk/../x` is next
- * to where `lnk` really points, not next to `lnk`). Undefined when the path has no `..` after a name.
+ * to where `lnk` really points, not next to `lnk`). Undefined when the path has no `..` after a name; null when it
+ * cannot be told (a part before a `..` that cannot be resolved, or more `..` than `PHYSICAL_DOTDOT_LIMIT`).
  */
 function physicalPath(
   joined: string,
   realPath: (p: string) => string | undefined,
   style: PathStyle,
-): string | undefined {
+): string | null | undefined {
   let path = style === "win32" ? joined.replace(/\\/g, "/") : joined;
   if (!/(^|\/)\.\.(\/|$)/.test(path)) return undefined;
-  for (let guard = 0; guard < 64; guard++) {
+  for (let guard = 0; guard < PHYSICAL_DOTDOT_LIMIT; guard++) {
     const segments = path.split("/");
     const at = segments.findIndex((segment, k) => k > 0 && segment === "..");
     if (at < 0) return normalizePath(path, style);
     const head = normalizePath(segments.slice(0, at).join("/") || "/", style);
-    const realHead = normalizePath(realPath(head) ?? head, style);
-    path = [normalizePath(`${realHead}/..`, style), ...segments.slice(at + 1)].join("/");
+    const real = realPath(head);
+    if (real === undefined) return null;
+    path = [normalizePath(`${normalizePath(real, style)}/..`, style), ...segments.slice(at + 1)].join("/");
   }
-  return undefined;
+  return null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -229,6 +234,12 @@ export interface PathInfo {
   searchReach?: "secret" | "unknown";
   /** A Windows network or device path outside the workspace folders: never touched, refused (audit B-1). */
   remote?: boolean;
+  /**
+   * Where the path really leads cannot be told: `realPath` failed for another reason than a missing name (a link
+   * loop, a dangling link, a path too long or unreadable), or the path takes too many `..` after links. Such a path is
+   * judged protected, so it asks.
+   */
+  unresolved?: boolean;
 }
 
 /** What a tool does with a path: a change is held to the protected globs, a read to the secret globs. */
@@ -253,8 +264,8 @@ export interface PathContext {
   secretGlobs?: readonly string[];
   /**
    * Resolves symbolic links: the real path of an absolute path (for a path that does not exist yet, the real path
-   * of its nearest existing parent plus the rest), or undefined when it cannot be found. Without it only the text
-   * of a path is judged.
+   * of its nearest existing parent plus the rest), or undefined when where it leads cannot be told (the path is then
+   * judged unresolved, `PathInfo.unresolved`). Without it only the text of a path is judged.
    */
   realPath?: (absolute: string) => string | undefined;
   /**
@@ -496,17 +507,29 @@ function guardedFs(ctx: PathContext): FsView | undefined {
   };
 }
 
-function resolveAbsolute(absolute: string, ctx: PathContext, access: PathAccess, physical?: string): ResolvedPath {
+/** `info`, judged protected because where it really leads cannot be told. */
+function unresolvedPath(info: PathInfo): PathInfo {
+  return { ...info, isProtected: true, unresolved: true };
+}
+
+function resolveAbsolute(
+  absolute: string,
+  ctx: PathContext,
+  access: PathAccess,
+  physical?: string | null,
+): ResolvedPath {
   const text = describeAbsolute(absolute, ctx, access);
   if (remotePath(text, ctx)) text.remote = true;
   const realPath = ctx.realPath;
   // A network path is judged by its text: resolving it would reach the host (audit B-1).
-  if (realPath === undefined || text.remote === true || (physical !== undefined && !mayTouchDisk(physical, ctx))) {
-    return { path: text };
+  if (realPath === undefined || text.remote === true) return { path: text };
+  // Where the path leads cannot be told, or it leads through `..` to a network path: never judged by its text alone.
+  if (physical === null || (physical !== undefined && !mayTouchDisk(physical, ctx))) {
+    return { path: unresolvedPath(text) };
   }
   const style = pathStyleOf(ctx.cwd);
   const real = realPath(physical ?? text.absolute);
-  if (real === undefined) return { path: text };
+  if (real === undefined) return { path: unresolvedPath(text) };
   const realAbsolute = normalizePath(real, style);
   const folders = ctx.workspaceFolders.map((folder) => normalizePath(realPath(folder) ?? folder, style));
   const resolved = describeAbsolute(realAbsolute, { ...ctx, workspaceFolders: folders }, access);

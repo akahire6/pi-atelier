@@ -408,7 +408,11 @@ The engine holds the mutable parts: pending requests, the user's answers, rule s
 | `read_mcp_resource`                                           | allow for a URI `list_mcp_resources` returned in this chat; otherwise ask (A-10) | same                                                          | allow  | ask                                            |
 
 Paths are judged by their real path (symbolic links resolved); when a link leads somewhere less allowed than the
-text path suggests, the call asks and the card shows the real path. Deny rules win in every mode, including `auto`.
+text path suggests, the call asks and the card shows the real path. Only a missing name lets its nearest existing
+parent stand in for it: when the real path cannot be told (a dangling link, a link loop, a path longer than the
+system allows, a folder that cannot be read, more than 64 `..` after links), the path is judged protected and the
+call asks (`PathInfo.unresolved`), and so does a recursive search that meets a folder it cannot list. Deny rules win
+in every mode, including `auto`.
 
 Some judgements look at the disk (`PathContext.fs`, an `FsView`; src/shared/treeScan.ts; security audit 2026-12-03,
 A-6 and A-7). The host and the bridge pass node's `fs`; without it these cases ask.

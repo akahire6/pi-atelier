@@ -130,7 +130,10 @@ export const nodeFsView: FsView = {
 
 /**
  * The real path of `absolute` with symbolic links resolved: of the path itself, or for a path that does not exist
- * yet, of its nearest existing parent with the remaining names appended. Undefined when nothing can be resolved.
+ * yet, of its nearest existing parent with the remaining names appended. Undefined when where it leads cannot be
+ * told: only a missing name (`ENOENT`, `ENOTDIR`) lets the parent decide; a link loop, a path too long, a folder that
+ * cannot be read or a dangling link (writing through it creates its target) cannot be resolved, and the call goes to
+ * the host. Same as the host's `realPathOf` (src/host/session/realPath.ts).
  */
 export function realPathOf(absolute: string): string | undefined {
   let current = absolute;
@@ -139,7 +142,9 @@ export function realPathOf(absolute: string): string | undefined {
     try {
       const real = fs.realpathSync.native(current);
       return rest.length === 0 ? real : path.join(real, ...[...rest].reverse());
-    } catch {
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if ((code !== "ENOENT" && code !== "ENOTDIR") || isLink(current)) return undefined;
       const parent = path.dirname(current);
       if (parent === current) return undefined;
       rest.push(path.basename(current));
@@ -147,6 +152,15 @@ export function realPathOf(absolute: string): string | undefined {
     }
   }
   return undefined;
+}
+
+/** True when `absolute` itself is a symbolic link (not followed). */
+function isLink(absolute: string): boolean {
+  try {
+    return fs.lstatSync(absolute, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+  } catch {
+    return false;
+  }
 }
 
 /** Where a tool comes from, as reported to the host: `builtin`, `mcp:<server>`, or the extension's path. */

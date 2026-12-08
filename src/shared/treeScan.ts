@@ -341,7 +341,7 @@ export const TREE_WALK_LIMIT = 20_000;
  * ripgrep and `git grep` do: links found inside the folder are not followed, and the filters of `filter` apply. Of a
  * `.git` folder the search enters, only `config` is judged (the object store holds nothing a search finds), and only
  * when it holds a credential (`gitConfigHoldsCredential`). Undefined when the walk grows beyond `limit` entries or a
- * folder cannot be listed in a way that matters (the root).
+ * folder it would enter cannot be listed.
  */
 export function treeReaches(
   root: string,
@@ -395,8 +395,10 @@ export function treeReaches(
           }
           continue;
         }
+        // A folder that cannot be listed here may still be read by the tool (a path too long for us, not for its
+        // relative walk): unknown.
         const children = fs.list(path);
-        if (children === undefined) continue;
+        if (children === undefined) return undefined;
         stack.push({ dir: path, rel: relPath, entries: children, inherited: rules });
         continue;
       }
