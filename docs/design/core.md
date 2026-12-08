@@ -432,6 +432,14 @@ A-6 and A-7). The host and the bridge pass node's `fs`; without it these cases a
   secret when it holds a credential (a user name or password in a URL, an `extraheader`, a token or password key) or
   cannot be read (`gitConfigHoldsCredential`). Reading `.git/config` by name always asks. `git grep` never reads
   inside `.git`.
+- **ripgrep globs** (`rg -g`/`--glob`/`--iglob`, the `grep` tool's `glob`): ripgrep matches a glob that holds a `/`
+  against each path as it names it relative to its own working directory, not to the search root (the `ignore`
+  crate strips its working directory from the path as text). The policy does the same (`rgGlobRoot`): the `grep`
+  tool's root is the absolute path Pi resolved and rg runs in Pi's working directory (the bridge reads
+  `process.cwd()`, the host the real path of the chat's folder, `PathContext.processCwd`); a shell `rg` gets its
+  operand as written. When that name cannot be told (no real path, Windows, a search root above the working
+  directory), such a glob makes the search unknown, so it asks in every mode. A glob whose only `/` is a leading `**/`
+  matches the base name, as rg reads it. Every `--iglob` comes after every `--glob`, as rg adds them.
 - **`read`** is judged by the name Pi opens: when the written name does not exist, Pi tries a narrow no-break space
   before AM/PM, NFD, and `’` for `'` (Pi 1.x `resolveReadPath`).
 - `diff` operands must be files (a folder reads the files inside it through their links); `diff -r` and

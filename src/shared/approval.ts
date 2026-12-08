@@ -13,7 +13,14 @@
 
 import { hasHiddenCharacters, isUnusualSpace } from "@shared/hiddenChars";
 import type { PermissionMode, ToolCallId, ToolKind } from "@shared/protocol/common";
-import { expandShellGlob, type FsView, hasGlobCharacters, type TreeFilter, treeReaches } from "@shared/treeScan";
+import {
+  expandShellGlob,
+  type FsView,
+  hasGlobCharacters,
+  rgGlobRoot,
+  type TreeFilter,
+  treeReaches,
+} from "@shared/treeScan";
 import { foldName, type Matcher, pathGlobMatcher } from "@shared/wildcard";
 
 // ---------------------------------------------------------------------------------------------
@@ -274,6 +281,12 @@ export interface PathContext {
    * Without it those cases are not auto-approved.
    */
   fs?: FsView;
+  /**
+   * Pi's own working directory as the system reports it (`process.cwd()`, links resolved): ripgrep, which Pi runs for
+   * the `grep` tool, matches a glob that holds a `/` against paths relative to it. Defaults to the real path of `cwd`;
+   * without either, such a glob makes the search unknown.
+   */
+  processCwd?: string;
 }
 
 /** Files that hold credentials. Reading them asks (`read`, `grep`, `find`, `ls`, plan-mode shell); so does changing them. */
@@ -842,6 +855,30 @@ function grepToolFilter(input: unknown): TreeFilter {
 }
 
 /**
+ * Where ripgrep runs, as it names it: Pi's working directory with links resolved (`getcwd`), for the `grep` tool and
+ * for `rg` in Pi's shell alike. Undefined when it cannot be told (no `processCwd` and no real path; Windows).
+ */
+function rgWorkingDirectory(ctx: PathContext): string | undefined {
+  const style = pathStyleOf(ctx.cwd);
+  if (style === "win32") return undefined;
+  const cwd = ctx.processCwd ?? guardedRealPath(ctx)(ctx.cwd);
+  return cwd === undefined ? undefined : normalizePath(cwd, style);
+}
+
+/**
+ * `filter` for a search root that ripgrep is given as `written` (absolute, or relative to the working directory, as
+ * rg receives it): its globs that hold a `/` are matched against the path rg names relative to its own working
+ * directory, not to the search root (security review 2026-12-08). Left unknown when that cannot be told.
+ */
+function withGlobRoot(filter: TreeFilter, written: string, ctx: PathContext): TreeFilter {
+  if (filter.globs === undefined || filter.globs.length === 0) return filter;
+  let rgArgument = written;
+  if (written === "~" || written.startsWith("~/")) rgArgument = `${normalizePath(ctx.home)}${written.slice(1)}`;
+  const root = rgGlobRoot(rgArgument, rgWorkingDirectory(ctx));
+  return root === undefined ? filter : { ...filter, globRoot: root };
+}
+
+/**
  * Marks `info` protected when a recursive search of it (a folder) reads a secret file, or when that cannot be told:
  * no `ctx.fs`, or a folder too large to walk (security audit A-7). A file is judged by its own name.
  */
@@ -883,7 +920,11 @@ export function resolveReadTool(toolName: string, input: unknown, ctx: PathConte
       }
     }
   }
-  if (toolName === "grep") markSearch(resolved.path, grepToolFilter(input), ctx);
+  if (toolName === "grep") {
+    // Pi hands rg the absolute path it resolved (`resolveToCwd`), from its own working directory.
+    const written = resolveToolPath(raw, ctx.cwd, ctx.home);
+    markSearch(resolved.path, withGlobRoot(grepToolFilter(input), written, ctx), ctx);
+  }
   return resolved;
 }
 
@@ -902,7 +943,7 @@ function resolveShellReads(reads: readonly ShellRead[], ctx: PathContext): Resol
     seen.add(key);
     const resolved = resolvePathArgument(read.path, ctx, "read", { physical: true });
     if (read.fileOnly === true && (fs === undefined || fs.kind(resolved.path.absolute) === "dir")) return undefined;
-    if (read.tree !== undefined) markSearch(resolved.path, read.tree, ctx);
+    if (read.tree !== undefined) markSearch(resolved.path, withGlobRoot(read.tree, read.path, ctx), ctx);
     out.push(resolved);
   }
   return out;
@@ -2219,9 +2260,11 @@ const RG_SPEC: ArgSpec = {
     return {
       hidden: unrestricted || seen.flags.has("--hidden"),
       gitignore: !unrestricted && !noIgnore && valuesOf(seen, "--ignore-file").length === 0,
-      globs: seen.values
-        .filter(([name]) => name === "-g" || name === "--glob" || name === "--iglob")
-        .map(([name, glob]) => ({ glob, caseInsensitive: name === "--iglob" })),
+      // ripgrep adds every `--iglob` after every `--glob` (a later glob wins).
+      globs: [
+        ...valuesOf(seen, "-g", "--glob").map((glob) => ({ glob })),
+        ...valuesOf(seen, "--iglob").map((glob) => ({ glob, caseInsensitive: true })),
+      ],
     };
   },
 };

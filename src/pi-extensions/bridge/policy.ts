@@ -81,6 +81,8 @@ export function readScope(config: BridgeConfig, cwd: string | undefined): ReadSc
     cwd,
     home: os.homedir(),
     workspaceFolders,
+    // The grep tool runs rg from Pi's own working directory, which is this process's.
+    processCwd: process.cwd(),
     realPath: (p) => (allowed(p) ? realPathOf(p) : undefined),
     fs: {
       kind: (p) => (allowed(p) ? nodeFsView.kind(p) : undefined),

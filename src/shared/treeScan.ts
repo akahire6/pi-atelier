@@ -72,7 +72,10 @@ function unescapeName(segment: string): string {
 /** A ripgrep glob (gitignore syntax: `**`, `*`, `?`, `[…]`, `{a,b}`, a leading `/`, a trailing `/`). */
 interface RgGlob {
   negated: boolean;
-  /** Matched against the base name (no `/` in the pattern) or else the path below the search root. */
+  /**
+   * Matched against the base name (no `/` in the pattern, or only a leading `**` and `/`), or else against the whole
+   * path as ripgrep names it relative to its working directory (`TreeFilter.globRoot`).
+   */
   baseName: boolean;
   dirOnly: boolean;
   re: Matcher | undefined;
@@ -82,32 +85,57 @@ function parseRgGlob(raw: string, caseInsensitive: boolean): RgGlob {
   let glob = raw;
   const negated = glob.startsWith("!");
   if (negated) glob = glob.slice(1);
+  // ripgrep drops one trailing `/` (folders only) and one leading `/` (anchored).
   const dirOnly = glob.endsWith("/") && glob.length > 1;
-  if (dirOnly) glob = glob.replace(/\/+$/, "");
+  if (dirOnly) glob = glob.slice(0, -1);
   const anchored = glob.startsWith("/");
   if (anchored) glob = glob.slice(1);
-  const baseName = !anchored && !glob.includes("/");
-  const re = segmentGlobMatcher(glob, "ripgrep", { caseInsensitive });
+  let name = glob;
+  while (!anchored && name.startsWith("**/")) name = name.slice(3);
+  const baseName = !anchored && !name.includes("/");
+  const re = segmentGlobMatcher(baseName ? name : glob, "ripgrep", { caseInsensitive });
   return { negated, baseName, dirOnly, re };
 }
 
 /**
  * How the globs judge an entry: the last glob that matches decides (`include` or `exclude`). A glob that cannot be
  * read matches every entry when it includes and none when it excludes: it never hides what the tool may read.
+ * `path` is the entry as ripgrep names it for its globs (`TreeFilter.globRoot`).
  */
 function rgVerdict(
   globs: readonly RgGlob[],
-  rel: string,
+  path: string,
   name: string,
   isDir: boolean,
 ): "include" | "exclude" | undefined {
   let verdict: "include" | "exclude" | undefined;
   for (const g of globs) {
     if (g.dirOnly && !isDir) continue;
-    const matches = g.re === undefined ? !g.negated : g.re.test(g.baseName ? name : rel);
+    const matches = g.re === undefined ? !g.negated : g.re.test(g.baseName ? name : path);
     if (matches) verdict = g.negated ? "exclude" : "include";
   }
   return verdict;
+}
+
+/**
+ * How ripgrep names the search root `written` (as it was given to rg) when it matches a glob that holds a `/` (the
+ * `ignore` crate's `Gitignore::strip`): the walk joins names below it with `/`, a leading `./` is dropped, then rg's
+ * working directory `cwd` when the path starts with it as text, then one `/`. "" when the root is the working
+ * directory. Undefined when it cannot be told: no `cwd`, or a root above `cwd` (entries below `cwd` would be named
+ * relative to it, the others not).
+ */
+export function rgGlobRoot(written: string, cwd: string | undefined): string | undefined {
+  if (cwd === undefined || written === "") return undefined;
+  let prefix = written.endsWith("/") ? written : `${written}/`;
+  if (prefix.startsWith("./")) prefix = prefix.slice(2);
+  if (prefix === "") return "";
+  if (prefix.startsWith(cwd)) {
+    prefix = prefix.slice(cwd.length);
+    if (prefix.startsWith("/")) prefix = prefix.slice(1);
+  } else if (cwd.startsWith(prefix)) {
+    return undefined;
+  }
+  return prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -200,8 +228,14 @@ export interface TreeFilter {
   hidden: boolean;
   /** Skips what `.gitignore` files ignore inside a git repository (ripgrep's default). */
   gitignore: boolean;
-  /** ripgrep `--glob` / `--iglob` and the built-in grep's `glob`, in the order given. */
+  /** ripgrep `--glob` / `--iglob` and the built-in grep's `glob`, in the order ripgrep applies them. */
   globs?: readonly { glob: string; caseInsensitive?: boolean }[];
+  /**
+   * ripgrep matches a glob that holds a `/` against each path as it names it, relative to its own working directory
+   * (not to the search root): this is how it names the search root (`rgGlobRoot`; "" for the working directory).
+   * Undefined: not known, and such a glob makes the walk unknown.
+   */
+  globRoot?: string;
   /** grep `--include` (base names): only matching files are read. */
   include?: readonly string[];
   /** grep `--exclude` (base names). */
@@ -353,6 +387,8 @@ export function treeReaches(
   const rootEntries = fs.list(root);
   if (rootEntries === undefined) return undefined;
   const globs = (filter.globs ?? []).map((g) => parseRgGlob(g.glob, g.caseInsensitive === true));
+  // A glob that names a path is matched as ripgrep names the path; when that is not known, nothing can be told.
+  if (filter.globRoot === undefined && globs.some((g) => !g.baseName && g.re !== undefined)) return undefined;
   const whitelist = globs.some((g) => !g.negated);
   const include = compiledNames(filter.include, true);
   const exclude = compiledNames(filter.exclude, false);
@@ -378,7 +414,8 @@ export function treeReaches(
       if (isDir && entry.name === ".git" && filter.skipsGitDir === true) continue;
       const path = joinPath(dir, entry.name);
       const relPath = rel === "" ? entry.name : `${rel}/${entry.name}`;
-      const verdict = rgVerdict(globs, relPath, entry.name, isDir);
+      const globPath = filter.globRoot ? `${filter.globRoot}/${relPath}` : relPath;
+      const verdict = rgVerdict(globs, globPath, entry.name, isDir);
       if (verdict === "exclude") continue;
       if (verdict === undefined) {
         if (!isDir && whitelist) continue;

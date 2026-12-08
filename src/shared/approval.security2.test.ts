@@ -200,3 +200,59 @@ describe("names that case-insensitive file systems fold to a protected or secret
     expect(judgeIn(ctx, "read", { path: "other/x.txt" }, "ask", [deny])).toBe("allow/readOnly");
   });
 });
+
+describe("ripgrep globs with a `/` are matched relative to rg's working directory", () => {
+  const ctx = onDisk({
+    "/ws/.git/HEAD": "ref",
+    "/ws/.gitignore": ".env\n",
+    "/ws/backend/.env": "API_KEY=s",
+    "/ws/backend/app.js": "KEY",
+  });
+  const grepTool = { pattern: "KEY", path: "backend", glob: "backend/.env" };
+
+  it("the grep tool asks in every mode, and the bridge does not run it on its own", () => {
+    expect(bridgeAutoAllows("readOnly", "grep", true, grepTool, ctx)).toBe(false);
+    for (const mode of ["ask", "acceptEdits", "plan"] as const) {
+      expect({ mode, d: judgeIn(ctx, "grep", grepTool, mode) }).toEqual({ mode, d: "ask/protectedPath" });
+    }
+    const request = createApprovalRequest({ toolCallId: "t", toolName: "grep", input: grepTool }, ctx);
+    expect(fmt(decide(request, { mode: "ask", rules: [], workspaceTrusted: false }))).toBe("ask/protectedPath");
+    // Pi's own working directory is what rg uses, when the bridge knows it.
+    const elsewhere = { ...ctx, processCwd: "/somewhere" };
+    expect(bridgeAutoAllows("readOnly", "grep", true, { ...grepTool, glob: "ws/backend/.env" }, elsewhere)).toBe(true);
+    // A search root above rg's working directory: rg names some entries relative to it and others not.
+    const above = { ...ctx, processCwd: "/ws/backend" };
+    expect(bridgeAutoAllows("readOnly", "grep", true, { ...grepTool, path: "." }, above)).toBe(false);
+  });
+
+  it("rg in the shell asks for every way of writing the glob", () => {
+    for (const command of [
+      "rg --glob=backend/.env KEY backend",
+      "rg -gbackend/.env KEY backend",
+      "rg -g backend/.env KEY backend",
+      "rg --iglob=BACKEND/.ENV KEY backend",
+      "rg --glob=/backend/.env KEY ./backend",
+      "rg --glob='**/backend/.env' KEY /ws/backend",
+      "rg -g '*.js' --iglob=backend/.env KEY backend",
+    ]) {
+      expect({ command, d: bash(ctx, command) }).toEqual({ command, d: "ask/protectedPath" });
+      expect({ command, d: bash(ctx, command, "plan") }).toEqual({ command, d: "ask/protectedPath" });
+    }
+  });
+
+  it("controls: base-name globs, path globs that name no secret, and an unknown working directory", () => {
+    expect(judgeIn(ctx, "grep", { pattern: "KEY", path: "backend", glob: "*.js" })).toBe("allow/readOnly");
+    expect(judgeIn(ctx, "grep", { pattern: "KEY", path: "backend", glob: "**/*.js" })).toBe("allow/readOnly");
+    expect(judgeIn(ctx, "grep", { pattern: "KEY", glob: "backend/*.js" })).toBe("allow/readOnly");
+    expect(bash(ctx, "rg -g '*.js' KEY backend")).toBe("allow/readOnlyShell");
+    expect(bash(ctx, "rg --glob=backend/*.js KEY backend")).toBe("allow/readOnlyShell");
+    // ripgrep adds --iglob after --glob: the later --glob below does not win over it.
+    expect(bash(ctx, "rg --iglob='*.env' -g '!*.env' KEY backend")).toBe("ask/protectedPath");
+    // Without a real path the working directory rg names paths from is unknown: a path glob asks.
+    const textOnly = { ...ctx, realPath: undefined };
+    expect(judgeIn(textOnly, "grep", { pattern: "KEY", path: "backend", glob: "backend/*.js" })).toBe(
+      "ask/protectedPath",
+    );
+    expect(judgeIn(textOnly, "grep", { pattern: "KEY", path: "backend", glob: "*.js" })).toBe("allow/readOnly");
+  });
+});

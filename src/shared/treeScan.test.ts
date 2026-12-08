@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { type FakeNode, fakeFs } from "./testing/fakeFs";
-import { expandShellGlob, gitConfigHoldsCredential, namePattern, type TreeFilter, treeReaches } from "./treeScan";
+import {
+  expandShellGlob,
+  gitConfigHoldsCredential,
+  namePattern,
+  rgGlobRoot,
+  type TreeFilter,
+  treeReaches,
+} from "./treeScan";
 
 type Node = FakeNode;
 
@@ -144,7 +151,7 @@ describe("treeReaches", () => {
     const only = (glob: string) =>
       treeReaches(
         "/ws",
-        { ...PI_GREP, globs: [{ glob }] },
+        { ...PI_GREP, globs: [{ glob }], globRoot: "" },
         fakeFs({
           "/ws/.git/HEAD": "r",
           "/ws/.gitignore": "node_modules/\n",
@@ -232,5 +239,66 @@ describe("patterns from a repository or a model do not stall the host (audit R-1
     );
     expect(expandShellGlob(pattern, "/ws", fs)).toEqual([]);
     expect(performance.now() - t0).toBeLessThan(500);
+  });
+});
+
+describe("ripgrep globs that name a path (security review 2026-12-08)", () => {
+  const isSecret = (p: string) => p.endsWith("/.env");
+  const PI_GREP: TreeFilter = { hidden: true, gitignore: true };
+  const fs = fakeFs({
+    "/ws/.git/HEAD": "r",
+    "/ws/.gitignore": ".env\n",
+    "/ws/backend/.env": "s",
+    "/ws/backend/app.js": "a",
+  });
+
+  it("are matched against the path relative to rg's working directory, not to the search root", () => {
+    // `rg --glob backend/.env -- x /ws/backend`, run in /ws: rg names the file backend/.env and reads it.
+    const pi = (glob: string, globRoot: string | undefined) =>
+      treeReaches(
+        "/ws/backend",
+        { ...PI_GREP, globs: [{ glob }], ...(globRoot === undefined ? {} : { globRoot }) },
+        fs,
+        isSecret,
+      );
+    expect(pi("backend/.env", "backend")).toBe(true);
+    expect(pi("/backend/.env", "backend")).toBe(true);
+    expect(pi("**/backend/.env", "backend")).toBe(true);
+    expect(pi("backend/*.js", "backend")).toBe(false);
+    // A base-name glob (also behind `**/`) matches wherever the file is.
+    expect(pi(".env", "backend")).toBe(true);
+    expect(pi("**/.env", "backend")).toBe(true);
+    // Unknown root: a glob with a `/` cannot be judged; a base-name glob (also behind `**/`) can.
+    expect(pi("backend/.env", undefined)).toBeUndefined();
+    expect(pi("**/*.js", undefined)).toBe(false);
+    // A negated path glob excludes only what rg names that way.
+    const neg = (glob: string) =>
+      treeReaches("/ws", { hidden: true, gitignore: false, globs: [{ glob }], globRoot: "" }, fs, isSecret);
+    expect(neg("!backend/.env")).toBe(false);
+    expect(neg("!.env")).toBe(false);
+    expect(
+      treeReaches(
+        "/ws/backend",
+        { hidden: true, gitignore: false, globs: [{ glob: "!.env/" }], globRoot: "backend" },
+        fs,
+        isSecret,
+      ),
+    ).toBe(true);
+  });
+
+  it("rgGlobRoot names the root the way ripgrep strips it", () => {
+    expect(rgGlobRoot("/ws/backend", "/ws")).toBe("backend");
+    expect(rgGlobRoot("/ws", "/ws")).toBe("");
+    expect(rgGlobRoot(".", "/ws")).toBe("");
+    expect(rgGlobRoot("./", "/ws")).toBe("");
+    expect(rgGlobRoot("./src", "/ws")).toBe("src");
+    expect(rgGlobRoot("src/", "/ws")).toBe("src");
+    expect(rgGlobRoot("../other", "/ws")).toBe("../other");
+    expect(rgGlobRoot("/elsewhere/x", "/ws")).toBe("/elsewhere/x");
+    // ripgrep strips its working directory as text: /ws2 below /ws is named "2".
+    expect(rgGlobRoot("/ws2/x", "/ws")).toBe("2/x");
+    // A root above the working directory names entries in two ways: unknown.
+    expect(rgGlobRoot("/", "/ws")).toBeUndefined();
+    expect(rgGlobRoot("/ws/backend", undefined)).toBeUndefined();
   });
 });
