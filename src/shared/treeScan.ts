@@ -208,6 +208,22 @@ export interface TreeFilter {
   exclude?: readonly string[];
   /** grep `--exclude-dir` (base names). */
   excludeDir?: readonly string[];
+  /** The tool never reads inside a `.git` folder (`git grep`). ripgrep with `--hidden` and grep `-r` do. */
+  skipsGitDir?: boolean;
+}
+
+/**
+ * Signs that a git `config` holds a credential: a user name or password in an http(s) or ftp URL (a token is often
+ * written as the user name), a password in any other URL, an `extraheader` (CI checkouts keep an authorization header
+ * there), or a key named like a token or password. A file that cannot be read counts as holding one.
+ */
+export function gitConfigHoldsCredential(text: string | undefined): boolean {
+  if (text === undefined) return true;
+  return (
+    /\b(?:https?|ftps?):\/\/[^\s/@]+@/i.test(text) ||
+    /:\/\/[^\s/@:]+:[^\s/@]+@/.test(text) ||
+    /^\s*[\w.-]*(?:extraheader|token|pass(?:word|wd)?|secret|api-?key)\s*=/im.test(text)
+  );
 }
 
 interface IgnoreRule {
@@ -322,9 +338,10 @@ export const TREE_WALK_LIMIT = 20_000;
 
 /**
  * Does a recursive search of the folder `root` read a file for which `test` is true? Follows what grep `-r`,
- * ripgrep and `git grep` do: links found inside the folder are not followed, `.git` holds nothing to find, and the
- * filters of `filter` apply. Undefined when the walk grows beyond `limit` entries or a folder cannot be listed in a
- * way that matters (the root).
+ * ripgrep and `git grep` do: links found inside the folder are not followed, and the filters of `filter` apply. Of a
+ * `.git` folder the search enters, only `config` is judged (the object store holds nothing a search finds), and only
+ * when it holds a credential (`gitConfigHoldsCredential`). Undefined when the walk grows beyond `limit` entries or a
+ * folder cannot be listed in a way that matters (the root).
  */
 export function treeReaches(
   root: string,
@@ -342,19 +359,23 @@ export function treeReaches(
   const excludeDir = compiledNames(filter.excludeDir, false);
   const startRules = filter.gitignore ? ancestorRules(root, fs) : null;
 
-  const stack: { dir: string; rel: string; entries: readonly DirEntry[]; inherited: IgnoreRule[] | null }[] = [
-    { dir: root, rel: "", entries: rootEntries, inherited: startRules },
-  ];
+  const stack: {
+    dir: string;
+    rel: string;
+    entries: readonly DirEntry[];
+    inherited: IgnoreRule[] | null;
+    gitDir?: boolean;
+  }[] = [{ dir: root, rel: "", entries: rootEntries, inherited: startRules }];
   let seen = 0;
   while (stack.length > 0) {
-    const { dir, rel, entries, inherited } = stack.pop() as (typeof stack)[number];
+    const { dir, rel, entries, inherited, gitDir } = stack.pop() as (typeof stack)[number];
     const rules = filter.gitignore ? rulesFor(dir, namesOf(entries), inherited, fs) : null;
     for (const entry of entries) {
       seen += 1;
       if (seen > limit) return undefined;
       if (entry.kind === "link" || entry.kind === "other") continue;
       const isDir = entry.kind === "dir";
-      if (isDir && entry.name === ".git") continue;
+      if (isDir && entry.name === ".git" && filter.skipsGitDir === true) continue;
       const path = joinPath(dir, entry.name);
       const relPath = rel === "" ? entry.name : `${rel}/${entry.name}`;
       const verdict = rgVerdict(globs, relPath, entry.name, isDir);
@@ -366,6 +387,14 @@ export function treeReaches(
       }
       if (isDir) {
         if (excludeDir.some((m) => m(entry.name))) continue;
+        if (entry.name === ".git") {
+          const config = joinPath(path, "config");
+          if (fs.kind(config) === "file") {
+            const only: DirEntry[] = [{ name: "config", kind: "file" }];
+            stack.push({ dir: path, rel: relPath, entries: only, inherited: rules, gitDir: true });
+          }
+          continue;
+        }
         const children = fs.list(path);
         if (children === undefined) continue;
         stack.push({ dir: path, rel: relPath, entries: children, inherited: rules });
@@ -374,7 +403,7 @@ export function treeReaches(
       const included = include.some((m) => m(entry.name));
       if (include.length > 0 && !included) continue;
       if (!included && exclude.some((m) => m(entry.name))) continue;
-      if (test(path)) return true;
+      if (test(path) && (gitDir !== true || gitConfigHoldsCredential(fs.readText(path)))) return true;
     }
   }
   return false;

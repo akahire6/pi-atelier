@@ -329,6 +329,18 @@ export const DEFAULT_SECRET_GLOBS: readonly string[] = [
   "**/.s3cfg",
   "**/.dockercfg",
   "**/.codex/auth.json",
+  // More credential files (security audit 2026-12-08): tokens in a remote URL or an `extraheader` of git's config,
+  // Wrangler's local variables, App Store Connect keys, Composer and other tools' `auth.json`, framework secrets.
+  "**/.git/config",
+  "**/.dev.vars",
+  "**/.dev.vars.*",
+  "**/*.p8",
+  "**/auth.json",
+  "**/secrets.json",
+  "**/secrets.yml",
+  "**/secrets.yaml",
+  "**/secrets.toml",
+  "**/.env-*",
   "**/.config/github-copilot/**",
   "**/.gemini/oauth_creds.json",
   "**/.gemini/google_accounts.json",
@@ -2449,8 +2461,9 @@ const GIT_SUBCOMMANDS: Record<string, ArgSpec> = {
     optional: ["--color"],
     patterns: 1,
     patternOptions: ["-e", "-f"],
-    // Tracked files (or, with `--untracked` / `--no-index`, more): judged as every file below the folder.
-    tree: () => ({ hidden: true, gitignore: false }),
+    // Tracked files (or, with `--untracked` / `--no-index`, more): judged as every file below the folder, but never
+    // inside `.git`.
+    tree: () => ({ hidden: true, gitignore: false, skipsGitDir: true }),
   },
 };
 

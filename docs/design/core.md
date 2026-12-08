@@ -421,7 +421,11 @@ A-6 and A-7). The host and the bridge pass node's `fs`; without it these cases a
   them (links inside are not followed; `rg` and the `grep` tool skip what `.gitignore` names, in a git repository,
   unless a glob names it; `grep --include/--exclude/--exclude-dir` apply). A secret file in reach, or more than
   20 000 entries, makes the path protected (`PathInfo.searchReach`, reason `searchReach`). Ignore files are followed
-  conservatively: a negation, `.ignore` or `.rgignore`, or a rule with an inner `/` stops or skips them.
+  conservatively: a negation, `.ignore` or `.rgignore`, or a rule with an inner `/` stops or skips them. `rg
+  --hidden` (so the `grep` tool) and `grep -r` also search `.git`; of it only `config` is judged, and it counts as a
+  secret when it holds a credential (a user name or password in a URL, an `extraheader`, a token or password key) or
+  cannot be read (`gitConfigHoldsCredential`). Reading `.git/config` by name always asks. `git grep` never reads
+  inside `.git`.
 - **`read`** is judged by the name Pi opens: when the written name does not exist, Pi tries a narrow no-break space
   before AM/PM, NFD, and `’` for `'` (Pi 1.x `resolveReadPath`).
 - `diff` operands must be files (a folder reads the files inside it through their links); `diff -r` and

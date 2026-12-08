@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type FakeNode, fakeFs } from "./testing/fakeFs";
-import { expandShellGlob, namePattern, type TreeFilter, treeReaches } from "./treeScan";
+import { expandShellGlob, gitConfigHoldsCredential, namePattern, type TreeFilter, treeReaches } from "./treeScan";
 
 type Node = FakeNode;
 
@@ -172,9 +172,45 @@ describe("treeReaches", () => {
     expect(treeReaches("/nope", GREP_R, fakeFs(many), isSecret)).toBeUndefined();
   });
 
-  it("never enters .git", () => {
+  it("of a .git folder, judges only config, and only when it holds a credential", () => {
     const fs = fakeFs({ "/ws/.git/id_rsa": "x", "/ws/a.txt": "a" });
     expect(treeReaches("/ws", GREP_R, fs, isSecret)).toBe(false);
+    const isConfig = (p: string) => p.endsWith("/.git/config");
+    const token = "[remote]\n\turl = https://x-access-token:T@example.com/a/b\n";
+    const repoWith = (config: string) => fakeFs({ "/ws/.git/config": config, "/ws/a.txt": "a" });
+    expect(treeReaches("/ws", GREP_R, repoWith(token), isConfig)).toBe(true);
+    expect(treeReaches("/ws", PI_GREP, repoWith(token), isConfig)).toBe(true);
+    expect(treeReaches("/ws", GREP_R, repoWith("[core]\n\tbare = false\n"), isConfig)).toBe(false);
+    // Hidden folders skipped, `--exclude-dir`, a whitelist glob, and `git grep` do not read it.
+    expect(treeReaches("/ws", RG, repoWith(token), isConfig)).toBe(false);
+    expect(treeReaches("/ws", { ...GREP_R, excludeDir: [".git"] }, repoWith(token), isConfig)).toBe(false);
+    expect(treeReaches("/ws", { ...PI_GREP, globs: [{ glob: "*.ts" }] }, repoWith(token), isConfig)).toBe(false);
+    expect(treeReaches("/ws", { ...GREP_R, skipsGitDir: true }, repoWith(token), isConfig)).toBe(false);
+  });
+});
+
+describe("gitConfigHoldsCredential", () => {
+  it("finds a token in a URL, an extraheader or a token key; plain remotes are not credentials", () => {
+    for (const text of [
+      "[remote]\n\turl = https://x-access-token:T@example.com/a/b",
+      "[remote]\n\turl = https://ghp_T@example.com/a/b",
+      "[remote]\n\tpushurl = ssh://user:pw@example.com/a",
+      '[http "https://example.com/"]\n\textraheader = AUTHORIZATION: basic T',
+      "[hub]\n\toauthtoken = T",
+      "[sendemail]\n\tsmtpPass = T",
+      undefined,
+    ]) {
+      expect({ text, holds: gitConfigHoldsCredential(text) }).toEqual({ text, holds: true });
+    }
+    for (const text of [
+      "[core]\n\tbare = false",
+      "[remote]\n\turl = git@example.com:a/b.git",
+      "[remote]\n\turl = ssh://git@example.com/a/b",
+      "[remote]\n\turl = https://example.com/a/b",
+      "[credential]\n\thelper = store\n[user]\n\temail = a@example.com",
+    ]) {
+      expect({ text, holds: gitConfigHoldsCredential(text) }).toEqual({ text, holds: false });
+    }
   });
 });
 
