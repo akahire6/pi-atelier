@@ -152,13 +152,13 @@ describe("adding models from a server that needs a key", () => {
     expect(view.text()).toContain("Enter how Pi gets the API key ($NAME or !command).");
     expect(view.host.lastIntent("models.proposeAdd")).toBeUndefined();
 
-    type(field, "!cat ~/keys/strata.txt");
+    type(field, "!cat ~/keys/server-key.txt");
     click(view.button("Review diff and save"));
     await view.settle();
     expect(view.host.lastIntent("models.proposeAdd")?.payload).toEqual({
       origin: "http://127.0.0.1:8001",
       modelIds: ["qwen-flash"],
-      apiKeyRef: "!cat ~/keys/strata.txt",
+      apiKeyRef: "!cat ~/keys/server-key.txt",
     });
   });
 
@@ -178,7 +178,7 @@ describe("adding models from a server that needs a key", () => {
   it("explains the host's refusal of a new keyed provider without a key reference", async () => {
     const view = mount(withEndpoint(keyed));
     click(view.button("Add…"));
-    type(keyField(view), "$STRATA_KEY");
+    type(keyField(view), "$SERVER_KEY");
     click(view.button("Review diff and save"));
     await view.settle();
     await view.fail("models.proposeAdd", { code: "invalid-input", message: API_KEY_REF_REQUIRED });

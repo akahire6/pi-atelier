@@ -10,10 +10,10 @@ import {
 } from "./jsoncEdit";
 
 const MODELS_WITH_COMMENTS = `{
-    // Local servers. Do not remove: the GPU box tunnel lives on 8002.
+    // Local servers. Keep this comment: edits must not drop it.
     "providers": {
         "local": {
-            "baseUrl": "http://127.0.0.1:8002/v1", // ssh -L 8002:localhost:8080 gpu
+            "baseUrl": "http://127.0.0.1:8002/v1", // a forwarded port
             "api": "openai-completions",
             "apiKey": "none",
             "models": [
@@ -75,10 +75,10 @@ describe("applyJsonEdits (golden)", () => {
       "jsonc",
     );
     expect(after).toBe(`{
-    // Local servers. Do not remove: the GPU box tunnel lives on 8002.
+    // Local servers. Keep this comment: edits must not drop it.
     "providers": {
         "local": {
-            "baseUrl": "http://127.0.0.1:8002/v1", // ssh -L 8002:localhost:8080 gpu
+            "baseUrl": "http://127.0.0.1:8002/v1", // a forwarded port
             "api": "openai-completions",
             "apiKey": "none",
             "models": [

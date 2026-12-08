@@ -69,8 +69,8 @@ describe("terminal command line", () => {
 
   it("quotes arguments for each shell", () => {
     expect(quoteShellArg("/plain/path-1.jsonl", "posix")).toBe("/plain/path-1.jsonl");
-    expect(quoteShellArg("/Users/me/自作 ハーネス/it's.jsonl", "posix")).toBe(
-      `'/Users/me/自作 ハーネス/it'\\''s.jsonl'`,
+    expect(quoteShellArg("/Users/me/日本語 フォルダ/it's.jsonl", "posix")).toBe(
+      `'/Users/me/日本語 フォルダ/it'\\''s.jsonl'`,
     );
     expect(quoteShellArg("C:\\a b\\it's", "powershell")).toBe("'C:\\a b\\it''s'");
     expect(quoteShellArg("C:\\a b", "cmd")).toBe('"C:\\a b"');

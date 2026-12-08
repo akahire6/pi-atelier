@@ -230,9 +230,11 @@ describe("proposeAddModels", () => {
       expect(refused.proposal).toBeUndefined();
       expect(refused.error).toEqual({ code: "invalid-input", message: API_KEY_REF_REQUIRED });
     }
-    const added = proposeAddModels({ ...input, apiKeyRef: "!cat ~/keys/strata.txt" });
+    const added = proposeAddModels({ ...input, apiKeyRef: "!cat ~/keys/server-key.txt" });
     expect(added.error).toBeUndefined();
-    expect(JSON.parse(added.proposal?.after ?? "{}").providers["llamacpp-8001"].apiKey).toBe("!cat ~/keys/strata.txt");
+    expect(JSON.parse(added.proposal?.after ?? "{}").providers["llamacpp-8001"].apiKey).toBe(
+      "!cat ~/keys/server-key.txt",
+    );
   });
 
   it("adds models to a provider that already points at a keyed server without asking for its key again", () => {

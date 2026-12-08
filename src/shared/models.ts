@@ -370,8 +370,8 @@ function describesModel(props: LlamaCppProps | undefined): props is LlamaCppProp
 
 /**
  * The `/props` that describes `entry`: in router mode its own `/props?model=<id>`; a router-shaped server that
- * lists one model and whose bare `/props` describes a model (servers that copy llama.cpp's router fields, for
- * example Strata) uses that; a single-model server always uses the bare `/props`.
+ * lists one model and whose bare `/props` describes a model (a llama.cpp-compatible router server that copies
+ * llama.cpp's router fields but serves one model) uses that; a single-model server always uses the bare `/props`.
  */
 function propsFor(
   entry: OpenAiModelEntry,

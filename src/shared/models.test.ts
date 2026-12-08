@@ -236,14 +236,15 @@ describe("classifyServer: llama.cpp", () => {
     ]);
   });
 
-  it("a router-shaped list with one model whose bare /props describes it (Strata) uses that /props", () => {
-    // Strata 0.1.59 copies llama.cpp's router fields (status, models_autoload) but serves one model.
+  it("a router-shaped list with one model whose bare /props describes it uses that /props", () => {
+    // A llama.cpp-compatible router server that copies llama.cpp's router fields (status, models_autoload) but
+    // serves one model.
     const probe: ServerProbe = {
       origin: "http://localhost:8001",
       v1Models: ok({
         data: [
           {
-            id: "qwen3.8-flash",
+            id: "local-model",
             status: { value: "loaded" },
             meta: { n_ctx: 131072 },
             architecture: { input_modalities: ["text", "image"] },
@@ -257,16 +258,16 @@ describe("classifyServer: llama.cpp", () => {
         chat_template_caps: { supports_tools: true, supports_tool_calls: true, supports_preserve_reasoning: true },
         modalities: { vision: true },
         models_autoload: true,
-        model_path: "/models/qwen3.8-flash.gguf",
+        model_path: "/models/local-model.gguf",
       }),
-      llamaModelProps: { "qwen3.8-flash": notFound() },
+      llamaModelProps: { "local-model": notFound() },
     };
     const res = classifyServer(probe);
     if (res.status !== "ok") throw new Error("expected ok");
     expect(res.kind).toBe("llamacpp");
     expect(res.models).toEqual([
       {
-        id: "qwen3.8-flash",
+        id: "local-model",
         vision: true,
         reasoning: { mode: "chat-template" },
         loaded: true,

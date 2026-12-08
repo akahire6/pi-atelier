@@ -1000,7 +1000,7 @@ describe("security review regressions on the real Pi", () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------
-// 2026-12-03 security audit (.tmp/security-audit, not committed): the PoCs of A-1, A-2 and A-3 on the real Pi.
+// 2026-12-03 security audit (docs/security-audit.md): the proofs of concept of A-1, A-2 and A-3 on the real Pi.
 // ---------------------------------------------------------------------------------------------------------
 
 describe("audit A-1: whitespace bash does not split on (Ask mode, no rules)", () => {
