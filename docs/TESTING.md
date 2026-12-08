@@ -9,9 +9,11 @@
 | **VS Code integration** | `npm run build && npm run test:integration` | A real VS Code window (this document) |
 | Live model | `npm run build && npm run test:live` | A real VS Code window and a **real** model server (below) |
 
-**Windows**: CI checks the manifest, types, lint and build on Windows, but runs no tests there yet. About 25 unit
-tests in 11 files still assume POSIX paths (for example `/w/repo` as a workspace) and one hangs; the end-to-end
-harness relies on POSIX signals. Making them portable is open work.
+**Windows**: CI runs the unit tests on Windows too (with longer Vitest timeouts and a step time limit), besides the
+manifest, type, lint and build checks. The tests that need POSIX shells, tools or signals skip themselves there. When
+a test compares paths, build the expectation the way the code does (`path.resolve("/work/app")` is `C:\work\app` on
+Windows) instead of writing `/work/app/...`. The end-to-end and VS Code integration tests run on Linux and macOS only:
+the end-to-end harness relies on POSIX signals.
 
 In CI (`CI` is set) the VS Code integration tests are retried once: a real VS Code under xvfb on a shared runner is
 sensitive to timing (focus moving into webviews, tab objects). The DevTools connection also turns on focus emulation

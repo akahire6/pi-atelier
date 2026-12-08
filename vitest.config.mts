@@ -20,6 +20,10 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}", "test/unit/**/*.test.ts"],
     environment: "node",
     restoreMocks: true,
+    // A test or hook that waits longer fails instead of holding the run (CI on Windows passes longer limits).
+    // Neither can stop a test that blocks the event loop: CI's step timeout is the backstop for that.
     testTimeout: 10_000,
+    hookTimeout: 10_000,
+    teardownTimeout: 10_000,
   },
 });

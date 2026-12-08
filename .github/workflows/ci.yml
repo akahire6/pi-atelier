@@ -66,11 +66,22 @@ jobs:
       - name: Lint and layering
         run: npm run lint
 
-      # Not on Windows yet: about 25 unit tests in 11 files still assume POSIX paths, and one hangs there.
-      # Windows still gets the manifest, type, lint and build checks above and below (README, "Requirements").
       - name: Unit tests
         if: runner.os != 'Windows'
         run: npm test
+
+      # The same unit tests on Windows; the few that need POSIX tools, shells or signals skip themselves there.
+      # Windows runners are slower, so Vitest gets more time per test and hook; the step's own limit also stops a
+      # test that blocks the event loop, which no Vitest timeout can end (one once held the runner for six hours).
+      # TEMP/TMP: the default temp folder is an 8.3 short path (C:\Users\RUNNER~1\...), which real paths expand
+      # and the approval policy treats as ambiguous; the runner's own temp folder has long names only.
+      - name: Unit tests (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: npm test -- --testTimeout=30000 --hookTimeout=30000
 
       - name: Build
         run: npm run build
