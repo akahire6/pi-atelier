@@ -2,7 +2,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { acquirePiFileLock, applyProposal, backupFolderFor, LockedError, readConfigFile } from "./apply";
+import {
+  acquirePiFileLock,
+  applyProposal,
+  backupFolderFor,
+  LockedError,
+  readConfigFile,
+  resolveThroughLinks,
+} from "./apply";
 import { buildProposal } from "./jsoncEdit";
 
 let root: string;
@@ -148,6 +155,62 @@ describe("applyProposal", () => {
       expect(fs.readFileSync(inner, "utf8")).toBe('{ "mcpServers": {} }\n');
     },
   );
+
+  const projectProposal = (file: string, exists = false) =>
+    buildProposal({
+      target: { kind: "project-mcp.json", path: file, scope: "project", exists },
+      kind: "add-mcp-server",
+      before: "",
+      after: '{ "mcpServers": {} }\n',
+      summary: [],
+    });
+
+  it.skipIf(process.platform === "win32")(
+    "refuses a new project file whose folder links out of the project (security audit S-4)",
+    async () => {
+      const project = path.join(root, "repo");
+      const outside = path.join(root, "elsewhere");
+      fs.mkdirSync(project, { recursive: true });
+      fs.mkdirSync(outside);
+      fs.symlinkSync(outside, path.join(project, ".pi"));
+      const result = await applyProposal(projectProposal(path.join(project, ".pi", "mcp.json")), { backupDir });
+      expect(result).toMatchObject({ ok: false, reason: "write-failed" });
+      expect(fs.readdirSync(outside)).toEqual([]);
+      // A dangling link cannot be told apart from a link out of the project: refused as well.
+      fs.rmSync(path.join(project, ".pi"));
+      fs.symlinkSync(path.join(root, "missing"), path.join(project, ".pi"));
+      expect(await applyProposal(projectProposal(path.join(project, ".pi", "mcp.json")), { backupDir })).toMatchObject({
+        ok: false,
+        reason: "write-failed",
+      });
+      expect(fs.existsSync(path.join(root, "missing"))).toBe(false);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "creates a project file in a workspace opened through a link (security audit S-4)",
+    async () => {
+      const real = path.join(root, "volumes", "repo");
+      fs.mkdirSync(real, { recursive: true });
+      const opened = path.join(root, "code-link");
+      fs.symlinkSync(real, opened);
+      const file = path.join(opened, ".pi", "mcp.json");
+      expect(await applyProposal(projectProposal(file), { backupDir })).toMatchObject({ ok: true });
+      expect(fs.readFileSync(path.join(real, ".pi", "mcp.json"), "utf8")).toBe('{ "mcpServers": {} }\n');
+    },
+  );
+});
+
+describe("resolveThroughLinks", () => {
+  it("resolves the nearest existing folder and appends the rest", async () => {
+    const real = path.join(root, "real");
+    fs.mkdirSync(real);
+    expect(await resolveThroughLinks(path.join(real, "a", "b.json"))).toBe(path.join(real, "a", "b.json"));
+    if (process.platform !== "win32") {
+      fs.symlinkSync(real, path.join(root, "link"));
+      expect(await resolveThroughLinks(path.join(root, "link", "a", "b.json"))).toBe(path.join(real, "a", "b.json"));
+    }
+  });
 });
 
 describe("Pi's settings lock", () => {

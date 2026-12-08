@@ -135,10 +135,35 @@ async function writeBackup(
 
 /** Resolves a symlinked config file to the file it points at, so a rename does not replace the link. */
 async function realTarget(filePath: string): Promise<string> {
-  try {
-    return await fs.realpath(filePath);
-  } catch {
-    return filePath;
+  return (await resolveThroughLinks(filePath)) ?? filePath;
+}
+
+/**
+ * Where a path leads once every link on the way is followed, also when its last parts do not exist yet: the real path
+ * of the nearest folder that exists, then the rest. Undefined when that cannot be told (a dangling link, no access):
+ * `fs.realpath` alone fails for a file that does not exist yet, which let a link to a folder outside the project pass
+ * as the project's own folder, and refused new files in a workspace opened through a link or a `subst` drive (security
+ * audit 2026-12-08, S-4).
+ */
+export async function resolveThroughLinks(filePath: string): Promise<string | undefined> {
+  let current = path.resolve(filePath);
+  const missing: string[] = [];
+  for (;;) {
+    try {
+      const real = await fs.realpath(current);
+      return missing.length === 0 ? real : path.join(real, ...missing.reverse());
+    } catch (error) {
+      if (!isErrno(error, "ENOENT")) return undefined;
+      // A link whose target is missing exists itself: where a write through it lands is not this folder.
+      const exists = await fs.lstat(current).then(
+        () => true,
+        () => false,
+      );
+      const parent = path.dirname(current);
+      if (exists || parent === current) return undefined;
+      missing.push(path.basename(current));
+      current = parent;
+    }
   }
 }
 
@@ -186,14 +211,21 @@ export async function applyProposal(proposal: ConfigProposal, options: ApplyOpti
       : { ok: false, proposalId: proposal.id, reason, message };
   const now = options.now ?? Date.now;
   const target = await realTarget(proposal.target.path);
-  // A project's file is the repository's: a link out of the project would make the write land elsewhere, after a
-  // diff that named the project file (security audit 2026-12-03, B-8). The user's own files may be links (dotfiles).
+  // A project's file is the repository's: a link out of the project (the file, or a folder on the way such as `.pi`)
+  // would make the write land elsewhere, after a diff that named the project file (security audit 2026-12-03, B-8).
+  // The user's own files may be links (dotfiles).
   if (proposal.target.scope === "project") {
     const project = path.dirname(path.dirname(proposal.target.path));
-    const realProject = await realTarget(project);
-    const inside = path.relative(realProject, target);
-    if (inside.startsWith("..") || path.isAbsolute(inside)) {
-      return fail("write-failed", `${proposal.target.path} is a link to ${target}, outside the project`);
+    const [realProject, realFile] = await Promise.all([
+      resolveThroughLinks(project),
+      resolveThroughLinks(proposal.target.path),
+    ]);
+    if (realProject === undefined || realFile === undefined) {
+      return fail("write-failed", `cannot tell where ${proposal.target.path} leads`);
+    }
+    const inside = path.relative(realProject, realFile);
+    if (inside === "" || inside.startsWith("..") || path.isAbsolute(inside)) {
+      return fail("write-failed", `${proposal.target.path} is a link to ${realFile}, outside the project`);
     }
   }
 
