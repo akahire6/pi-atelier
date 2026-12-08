@@ -22,7 +22,8 @@ describe("diffContents", () => {
     expect(lines.find((l) => l.t === "del")).toEqual({ t: "del", text: "c", old: 3 });
     expect(lines.find((l) => l.t === "add")).toEqual({ t: "add", text: "C", new: 3 });
     expect(diffMeta(diff)).toBe("+2 −1");
-    expect(diffSummary(diff)).toBe("+2 −1 · 1 hunk");
+    // Numbers only: the webview adds the localized hunk count.
+    expect(diffSummary(diff)).toBe("+2 −1");
   });
 
   it("marks new files", () => {
@@ -75,7 +76,8 @@ describe("tool views", () => {
       {},
     );
     expect(bash.result.meta).toMatchObject({ exitCode: 2 });
-    expect(bash.meta).toBe("exit 2");
+    // Facts only: the webview builds the localized header ("exit 2") from result.meta.
+    expect(bash.meta).toBeUndefined();
     const grep = buildResult(
       "grep",
       {
@@ -91,7 +93,7 @@ describe("tool views", () => {
       {},
     );
     expect(grep.result.meta).toMatchObject({ matches: 2, files: 2, limitReached: true });
-    expect(grep.meta).toBe("2 matches · limit reached");
+    expect(grep.meta).toBeUndefined();
     const image = buildResult(
       "read",
       { content: [{ type: "image", data: "AAAA", mimeType: "image/png" }], isError: false },

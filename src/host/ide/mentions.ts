@@ -191,23 +191,26 @@ function matchesKeyword(kind: keyof typeof SPECIAL_KEYWORDS, query: string): boo
   return SPECIAL_KEYWORDS[kind].some((word) => word.startsWith(query));
 }
 
-/** Selection, problems and terminal entries that apply right now and match the query. */
+/**
+ * Selection, problems and terminal entries that apply right now and match the query. Their `label` is empty: the
+ * webview names them by `kind` in the user's language ("Selection", "問題" …); `detail` is raw data.
+ */
 export function specialItems(ide: IdeContext, cwd: string, query: string): MentionItemVM[] {
   const out: MentionItemVM[] = [];
   if (matchesKeyword("selection", query)) {
     const selection = ide.selection();
     if (selection) {
       const display = displayPath(selection.abs, cwd);
-      out.push({ kind: "selection", label: "Selection", detail: `${display}:${rangeLabel(selection)}` });
+      out.push({ kind: "selection", label: "", detail: `${display}:${rangeLabel(selection)}` });
     }
   }
   if (matchesKeyword("diagnostics", query)) {
     const summary = problemSummary(ide, cwd);
-    if (summary) out.push({ kind: "diagnostics", label: "Problems", detail: summary.detail });
+    if (summary) out.push({ kind: "diagnostics", label: "", detail: summary.detail });
   }
   if (matchesKeyword("terminal", query)) {
     const name = ide.activeTerminalName();
-    if (name !== undefined) out.push({ kind: "terminal", label: "Terminal", detail: name });
+    if (name !== undefined) out.push({ kind: "terminal", label: "", detail: name });
   }
   return out;
 }

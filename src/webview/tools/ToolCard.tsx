@@ -32,7 +32,7 @@ import { Badge, Codicon, Collapsible, IconButton, Spinner, Tabs } from "../ui";
 import { bashCommand } from "./cards/BashCard";
 import { Note, openFileRef, RawText, useOpenFile } from "./common";
 import { defaultOpen } from "./density";
-import { deniedByText, kindIcon, phaseText } from "./labels";
+import { deniedByText, headerMeta, kindIcon, phaseText } from "./labels";
 import { RawArguments, RawResult } from "./RawViews";
 import { cardFor } from "./registry";
 import "./tools.css";
@@ -122,7 +122,8 @@ function headerTitle(call: ToolCallVM): string {
 
 function ToolHeader({ call }: { call: ToolCallVM }) {
   const format = useFormat();
-  const meta = call.result?.meta;
+  const facts = call.result?.meta;
+  const meta = headerMeta(call, format);
   const duration = call.t0 !== undefined && call.t1 !== undefined ? call.t1 - call.t0 : undefined;
   return (
     <>
@@ -131,21 +132,21 @@ function ToolHeader({ call }: { call: ToolCallVM }) {
         <span className="pia-tool__title pia-truncate" title={revealHiddenText(call.title)}>
           {headerTitle(call)}
         </span>
-        {call.meta && <span className="pia-tool__meta">{call.meta}</span>}
+        {meta && <span className="pia-tool__meta">{meta}</span>}
       </span>
       <span className="pia-tool__status">
-        {meta?.untrusted && (
+        {facts?.untrusted && (
           <Badge tone="warning" icon="shield">
             {l10n.t("External content")}
           </Badge>
         )}
-        {meta?.limitReached && <Badge tone="warning">{l10n.t("Limit reached")}</Badge>}
-        {meta?.trimmed && (
+        {facts?.limitReached && <Badge tone="warning">{l10n.t("Limit reached")}</Badge>}
+        {facts?.trimmed && (
           <Badge tone="info" icon="fold">
             {l10n.t(
               "Trimmed to {0} of {1} tok",
-              format.tokens(meta.trimmed.shownTokens),
-              format.tokens(meta.trimmed.totalTokens),
+              format.tokens(facts.trimmed.shownTokens),
+              format.tokens(facts.trimmed.totalTokens),
             )}
           </Badge>
         )}

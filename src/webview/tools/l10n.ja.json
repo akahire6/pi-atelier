@@ -106,5 +106,16 @@
   "Waiting for output…": "出力を待っています…",
   "exit code {0}": "終了コード {0}",
   "Output truncated by the tool": "ツールが出力を切り詰めました",
-  "Open the full output": "完全な出力を開く"
+  "Open the full output": "完全な出力を開く",
+  "1 match": "1 件一致",
+  "1 file": "1 ファイル",
+  "1 entry": "1 項目",
+  "{0} entries": "{0} 項目",
+  "1 result": "1 件の結果",
+  "{0} results": "{0} 件の結果",
+  "1 line": "1 行",
+  "1 hunk": "1 個の差分ブロック",
+  "{0} hunks": "{0} 個の差分ブロック",
+  "binary file": "バイナリファイル",
+  "too large to show": "大きすぎて表示できません"
 }

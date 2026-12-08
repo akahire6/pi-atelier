@@ -120,7 +120,7 @@ describe("ApprovalDock: rendering", () => {
     press(card(view) as HTMLElement, KEYS.j);
     const el = card(view);
     expect(el?.textContent).toContain("github › create_issue");
-    expect(el?.textContent).toContain("Called by codemode: script (14 lines)");
+    expect(el?.textContent).toContain('Called by codemode: const flaky = await searchTools("issues");');
     expect(el?.textContent).toContain("The tool says it may be destructive");
     expect(el?.querySelector(".pia-approval__args")?.textContent).toContain('"repo": "app"');
   });

@@ -357,7 +357,7 @@ describe("tool calls", () => {
       toolCallId: "t1",
       toolName: "edit",
       title: "src/auth.ts",
-      summary: "+2 −1 · 1 hunk",
+      summary: "+2 −1",
       reasons: ["mode"],
       batch: { index: 1, count: 1 },
       canEdit: false,
@@ -477,7 +477,11 @@ describe("tool calls", () => {
     h.assistant([{ type: "toolCall", id: "cm", name: "codemode", arguments: { script } }], { stopReason: "toolUse" });
     h.emit(toolStart("cm", "codemode", { script }));
     let parent = tools(h.lastRow("assistant"))[0];
-    expect(parent).toMatchObject({ title: "script (2 lines)", preview: { t: "code", lang: "js" }, phase: "running" });
+    expect(parent).toMatchObject({
+      title: 'await mcp__github.create_issue({ title: "Flaky" });',
+      preview: { t: "code", lang: "js" },
+      phase: "running",
+    });
 
     h.emit(toolStart("cm/1", "mcp__github__create_issue", { title: "Flaky" }, "cm"));
     const gate = h.bridge.gate({
@@ -492,7 +496,7 @@ describe("tool calls", () => {
       kind: "mcp",
       server: "github",
       title: "github › create_issue",
-      parent: { toolCallId: "cm", toolName: "codemode", title: "script (2 lines)" },
+      parent: { toolCallId: "cm", toolName: "codemode", title: 'await mcp__github.create_issue({ title: "Flaky" });' },
       reasons: ["mode", "destructiveHint"],
       argsText: '{\n  "title": "Flaky"\n}',
     });
@@ -635,7 +639,6 @@ describe("tool calls", () => {
     await h.settle();
     expect(tools(h.lastRow("assistant"))[0]).toMatchObject({
       phase: "error",
-      meta: "exit 1",
       preview: { t: "terminal", tail: "[earlier output truncated]\n ✓ 4 tests\n" },
       result: { isError: true, meta: { exitCode: 1 } },
     });

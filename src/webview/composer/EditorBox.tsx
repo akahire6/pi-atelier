@@ -32,7 +32,7 @@ import { Badge, Codicon, cx, Spinner } from "../ui";
 import type { ComposerActions } from "./actions";
 import { Editor, syncMirrorScroll } from "./Editor";
 import { filesOf } from "./images";
-import { attachmentIcon, commandDescription, commandScopeLabel, commandSourceLabel } from "./labels";
+import { attachmentIcon, commandDescription, commandScopeLabel, commandSourceLabel, mentionLabel } from "./labels";
 import { optionId, SuggestPopup } from "./SuggestPopup";
 import {
   type DraftEdit,
@@ -49,12 +49,13 @@ import {
 import { useMentionSearch } from "./useMentionSearch";
 
 function MentionRow({ item }: { item: MentionItemVM }) {
+  const label = mentionLabel(item);
   return (
     <>
       <Codicon name={attachmentIcon(item.kind)} className="pia-suggest__icon" />
       <span className="pia-suggest__main">
-        <span className="pia-suggest__label">{item.label}</span>
-        {item.detail && item.detail !== item.label && <span className="pia-suggest__detail">{item.detail}</span>}
+        <span className="pia-suggest__label">{label}</span>
+        {item.detail && item.detail !== label && <span className="pia-suggest__detail">{item.detail}</span>}
       </span>
     </>
   );
@@ -241,7 +242,7 @@ export function EditorBox({ canSend, actions }: EditorBoxProps) {
         }
       })
       .catch(() => {
-        platform.toasts.show({ level: "warning", title: l10n.t("Could not attach {0}.", item.label) });
+        platform.toasts.show({ level: "warning", title: l10n.t("Could not attach {0}.", mentionLabel(item)) });
       });
   };
 

@@ -148,7 +148,9 @@ export function deriveView(name: string, kind: ToolKind, args: unknown, ctx: Pat
     }
     case "codemode": {
       const script = str(args, "script", "code", "source");
-      if (script) view.title = `script (${script.split("\n").length} lines)`;
+      // Raw data, like a command: its first line. The webview adds the localized line count (design §7.3).
+      const first = script?.split("\n").find((line) => line.trim() !== "");
+      if (first) view.title = oneLine(first, 120);
       return view;
     }
     default:
@@ -264,9 +266,8 @@ export function buildResult(
   const meta = resultMeta(kind, text, details, raw.structuredContent);
   if (Object.keys(meta).length > 0) result.meta = meta;
 
+  // The card header's counts ("3 matches", "exit 1") are built and localized by the webview from `result.meta`.
   const view: ResultView = { result };
-  const header = headerMeta(kind, meta);
-  if (header !== undefined) view.meta = header;
   if (kind === "read" && !raw.isError && images === 0 && text.length > 0 && text.length <= CODE_PREVIEW_MAX_CHARS) {
     const preview: ToolPreviewVM = { t: "code", text };
     const lang = context.file ? languageOf(context.file.path) : undefined;
@@ -343,28 +344,6 @@ function resultMeta(kind: ToolKind, text: string, details: Args | undefined, str
       break;
   }
   return meta;
-}
-
-function headerMeta(kind: ToolKind, meta: ToolResultMeta): string | undefined {
-  switch (kind) {
-    case "bash":
-      return meta.exitCode !== undefined && meta.exitCode !== 0 ? `exit ${meta.exitCode}` : undefined;
-    case "grep":
-      return meta.matches !== undefined
-        ? `${meta.matches} ${meta.matches === 1 ? "match" : "matches"}${meta.limitReached ? " · limit reached" : ""}`
-        : undefined;
-    case "find":
-    case "ls":
-      return meta.files !== undefined
-        ? `${meta.files} ${kind === "ls" ? "entries" : "files"}${meta.limitReached ? " · limit reached" : ""}`
-        : undefined;
-    case "webSearch":
-      return meta.results !== undefined ? `${meta.results} results` : undefined;
-    case "webFetch":
-      return meta.page !== undefined && meta.pages !== undefined ? `page ${meta.page}/${meta.pages}` : undefined;
-    default:
-      return undefined;
-  }
 }
 
 function countLines(text: string): number {

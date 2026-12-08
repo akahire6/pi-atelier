@@ -111,19 +111,22 @@ function convertLines(hunk: StructuredPatchHunk): DiffLineVM[] {
   return lines;
 }
 
-/** Header detail for a diff, for example `+12 −3`. */
+/**
+ * Header detail for a diff, for example `+12 −3`: numbers only. An opaque diff (binary, too large) has none; the
+ * webview names it from `DiffVM.opaque` in the user's language.
+ */
 export function diffMeta(diff: DiffVM): string {
-  if (diff.added === 0 && diff.removed === 0) return diff.opaque ? diff.opaque : "";
+  if (diff.added === 0 && diff.removed === 0) return "";
   if (diff.removed === 0) return `+${diff.added}`;
   return `+${diff.added} −${diff.removed}`;
 }
 
-/** Approval summary, for example `+12 −3 · 2 hunks`. */
+/**
+ * Approval summary: the same numbers as `diffMeta`. The webview adds the localized hunk count from the diff itself
+ * (`+12 −3 · 2 hunks`), so no English reaches a Japanese UI.
+ */
 export function diffSummary(diff: DiffVM): string {
-  const meta = diffMeta(diff);
-  const hunks = diff.hunks.length + (diff.omittedHunks ?? 0);
-  if (hunks === 0) return meta;
-  return `${meta} · ${hunks} ${hunks === 1 ? "hunk" : "hunks"}`;
+  return diffMeta(diff);
 }
 
 /**

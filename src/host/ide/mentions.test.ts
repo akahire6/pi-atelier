@@ -106,9 +106,10 @@ describe("searchMentions", () => {
     fake.terminalName = "zsh";
     const items = await searchMentions(fake, { cwd: ROOT, query: "" });
     expect(items.slice(0, 3)).toEqual([
-      { kind: "selection", label: "Selection", detail: "src/auth.ts:38-44" },
-      { kind: "diagnostics", label: "Problems", detail: "(1)" },
-      { kind: "terminal", label: "Terminal", detail: "zsh" },
+      // No English label: the webview names these by kind in the user's language.
+      { kind: "selection", label: "", detail: "src/auth.ts:38-44" },
+      { kind: "diagnostics", label: "", detail: "(1)" },
+      { kind: "terminal", label: "", detail: "zsh" },
     ]);
     expect((await searchMentions(fake, { cwd: ROOT, query: "sel" }))[0]?.kind).toBe("selection");
     expect((await searchMentions(fake, { cwd: ROOT, query: "問題" }))[0]?.kind).toBe("diagnostics");

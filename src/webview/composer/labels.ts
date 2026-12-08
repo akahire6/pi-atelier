@@ -95,6 +95,20 @@ export function commandScopeLabel(scope: NonNullable<SlashCommandVM["scope"]>): 
   }
 }
 
+/** What the `@` popup calls an item: the host names files and symbols (raw paths); the special items are named here. */
+export function mentionLabel(item: MentionItemVM): string {
+  switch (item.kind) {
+    case "selection":
+      return l10n.t("Selection");
+    case "diagnostics":
+      return l10n.t("Problems");
+    case "terminal":
+      return l10n.t("Terminal");
+    default:
+      return item.label;
+  }
+}
+
 export function attachmentIcon(kind: AttachmentKind | MentionItemVM["kind"]): string {
   switch (kind) {
     case "file":

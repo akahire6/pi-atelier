@@ -243,7 +243,7 @@ describe("buildTranscript", () => {
       diff: { path: "src/auth.ts", added: 2, removed: 1, firstChangedLine: 39 },
     });
     const codemode = tool(built.rows[1], 1);
-    expect(codemode).toMatchObject({ title: "script (2 lines)", childrenResultsPersisted: false });
+    expect(codemode).toMatchObject({ title: "a()", childrenResultsPersisted: false });
     expect(codemode?.children?.[0]).toMatchObject({
       id: "cm/1",
       kind: "mcp",

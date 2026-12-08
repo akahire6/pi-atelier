@@ -440,7 +440,6 @@ function toolsReadBash(): Scenario {
     patch: {
       phase: "error",
       t1: T0 + tl.now,
-      meta: "exit 1",
       result: { body: inlineText(output.join("")), isError: true, estTokens: 96, meta: { exitCode: 1, lines: 11 } },
     },
   });
@@ -553,7 +552,7 @@ function editApproval(): Scenario {
       value: [
         approval("ap1", "t1", "edit", "src/auth.ts", {
           rowId: "a1",
-          summary: "+2 −1 · 1 hunk",
+          summary: "+2 −1",
           diff: AUTH_DIFF,
           suggestedRules: [
             { id: "r1", scope: "session", tool: "edit", pattern: "src/**", match: "glob" },
@@ -645,7 +644,7 @@ function multiApproval(): Scenario {
           toolBlock(
             toolCall("t3", "codemode", "codemode", {
               phase: "running",
-              title: "script (14 lines)",
+              title: 'const flaky = await searchTools("issues");',
               argsText: '{"script":"const flaky = await searchTools(\\"issues\\");\\n…"}',
               preview: {
                 t: "code",
@@ -674,7 +673,7 @@ function multiApproval(): Scenario {
     approvals: [
       approval("ap1", "t1", "edit", "config/app.json", {
         rowId: "a1",
-        summary: "+1 −1 · 1 hunk",
+        summary: "+1 −1",
         diff: configDiff,
         suggestedRules: [{ id: "r1", scope: "session", tool: "edit", pattern: "config/**", match: "glob" }],
         batch: { index: 1, count: 3 },
@@ -685,7 +684,7 @@ function multiApproval(): Scenario {
         argsText: '{\n  "owner": "acme",\n  "repo": "app",\n  "title": "Flaky: auth refresh"\n}',
         reasons: ["mode", "destructiveHint"],
         suggestedRules: [{ id: "r3", scope: "session", tool: "mcp__github__create_issue", match: "any" }],
-        parent: { toolCallId: "t3", toolName: "codemode", title: "script (14 lines)" },
+        parent: { toolCallId: "t3", toolName: "codemode", title: 'const flaky = await searchTools("issues");' },
         canEdit: false,
         ts: T0 + 400,
       }),
@@ -926,7 +925,6 @@ export function longTranscript(turns: number): RowVM[] {
               toolCall(`t${n}`, "bash", "bash", {
                 title: "npm test",
                 argsText: '{"command":"npm test"}',
-                meta: "exit 0",
                 result: {
                   body: inlineText(` Test Files  ${i} passed (${i})\n`),
                   isError: false,
@@ -1166,7 +1164,7 @@ function planCard(): Scenario {
           toolBlock(
             toolCall("t1", "grep", "grep", {
               title: "refreshToken",
-              meta: "3 matches",
+              meta: "src",
               argsText: '{"pattern":"refreshToken","path":"src"}',
               result: {
                 body: inlineText(
@@ -1326,7 +1324,6 @@ function toolGallery(): Scenario {
           toolBlock(
             toolCall("g1", "ls", "ls", {
               title: "src",
-              meta: "6 entries",
               argsText: '{"path":"src"}',
               result: {
                 body: inlineText("api.ts\nauth.test.ts\nauth.ts\ncache.ts\npayment/\nsession.ts"),
@@ -1339,7 +1336,6 @@ function toolGallery(): Scenario {
           toolBlock(
             toolCall("g2", "find", "find", {
               title: "**/*.test.ts",
-              meta: "200 files · limit reached",
               argsText: '{"pattern":"**/*.test.ts"}',
               result: {
                 body: { deferred: { key: "body:g2", bytes: 14_200 } },
@@ -1369,7 +1365,6 @@ function toolGallery(): Scenario {
           toolBlock(
             toolCall("g4", "web_search", "webSearch", {
               title: "vitest fake timers advanceTimersByTime",
-              meta: "5 results",
               argsText: '{"query":"vitest fake timers advanceTimersByTime","count":5}',
               result: {
                 body: inlineText(
@@ -1384,7 +1379,6 @@ function toolGallery(): Scenario {
           toolBlock(
             toolCall("g5", "web_fetch", "webFetch", {
               title: "https://vitest.dev/guide/mocking",
-              meta: "page 1/4",
               argsText: '{"url":"https://vitest.dev/guide/mocking"}',
               result: {
                 body: { deferred: { key: "body:g5", bytes: 22_100 } },

@@ -5,8 +5,8 @@
 import type { ApprovalVM, SuggestedRuleVM } from "@shared/protocol/viewmodel";
 import * as l10n from "@vscode/l10n";
 import { type Ref, useId, useMemo } from "react";
-import { boundChord, createCompositionGuard, matchesChord, useHostInfo } from "../platform";
-import { DiffView } from "../tools";
+import { boundChord, createCompositionGuard, matchesChord, useFormat, useHostInfo } from "../platform";
+import { DiffView, diffSummaryText } from "../tools";
 import { Badge, Button, Codicon, IconButton, Kbd, Menu, RevealedText, Spinner, TextInput } from "../ui";
 import {
   allowRuleLabel,
@@ -76,6 +76,13 @@ function RealPath({ path }: { path: string }) {
   return <span className="pia-muted pia-mono">{l10n.t("→ {0}", path)}</span>;
 }
 
+/** `+12 −3 · 2 hunks`, built from the diff in the user's language (the host's `summary` is numbers only). */
+function Summary({ approval }: { approval: ApprovalVM }) {
+  const format = useFormat();
+  const text = approval.diff ? diffSummaryText(approval.diff, format) : approval.summary;
+  return text ? <span className="pia-muted pia-approval__summary">{text}</span> : null;
+}
+
 function Target({ approval, id }: { approval: ApprovalVM; id: string }) {
   switch (approval.kind) {
     case "edit":
@@ -85,7 +92,7 @@ function Target({ approval, id }: { approval: ApprovalVM; id: string }) {
           <span className="pia-mono pia-approval__path">{approval.diff?.path ?? approval.title}</span>
           {approval.realPath && <RealPath path={approval.realPath} />}
           {approval.diff?.isNew && <Badge tone="info">{l10n.t("New file")}</Badge>}
-          {approval.summary && <span className="pia-muted pia-approval__summary">{approval.summary}</span>}
+          <Summary approval={approval} />
         </span>
       );
     case "bash":

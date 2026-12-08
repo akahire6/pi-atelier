@@ -469,7 +469,10 @@ export interface ToolCallVM {
   args?: unknown;
   /** One-line summary for the card header: a path, a command, a query. Raw data, not localized. */
   title: string;
-  /** Secondary header detail: a line range, `+12 −3`, a result count. Raw data, not localized. */
+  /**
+   * Secondary header detail: a path, a line range, `+12 −3`. Raw data, not localized. Counts ("3 matches", "exit 1",
+   * a script's lines) are not sent as text: the webview writes them from `result.meta` in the user's language.
+   */
   meta?: string;
   /** The file this call is about, for click-to-open. */
   file?: FileRefVM;
@@ -679,7 +682,7 @@ export interface ApprovalVM {
   toolName: string;
   /** Header line: the path, command or tool target. Raw data. */
   title: string;
-  /** Short secondary line, for example `+12 −3 · 2 hunks`. Raw data. */
+  /** Short secondary line, for example `+12 −3`. Raw data: the webview adds the localized hunk count from `diff`. */
   summary?: string;
   /** For `edit` and `write`: the exact change that will be applied. */
   diff?: DiffVM;
@@ -812,6 +815,7 @@ export interface MentionItemVM {
    * line range (`src/auth.ts#L10-L24`), inserted and attached like a file.
    */
   kind: "file" | "folder" | "selection" | "diagnostics" | "terminal" | "symbol";
+  /** A file or symbol name. Empty for `selection`, `diagnostics` and `terminal`: the webview names them by kind. */
   label: string;
   /** Workspace-relative path or other detail. */
   detail?: string;

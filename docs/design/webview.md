@@ -310,7 +310,10 @@ A user's manual expand / collapse of a card overrides the density for that card 
 
 ### 7.3 Tool cards
 
-Header: codicon by `ToolKind`, `title`, `meta`, phase text, elapsed time (`t0`/`t1`), `≈estTokens`. Body by kind:
+Header: codicon by `ToolKind`, `title`, the detail, phase text, elapsed time (`t0`/`t1`), `≈estTokens`. The detail is
+`meta` (raw: a path, a line range, `+12 −3`) until the result arrives; counts (`3 matches`, `exit 1`, `page 1/4`, a
+script's `14 lines`) are written by the webview from `result.meta` in the user's language, with English plurals.
+The host never sends them as text. Body by kind:
 
 | Kind                   | Header example           | Body                                                                                                                                                       |
 | ---------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -321,7 +324,7 @@ Header: codicon by `ToolKind`, `title`, `meta`, phase text, elapsed time (`t0`/`
 | `webSearch`            | query · `5 results`      | Result list; links go through the host. "External content" badge when `meta.untrusted`                                                                     |
 | `webFetch`             | URL · `page 1/4`         | Collapsed text body, "External content" badge, final URL when it differs                                                                                   |
 | `mcp`                  | `github › search_code`   | Arguments as a key/value table; result blocks: text, image, `json` tree, `resource` chips                                                                  |
-| `codemode`             | `script (14 lines)`      | Script source + a timeline of `children`. When `childrenResultsPersisted === false` and a child has no result: "result was not saved"                      |
+| `codemode`             | first line · `14 lines`  | Script source + a timeline of `children`. When `childrenResultsPersisted === false` and a child has no result: "result was not saved"                      |
 | `toolSearch` / `other` | tool name                | Generic JSON tree of arguments and result blocks                                                                                                           |
 
 Phases (`ToolPhase`): `args` (arguments streaming; show the growing `argsText` or the provisional preview), `pending`,
@@ -368,7 +371,8 @@ Keys (active only while focus is on the approval card or one of its controls; En
 
 - Rule suggestions are rendered as `<tool>: <pattern>` with the match kind (`SuggestedRuleVM`); a menu lists the others.
 - Several pending approvals show a `1/3` pager and, when two or more share a kind, "Allow all 2 edits"
-  (`similar: true`). An approval with `parent` shows the parent call ("from codemode: script (14 lines)").
+  (`similar: true`). An approval with `parent` shows the parent call ("Called by codemode: const issues = …").
+  The summary line (`+12 −3 · 2 hunks`) is built from `diff` in the webview.
 - `reasons` explain why the policy asked (localized list: outside the workspace, shell syntax, destructive hint …).
 - `stale: true` disables the allow buttons and shows "The file changed, recomputing…". A new `rev` replaces the diff.
 - Focus: the dock takes focus automatically only when the webview has focus **and the draft is empty**. Otherwise it
@@ -422,7 +426,7 @@ the card is **Plan ready** with **Execute (ask)** as the primary button and the 
   dock shortcuts. This is a hard requirement with a Playwright test.
 - **`@` mentions**: typing `@` opens a popup at the caret; the query goes to `mention.search` (debounced 80 ms). Files
   and folders insert `@relative/path` into the text and add a chip (`attach.add`). "Selection", "Problems" and
-  "Terminal" add chips only.
+  "Terminal" add chips only; the host sends them without a label and the popup names them by `kind`.
 - **Attachment tray** (`snapshot.tray`, host-owned): chips with state `on` are sent with the next message; `suggested`
   chips are dimmed with a `+` and turn on when clicked (`attach.set`). Each chip shows `≈estTokens` in its tooltip.
   The active file arrives as a suggestion; a selection arrives `on` (origin `auto`) unless it is large, in which case

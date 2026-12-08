@@ -78,7 +78,7 @@ describe("mention.search", () => {
     expect(result).toMatchObject({ ok: true });
     const items = result.ok ? result.data.items : [];
     expect(items).toHaveLength(4);
-    expect(items[0]).toEqual({ kind: "selection", label: "Selection", detail: "src/auth.ts:3" });
+    expect(items[0]).toEqual({ kind: "selection", label: "", detail: "src/auth.ts:3" });
     const auth = await r.intent({ kind: "mention.search", query: "auth" });
     expect(auth.ok && auth.data.items[0]).toEqual({
       kind: "file",

@@ -8,6 +8,7 @@
 export { type AnsiLine, type AnsiSegment, parseAnsi, stripAnsi } from "./ansi";
 export { DiffView, type DiffViewProps } from "./DiffView";
 export { defaultOpen, isPinnedInFocus, summarizeCalls, type ToolSummary } from "./density";
+export { codemodeScript, diffSummaryText, headerMeta } from "./labels";
 export { cardFor } from "./registry";
 export { Terminal, type TerminalProps } from "./Terminal";
 export { ToolCard, type ToolCardProps } from "./ToolCard";

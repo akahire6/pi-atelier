@@ -52,10 +52,11 @@ const FILES = [
 
 export function mentionItems(query: string, limit = 20): MentionItemVM[] {
   const q = query.toLowerCase();
-  const special: MentionItemVM[] = [
-    { kind: "selection", label: "Selection", detail: "src/auth.ts:38-44" },
-    { kind: "diagnostics", label: "Problems", detail: "2 problems" },
-    { kind: "terminal", label: "Terminal", detail: "zsh" },
+  // Like the host: special items have no label (the popup names them in the user's language) and match keywords.
+  const special: (MentionItemVM & { keywords: string[] })[] = [
+    { kind: "selection", label: "", detail: "src/auth.ts:38-44", keywords: ["selection", "選択"] },
+    { kind: "diagnostics", label: "", detail: "src/auth.ts (2)", keywords: ["problems", "errors", "問題", "エラー"] },
+    { kind: "terminal", label: "", detail: "zsh", keywords: ["terminal", "ターミナル"] },
   ];
   const files: MentionItemVM[] = FILES.map((path) => ({
     kind: "file",
@@ -69,9 +70,13 @@ export function mentionItems(query: string, limit = 20): MentionItemVM[] {
     detail: path,
     path,
   }));
-  return [...special, ...files, ...folders]
-    .filter((item) => !q || item.label.toLowerCase().includes(q) || item.detail?.toLowerCase().includes(q))
-    .slice(0, limit);
+  const specials = special
+    .filter((item) => !q || item.keywords.some((word) => word.startsWith(q)))
+    .map(({ keywords: _keywords, ...item }) => item);
+  const others = [...files, ...folders].filter(
+    (item) => !q || item.label.toLowerCase().includes(q) || item.detail?.toLowerCase().includes(q),
+  );
+  return [...specials, ...others].slice(0, limit);
 }
 
 export const MODEL_OPTIONS: ModelOptionVM[] = [

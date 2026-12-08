@@ -115,5 +115,6 @@
   "Dismiss suggestion {0}": "候補 {0} を閉じる",
   "Remove {0}": "{0} を削除",
   "Attachments": "添付",
-  "Context": "コンテキスト"
+  "Context": "コンテキスト",
+  "Terminal": "ターミナル"
 }
