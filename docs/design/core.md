@@ -151,7 +151,8 @@ pi --mode rpc
   legal inside JSON strings, which rules out Node's `readline` **[doc]** `PI/docs/rpc.md`. Use
   `JsonlDecoder` from `src/shared/protocol/jsonl.ts`: it works on bytes, so chunk boundaries inside a
   multi-byte character are harmless, and it reports an oversized record instead of growing without bound.
-  On `overflow` (default 256 MiB), kill the process.
+  On `overflow` (default 128 MiB) the record is skipped and the session goes on; when it was a response (its
+  first bytes name the `id`), the request it answers fails at once instead of waiting for a deadline.
 - stderr is diagnostics only. Never parse it as protocol. Keep its tail for crash reports.
 - Read stdout continuously (Pi honors backpressure and stalls if nobody reads). Honor `drain` on stdin.
 - Give every command an `id`. Responses are not ordered **[live]**. Use `classifyRecord` to sort each
@@ -289,7 +290,7 @@ reports.
 - File preview: 2 MiB per side (`previewSideBytes`, lowered by `config.previewMaxBytes`). Larger or binary
   files are sent with `omitted: "tooLarge" | "binary"` plus hashes and sizes; the UI then shows "no diff available".
 - Op envelope: 1 MiB (`opBytes`), enforced by `encodeOp` and `parseOp`.
-- Record size on the stream: 256 MiB in `JsonlDecoder`; beyond that, kill the process.
+- Record size on the stream: 128 MiB in `JsonlDecoder`; a larger record is skipped (3.4).
 
 ### 4.6 Coexistence with other extensions
 

@@ -272,6 +272,21 @@ describe("RpcConnection: malformed output", () => {
   });
 });
 
+describe("RpcConnection: a response over the size limit", () => {
+  it("fails the request it answers at once, even one without a deadline", async () => {
+    const { connection, logger } = connect(
+      { responses: { prompt: { success: true, data: { disposition: "started", pad: "x".repeat(4_000) } } } },
+      { maxRecordBytes: 1_024 },
+    );
+    const started = Date.now();
+    await expect(connection.request("prompt", { message: "hi" })).rejects.toThrow(/larger than the size limit/);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("size limit"));
+    // The connection goes on.
+    await expect(connection.request("get_state", {})).resolves.toBeDefined();
+  });
+});
+
 describe("RpcConnection: ordering", () => {
   it("calls event and UI listeners synchronously, in stdout order", async () => {
     const dialog = { id: "dlg-1", method: "input", title: "[pia1] bash ls", placeholder: "{}" };

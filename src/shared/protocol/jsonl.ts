@@ -8,8 +8,15 @@
 // so splitting bytes on 0x0A and decoding whole records is safe even when a chunk boundary falls
 // in the middle of a character.
 
-/** Default cap for one record. Pi can legitimately emit very large records (base64 images). */
-export const DEFAULT_MAX_RECORD_BYTES = 256 * 1024 * 1024;
+/**
+ * Default cap for one record. Pi can legitimately emit very large records (`get_entries` of a session with many
+ * base64 images), but parsing one costs several times its size in memory, in an extension host shared with every
+ * other extension.
+ */
+export const DEFAULT_MAX_RECORD_BYTES = 128 * 1024 * 1024;
+
+/** How much of an oversized record is kept to tell what it was (`overflow.head`). */
+const OVERFLOW_HEAD_BYTES = 512;
 
 const LF = 0x0a;
 const CR = 0x0d;
@@ -28,9 +35,10 @@ export type JsonlItem =
   | { kind: "invalid"; error: string; preview: string; bytes: number }
   /**
    * A record grew past `maxRecordBytes`. Emitted once, as soon as the limit is crossed, so the
-   * caller can stop the producer. The rest of that record is discarded up to the next LF.
+   * caller can stop the producer. The rest of that record is discarded up to the next LF. `head`
+   * is the start of the record (a few hundred bytes), enough to see which response it was.
    */
-  | { kind: "overflow"; bytes: number };
+  | { kind: "overflow"; bytes: number; head: string };
 
 export interface JsonlDecoderOptions {
   /** Maximum size of one record in bytes. Defaults to {@link DEFAULT_MAX_RECORD_BYTES}. */
@@ -100,7 +108,7 @@ export class JsonlDecoder {
   private append(segment: Uint8Array, items: JsonlItem[]): void {
     if (segment.length === 0 || this.discarding) return;
     if (this.pendingBytes + segment.length > this.maxRecordBytes) {
-      items.push({ kind: "overflow", bytes: this.pendingBytes + segment.length });
+      items.push({ kind: "overflow", bytes: this.pendingBytes + segment.length, head: this.head(segment) });
       this.pending = [];
       this.pendingBytes = 0;
       this.discarding = true;
@@ -109,6 +117,19 @@ export class JsonlDecoder {
     // Copy: the caller may reuse its buffer after push() returns.
     this.pending.push(segment.slice());
     this.pendingBytes += segment.length;
+  }
+
+  /** The first bytes of the record being assembled, followed by `segment`, as text. */
+  private head(segment: Uint8Array): string {
+    const out = new Uint8Array(OVERFLOW_HEAD_BYTES);
+    let length = 0;
+    for (const part of [...this.pending, segment]) {
+      const take = Math.min(part.length, OVERFLOW_HEAD_BYTES - length);
+      out.set(part.subarray(0, take), length);
+      length += take;
+      if (length === OVERFLOW_HEAD_BYTES) break;
+    }
+    return this.textDecoder.decode(out.subarray(0, length));
   }
 
   private finishRecord(items: JsonlItem[]): void {

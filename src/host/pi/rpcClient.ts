@@ -119,6 +119,10 @@ class ListenerSet<T> {
 
 const RECENT_TIMEOUTS = 200;
 
+/** The start of a response record (`{"id":"…","type":"response",…`, the order Pi writes them in). */
+const RESPONSE_HEAD = /^\s*\{\s*"id"\s*:\s*"[^"\\]*"\s*,\s*"type"\s*:\s*"response"/;
+const RESPONSE_ID = /^\s*\{\s*"id"\s*:\s*"([^"\\]*)"/;
+
 /**
  * A live connection to one `pi --mode rpc` process.
  *
@@ -288,6 +292,7 @@ export class RpcConnection implements PiConnection {
       case "overflow":
         // core.md 3.4 suggests killing the process here; we skip the record instead and keep the session alive.
         this.logger.error(`Skipped a record from Pi that exceeded the size limit (${item.bytes}+ bytes)`);
+        this.onOversizedRecord(item.head);
         return;
       case "record": {
         const record = classifyRecord(item.value);
@@ -328,6 +333,20 @@ export class RpcConnection implements PiConnection {
     if (entry.timer) clearTimeout(entry.timer);
     if (response.success) entry.resolve(response.data);
     else entry.reject(new PiCommandError(entry.type, response.error));
+  }
+
+  /**
+   * A record too large to read was skipped. When it was the response to a waiting request (Pi writes `id` and
+   * `type` first), that request fails now instead of waiting for a deadline it may not have.
+   */
+  private onOversizedRecord(head: string): void {
+    if (!RESPONSE_HEAD.test(head)) return;
+    const id = RESPONSE_ID.exec(head)?.[1];
+    const entry = id === undefined ? undefined : this.pending.get(id);
+    if (id === undefined || !entry) return;
+    this.pending.delete(id);
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.reject(new PiCommandError(entry.type, "the response was larger than the size limit and was dropped"));
   }
 
   private deliver(delivery: Delivery): void {

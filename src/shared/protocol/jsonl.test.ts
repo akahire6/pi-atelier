@@ -99,7 +99,7 @@ describe("JsonlDecoder", () => {
   it("reports overflow once, discards the rest of that record and recovers", () => {
     const decoder = new JsonlDecoder({ maxRecordBytes: 16 });
     const first = decoder.push('{"big":"0123456789');
-    expect(first).toEqual([{ kind: "overflow", bytes: 18 }]);
+    expect(first).toEqual([{ kind: "overflow", bytes: 18, head: '{"big":"0123456789' }]);
     expect(decoder.bufferedBytes).toBe(0);
     // More of the same oversized record: nothing is buffered, nothing more is reported.
     expect(decoder.push("abcdefghijklmnopqrstuvwxyz")).toEqual([]);
@@ -112,8 +112,19 @@ describe("JsonlDecoder", () => {
     const decoder = new JsonlDecoder({ maxRecordBytes: 10 });
     expect(decoder.push("123456")).toEqual([]);
     expect(decoder.push("7890")).toEqual([]); // exactly at the limit is fine
-    expect(decoder.push("1")).toEqual([{ kind: "overflow", bytes: 11 }]);
+    expect(decoder.push("1")).toEqual([{ kind: "overflow", bytes: 11, head: "12345678901" }]);
     expect(decoder.push('\n{"a":1}\n').map((i) => i.kind)).toEqual(["record"]);
+  });
+
+  it("keeps only the start of an oversized record, enough to tell which response it was", () => {
+    const decoder = new JsonlDecoder({ maxRecordBytes: 2_000 });
+    expect(decoder.push(`{"id":"pia-7","type":"response","data":"${"x".repeat(1_000)}`)).toEqual([]);
+    const [item] = decoder.push("y".repeat(1_500));
+    expect(item?.kind).toBe("overflow");
+    if (item?.kind === "overflow") {
+      expect(item.head).toHaveLength(512);
+      expect(item.head.startsWith('{"id":"pia-7","type":"response"')).toBe(true);
+    }
   });
 
   it("accepts a record of exactly the maximum size", () => {
