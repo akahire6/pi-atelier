@@ -133,6 +133,10 @@ export function createHostActions(deps: HostActionsDeps): HostActionsHandle {
       await diffEditor.openDiff(request);
     },
 
+    editedProposal(key: string) {
+      return diffEditor?.editedProposal(key);
+    },
+
     closeDiff(key: string) {
       diffEditor?.closeDiff(key);
     },

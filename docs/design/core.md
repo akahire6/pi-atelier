@@ -565,6 +565,8 @@ For `write`, before is the current file and after is `input.content`.
   `FileSystemProvider`: the user can use the standard "revert block" action to reject individual hunks, or
   type into it.
 - Deciding in the chat or in the diff editor resolves the same approval. Closing the diff tab decides nothing.
+  When the proposal is open in the editor and the user changed its right side, Allow in the chat sends that
+  version, as Accept in the editor would (6.4); so does each similar approval allowed with it.
 
 ### 6.3 If the file changes while the user is deciding
 
@@ -581,6 +583,12 @@ rewrites the arguments in place:
 
 - `write`: `input.content = content`.
 - `edit`: `input.edits = [{ oldText: <entire before text>, newText: content }]`.
+
+A byte order mark and line endings do not count as a change: the editor shows the text without the mark and with
+one kind of line ending. The user's version is never replaced behind their back: showing or recomputing the
+proposal again keeps their right side and only updates the left side. When the bridge asks again because the file
+changed before it could apply the user's version (`expect` did not match), the editor opens again with the file as
+it is now on the left and the user's version on the right.
 
 The hook receives a `structuredClone` of the model's arguments **[code]** `AI/utils/validation.js:54`, so
 the tool call recorded in the transcript still shows what the model asked for. To keep the model and the

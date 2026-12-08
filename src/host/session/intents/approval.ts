@@ -1,6 +1,7 @@
 // Approval and extension-dialog intents.
 
 import { done, type HandlerTable } from "./context";
+import { historyOf } from "./rewind";
 
 export const approvalHandlers = {
   "approval.resolve": (ctx, intent) => {
@@ -9,7 +10,11 @@ export const approvalHandlers = {
     if (intent.feedback !== undefined) options.feedback = intent.feedback;
     if (intent.similar !== undefined) options.similar = intent.similar;
     if (intent.similarIds !== undefined) options.similarIds = intent.similarIds;
-    const result = ctx.approvals.resolve(intent.id, intent.decision, options);
+    // Through the history when there is one: an allow then carries the user's version from the diff editor.
+    const history = historyOf(ctx);
+    const result = history
+      ? history.resolveApproval(intent.id, intent.decision, options)
+      : ctx.approvals.resolve(intent.id, intent.decision, options);
     return result.ok ? done() : { ok: false, error: result.error };
   },
 

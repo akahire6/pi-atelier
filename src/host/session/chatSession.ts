@@ -715,6 +715,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
         // A re-issued gate makes the checkpoint taken for its earlier revision stale.
         this.history.onGate(gate);
         this.approvals.onGate(gate);
+        this.history.afterGate(gate);
       }),
       bridge.onEvent((event) => this.onBridgeEvent(connection, event)),
       bridge.onForeignUiRequest((request) => {

@@ -6,7 +6,12 @@
 // real file.
 //
 // The user's decision in the editor (Accept / Reject) is reported once through the request's `onDecision`, with the
-// right side's text when it differs from what the agent proposed (core.md §6.4).
+// right side's text when it differs from what the agent proposed (core.md §6.4). A byte order mark and line endings
+// do not count as a difference: the editor shows the text without the mark, and with one kind of line ending.
+//
+// The user's version is never replaced behind their back: opening or refreshing a proposal whose right side the user
+// changed keeps that text (the left side and the agent's proposal are updated), and a request can bring the user's
+// version itself (`DiffRequest.edited`, when a proposal is shown again after its allow could not be applied).
 
 import type { DiffDecision, DiffRequest } from "../ports";
 
@@ -52,6 +57,17 @@ const MAX_DIFFS = 50;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+const BOM = String.fromCharCode(0xfeff);
+
+/** Text as the editor compares it: without a byte order mark, with LF line endings. */
+function comparable(text: string): string {
+  return (text.startsWith(BOM) ? text.slice(1) : text).replace(/\r\n?/g, "\n");
+}
+
+/** True when `text` is the agent's proposal as far as the user could see (see `comparable`). */
+export function sameProposal(text: string, proposed: string): boolean {
+  return text === proposed || comparable(text) === comparable(proposed);
+}
 
 export function fileNameOf(filePath: string): string {
   const parts = filePath.split(/[\\/]/).filter((part) => part !== "");
@@ -87,8 +103,13 @@ export class DiffDocuments {
     const proposal = request.onDecision !== undefined;
     const existing = this.diffs.get(key);
     if (existing && !existing.decided) {
+      // The user's own version stays: the one the request brings, or the one already on the right side.
+      const stored = this.storedRightText(key);
+      const userText =
+        request.edited ?? (stored !== undefined && !sameProposal(stored, existing.proposed) ? stored : undefined);
       this.replace(existing.left, request.before ?? "");
-      this.replace(existing.right, request.after);
+      if (userText === undefined) this.replace(existing.right, request.after);
+      else if (userText !== stored) this.replace(existing.right, userText);
       existing.proposed = request.after;
       existing.onDecision = request.onDecision;
       return existing;
@@ -117,7 +138,7 @@ export class DiffDocuments {
       key,
     });
     this.files.set(entry.right, {
-      content: encoder.encode(request.after),
+      content: encoder.encode(proposal && request.edited !== undefined ? request.edited : request.after),
       readonly: !proposal,
       ctime: time,
       mtime: time,
@@ -130,7 +151,8 @@ export class DiffDocuments {
 
   /**
    * Puts a recomputed proposal into the undecided proposal with the same key, in place (the same sides, so an open
-   * editor shows the new content). Undefined when there is no such proposal: nothing is opened.
+   * editor shows the new content; a right side the user changed keeps their text). Undefined when there is no such
+   * proposal: nothing is opened.
    */
   refresh(request: DiffRequest): OpenDiff | undefined {
     const existing = request.key === undefined ? undefined : this.diffs.get(request.key);
@@ -193,6 +215,17 @@ export class DiffDocuments {
   }
 
   /**
+   * The user's version of an undecided proposal: `rightText` (the editor's text, unsaved changes included) or the
+   * stored right side, when it differs from what the agent proposed. Undefined otherwise.
+   */
+  editedText(key: string, rightText?: string): string | undefined {
+    const diff = this.diffs.get(key);
+    if (!diff?.proposal || diff.decided) return undefined;
+    const text = rightText ?? this.storedRightText(key);
+    return text === undefined || sameProposal(text, diff.proposed) ? undefined : text;
+  }
+
+  /**
    * The user accepted (with the right side's current text) or rejected the proposal in the editor. Reports the
    * decision once; false when there is nothing to decide.
    */
@@ -203,7 +236,7 @@ export class DiffDocuments {
     const text = rightText ?? this.storedRightText(key);
     let decision: DiffDecision;
     if (!accept) decision = { accept: false };
-    else if (text !== undefined && text !== diff.proposed) decision = { accept: true, content: text };
+    else if (text !== undefined && !sameProposal(text, diff.proposed)) decision = { accept: true, content: text };
     else decision = { accept: true };
     diff.onDecision?.(decision);
     return true;

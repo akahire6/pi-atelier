@@ -110,6 +110,55 @@ describe("DiffDocuments", () => {
     ).toBeUndefined();
   });
 
+  it("does not count a byte order mark or line endings as the user's edit", () => {
+    const docs = new DiffDocuments();
+    const decisions: DiffDecision[] = [];
+    const bom = String.fromCharCode(0xfeff);
+    const open = (key: string, after: string) =>
+      docs.open({ path: "a.txt", before: "x", after, title: "a", key, onDecision: (d) => decisions.push(d) });
+    // The editor shows a file with a byte order mark without it, and gives the text back that way.
+    open("bom", `${bom}one\r\ntwo\r\n`);
+    expect(docs.editedText("bom", "one\r\ntwo\r\n")).toBeUndefined();
+    docs.decide("bom", true, "one\r\ntwo\r\n");
+    open("eol", "one\r\ntwo\n");
+    docs.decide("eol", true, "one\ntwo\n");
+    open("real", `${bom}one\n`);
+    expect(docs.editedText("real", "mine\n")).toBe("mine\n");
+    docs.decide("real", true, "mine\n");
+    expect(decisions).toEqual([{ accept: true }, { accept: true }, { accept: true, content: "mine\n" }]);
+  });
+
+  it("keeps the user's version when the proposal is opened or refreshed again", () => {
+    const docs = new DiffDocuments();
+    const request = (after: string, edited?: string) => ({
+      path: "a.txt",
+      before: `before ${after}`,
+      after,
+      title: "a",
+      key: "k",
+      onDecision: () => {},
+      ...(edited !== undefined ? { edited } : {}),
+    });
+    const first = docs.open(request("agent 1"));
+    expect(docs.write(first.right, new TextEncoder().encode("mine"))).toBe("ok");
+    // Shown again, or recomputed after the file changed: the left side and the proposal move, the user's text stays.
+    docs.open(request("agent 1"));
+    expect(text(docs.read(first.right))).toBe("mine");
+    docs.refresh(request("agent 2"));
+    expect(text(docs.read(first.left))).toBe("before agent 2");
+    expect(text(docs.read(first.right))).toBe("mine");
+    expect(docs.editedText("k")).toBe("mine");
+    // Without an edit, a refresh shows the new proposal.
+    const other = docs.open({ ...request("agent 1"), key: "k2" });
+    docs.refresh({ ...request("agent 2"), key: "k2" });
+    expect(text(docs.read(other.right))).toBe("agent 2");
+    expect(docs.editedText("k2")).toBeUndefined();
+    // A request can bring the user's version itself (shown again after its allow could not be applied).
+    const again = docs.open({ ...request("agent 3", "mine, kept"), key: "k3" });
+    expect(text(docs.read(again.right))).toBe("mine, kept");
+    expect(docs.editedText("k3")).toBe("mine, kept");
+  });
+
   it("shows finished changes read-only, closes by key and keeps a bounded number", () => {
     const docs = new DiffDocuments();
     const done = docs.open({ path: "/w/b.md", before: null, after: "# hi\n", title: "b.md", key: "t1" });

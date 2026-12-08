@@ -16,7 +16,14 @@ import type { JournalRecord, RestoreConflict } from "@shared/checkpoint";
 import type { BridgeOp, BridgeOpName, BridgeOpResultMap } from "@shared/protocol/bridge";
 import type { EntryId, PermissionMode, ToolCallId } from "@shared/protocol/common";
 import type { UiDelta } from "@shared/protocol/delta";
-import type { PlanAction, ReplyError, RewindTarget, SendDelivery, SummarizeMode } from "@shared/protocol/intents";
+import type {
+  ApprovalDecision,
+  PlanAction,
+  ReplyError,
+  RewindTarget,
+  SendDelivery,
+  SummarizeMode,
+} from "@shared/protocol/intents";
 import type { UiAction } from "@shared/protocol/messages";
 import type { SessionEntry, SessionTreeNode } from "@shared/protocol/pi-rpc";
 import type {
@@ -107,6 +114,8 @@ export class SessionHistory {
   private readonly openDiffs = new Map<ApprovalId, { key: string; rev: number }>();
   /** The user's version of a proposal being allowed right now, by tool call: its checkpoint expects that text. */
   private readonly allowing = new Map<ToolCallId, { rev: number; content: string }>();
+  /** The user's version of each proposal allowed with one, by tool call, until the call ends (see `afterGate`). */
+  private readonly allowedVersions = new Map<ToolCallId, { rev: number; content: string }>();
   private readonly unsubscribe: Unsubscribe | undefined;
   private refreshTimer: unknown;
   private disposed = false;
@@ -160,6 +169,23 @@ export class SessionHistory {
     this.recorder?.discard(gate.request.toolCallId);
   }
 
+  /**
+   * The approval engine handled a gate. When it is a call asked again after the user allowed their own version of
+   * its proposal (the file changed before the bridge could apply it, so `expect` did not match), that version is
+   * shown again in the diff editor, against the file as it is now, instead of being lost (core.md §6.4).
+   */
+  afterGate(gate: PendingGate): void {
+    const request = gate.request;
+    const kept = this.allowedVersions.get(request.toolCallId);
+    if (!kept || request.rev <= kept.rev) return;
+    this.allowedVersions.delete(request.toolCallId);
+    const id = this.host.transcript.getTool(request.toolCallId)?.call.approvalId;
+    if (id === undefined || !this.host.approvals.pendingVM(id)) return;
+    void this.openApprovalDiff(id, kept.content).then((result) => {
+      if (!result.ok) this.host.deps.logger.warn(`showing the user's version of ${id} again failed`, result.error);
+    });
+  }
+
   /** The approval engine is about to allow a call. Resolves once the file it changes is saved. */
   beforeAllow(gate: PendingGate): Promise<void> | undefined {
     const recorder = this.recorder;
@@ -177,12 +203,18 @@ export class SessionHistory {
 
   onPiEvent(event: { type: string }): void {
     this.recorder?.onEvent(event as never);
+    if (event.type === "tool_execution_end") {
+      this.allowedVersions.delete(String((event as { toolCallId?: unknown }).toolCallId));
+    } else if (event.type === "agent_settled") {
+      this.allowedVersions.clear();
+    }
     if (event.type === "agent_start" && this.host.current().plan) this.host.applyDeltas([{ t: "unset", key: "plan" }]);
   }
 
   /** The Pi process exited: calls that were allowed but never reported an end will not run. */
   onProcessExit(): void {
     this.recorder?.reset();
+    this.allowedVersions.clear();
   }
 
   /** The user ran `!cmd`: its changes cannot be rewound. */
@@ -681,10 +713,12 @@ export class SessionHistory {
   // Native diff
   // ---------------------------------------------------------------------------------------------
 
-  async openApprovalDiff(id: ApprovalId): Promise<IntentResult<"approval.openDiff">> {
+  /** Opens the native diff of a pending approval; `edited`: the user's version to show on the right side. */
+  async openApprovalDiff(id: ApprovalId, edited?: string): Promise<IntentResult<"approval.openDiff">> {
     const key = `${this.host.key}/${id}`;
     const diff = this.approvalDiffRequest(id, key);
     if ("ok" in diff) return diff;
+    if (edited !== undefined) diff.request.edited = edited;
     this.openDiffs.set(id, { key, rev: diff.rev });
     try {
       await this.host.deps.actions.openDiff(diff.request);
@@ -744,13 +778,56 @@ export class SessionHistory {
   ): ResolveResult {
     const gate = this.host.approvals.pendingGate(id);
     const toolCallId = gate?.request.toolCallId;
-    if (toolCallId !== undefined && options.content !== undefined) {
-      this.allowing.set(toolCallId, { rev: gate?.request.rev ?? 0, content: options.content });
-    }
+    const version =
+      toolCallId !== undefined && options.content !== undefined
+        ? { rev: gate?.request.rev ?? 0, content: options.content }
+        : undefined;
+    if (toolCallId !== undefined && version) this.allowing.set(toolCallId, version);
     try {
-      return this.host.approvals.resolve(id, decision, options);
+      const result = this.host.approvals.resolve(id, decision, options);
+      if (result.ok && toolCallId !== undefined && version) this.allowedVersions.set(toolCallId, version);
+      return result;
     } finally {
       if (toolCallId !== undefined) this.allowing.delete(toolCallId);
+    }
+  }
+
+  /**
+   * The dock's answer to an approval. Deciding in the chat or in the diff editor resolves the same approval
+   * (core.md §6.2): when the proposal is open in the diff editor and the user changed it there, the allow carries
+   * that version, as Accept in the editor would. So does each similar approval allowed with it.
+   */
+  resolveApproval(
+    id: ApprovalId,
+    decision: ApprovalDecision,
+    options: Omit<Parameters<Approvals["resolve"]>[2], "content">,
+  ): ResolveResult {
+    if (decision !== "allow" && decision !== "allowRule") return this.host.approvals.resolve(id, decision, options);
+    const kind = this.host.approvals.pendingVM(id)?.kind;
+    if (options.similar && kind !== undefined) {
+      for (const other of options.similarIds ?? []) {
+        if (other === id || this.host.approvals.pendingVM(other)?.kind !== kind) continue;
+        const content = this.editedVersion(other);
+        if (content === undefined) continue;
+        // An allow carries one call's version: this one is answered on its own, before the others.
+        const result = this.allow(other, "allow", { content });
+        if (!result.ok) this.host.deps.logger.warn(`allowing ${other} with the user's version failed`);
+      }
+    }
+    const content = this.editedVersion(id);
+    return this.allow(id, decision, content !== undefined ? { ...options, content } : options);
+  }
+
+  /** The user's version of a pending approval's proposal, from its open diff editor, when they changed it. */
+  private editedVersion(id: ApprovalId): string | undefined {
+    const open = this.openDiffs.get(id);
+    const vm = this.host.approvals.pendingVM(id);
+    if (!open || !vm || open.rev !== vm.rev) return undefined;
+    try {
+      return this.host.deps.actions.editedProposal?.(open.key);
+    } catch (error) {
+      this.host.deps.logger.warn(`reading the diff editor of ${id} failed`, error);
+      return undefined;
     }
   }
 

@@ -635,3 +635,90 @@ describe("native diff of a pending approval", () => {
     expect(closed).toEqual([opened.key]);
   });
 });
+
+describe("the user's version of a proposal (core.md §6.2, §6.4)", () => {
+  const input = { path: "src/a.ts", edits: [{ oldText: "one", newText: "two" }] };
+  const preview = (before: string, after: string) => ({
+    kind: "file" as const,
+    path: "/work/app/src/a.ts",
+    beforeHash: `h-${before}`,
+    before,
+    after,
+  });
+
+  /** An edit waiting for approval, open in the diff editor, where the user typed `edited` (or nothing). */
+  async function editedInEditor(edited: string | undefined, calls: string[] = ["e1"]) {
+    const h = await createHarness();
+    const opened: DiffRequest[] = [];
+    const versions = new Map<string, string>();
+    Object.assign(h.actions, {
+      openDiff: async (request: DiffRequest) => {
+        opened.push(request);
+      },
+      closeDiff: () => {},
+      editedProposal: (key: string) => versions.get(key),
+    });
+    await running(h);
+    h.assistant(
+      calls.map((id) => ({ type: "toolCall", id, name: "edit", arguments: input })),
+      { stopReason: "toolUse" },
+    );
+    const gates = calls.map((id) =>
+      h.bridge.gate({ toolCallId: id, tool: "edit", input, preview: preview("one\n", "two\n") }),
+    );
+    await h.settle();
+    const ids = h.snap.approvals.map((a) => a.id);
+    for (const id of ids) expect(await h.intent({ kind: "approval.openDiff", id })).toEqual({ ok: true, data: null });
+    if (edited !== undefined && opened[0]?.key) versions.set(opened[0].key, edited);
+    return { h, ids, gates, opened, versions };
+  }
+
+  it("Allow in the chat sends the version edited in the diff editor", async () => {
+    const { h, ids, gates } = await editedInEditor("mine\n");
+    expect(await h.intent({ kind: "approval.resolve", id: ids[0] ?? "", decision: "allow" })).toEqual({
+      ok: true,
+      data: null,
+    });
+    await h.settle();
+    expect(gates[0]?.replies).toEqual([{ t: "gateReply", d: "allow", expect: "h-one\n", content: "mine\n" }]);
+    h.expectMirrored();
+  });
+
+  it("Allow in the chat sends the proposal as it is when the editor has no change", async () => {
+    const { h, ids, gates } = await editedInEditor(undefined);
+    await h.intent({ kind: "approval.resolve", id: ids[0] ?? "", decision: "allow" });
+    await h.settle();
+    expect(gates[0]?.replies).toEqual([{ t: "gateReply", d: "allow", expect: "h-one\n" }]);
+  });
+
+  it("allowing similar approvals gives each its own version", async () => {
+    const { h, ids, gates } = await editedInEditor("mine\n", ["e1", "e2"]);
+    const [first, second] = ids;
+    // The first approval's editor holds an edit; the user answers the second one "and similar".
+    expect(
+      await h.intent({
+        kind: "approval.resolve",
+        id: second ?? "",
+        decision: "allow",
+        similar: true,
+        similarIds: [first ?? "", second ?? ""],
+      }),
+    ).toEqual({ ok: true, data: null });
+    await h.settle();
+    expect(gates[0]?.replies).toEqual([{ t: "gateReply", d: "allow", expect: "h-one\n", content: "mine\n" }]);
+    expect(gates[1]?.replies).toEqual([{ t: "gateReply", d: "allow", expect: "h-one\n" }]);
+  });
+
+  it("shows the user's version again when the file changed before it could be applied", async () => {
+    const { h, opened } = await editedInEditor(undefined);
+    // Accept in the editor with the user's text; the bridge finds the file changed (`expect`) and asks again.
+    opened[0]?.onDecision?.({ accept: true, content: "mine\n" });
+    await h.settle();
+    h.bridge.gate({ toolCallId: "e1", tool: "edit", input, rev: 1, preview: preview("one!\n", "two!\n") });
+    await h.settle();
+    const again = opened[1];
+    expect(again).toMatchObject({ before: "one!\n", after: "two!\n", edited: "mine\n" });
+    expect(again?.approvalId).toBe(h.snap.approvals[0]?.id);
+    h.expectMirrored();
+  });
+});

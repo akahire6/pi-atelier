@@ -19,8 +19,13 @@ export const PROPOSED_DIFF_CONTEXT = `${NS}.viewingProposedDiff`;
 
 export interface DiffEditor {
   openDiff(request: DiffRequest): Promise<void>;
-  /** Puts a recomputed proposal into its open editor without revealing it. False when it is not open. */
+  /**
+   * Puts a recomputed proposal into its open editor without revealing it; a right side the user changed keeps their
+   * text. False when it is not open.
+   */
   refreshDiff(request: DiffRequest): boolean;
+  /** The user's version of the undecided proposal `key` (unsaved changes included), when they changed it. */
+  editedProposal(key: string): string | undefined;
   closeDiff(key: string): void;
   dispose(): void;
 }
@@ -144,6 +149,18 @@ export function createDiffEditor(deps: { logger: Logger }): DiffEditor {
     return undefined;
   };
 
+  /** The open document of a proposal's right side, if any. */
+  const rightDocument = (diff: OpenDiff) =>
+    vscode.workspace.textDocuments.find(
+      (document) => document.uri.scheme === DIFF_SCHEME && document.uri.path === diff.right,
+    );
+
+  /** Stores unsaved edits of a proposal's right side in the virtual file, so that it keeps them. */
+  const keepEdits = async (diff: OpenDiff | undefined) => {
+    const right = diff?.proposal && !diff.decided ? rightDocument(diff) : undefined;
+    if (right?.isDirty) await right.save().then(undefined, () => false);
+  };
+
   const closeTabs = async (diff: OpenDiff) => {
     const paths = new Set([diff.left, diff.right]);
     // Unsaved edits of the proposal go into the virtual file, so that closing does not ask to save.
@@ -175,13 +192,7 @@ export function createDiffEditor(deps: { logger: Logger }): DiffEditor {
       void showInformationMessage(vscode.l10n.t("This diff has no proposal waiting for a decision."));
       return;
     }
-    let text: string | undefined;
-    if (accept) {
-      const right = vscode.workspace.textDocuments.find(
-        (document) => document.uri.scheme === DIFF_SCHEME && document.uri.path === diff.right,
-      );
-      text = right?.getText();
-    }
+    const text = accept ? rightDocument(diff)?.getText() : undefined;
     docs.decide(diff.key, accept, text);
     closeDiff(diff.key);
   };
@@ -203,6 +214,8 @@ export function createDiffEditor(deps: { logger: Logger }): DiffEditor {
 
   return {
     async openDiff(request: DiffRequest) {
+      // Opening the same proposal again keeps what the user typed into it.
+      if (request.key !== undefined) await keepEdits(docs.get(request.key));
       const diff = docs.open(request);
       const title = diff.proposal
         ? vscode.l10n.t("{0} (current ↔ proposed by Pi)", diff.title)
@@ -219,22 +232,23 @@ export function createDiffEditor(deps: { logger: Logger }): DiffEditor {
         docs.refresh(request);
         updateContext();
       };
-      // An open proposed side with unsaved edits would not reload from the provider: put the new proposal into it
-      // and save it first (saving after the refresh would report a newer file on disk).
-      const right = vscode.workspace.textDocuments.find(
-        (document) => document.uri.scheme === DIFF_SCHEME && document.uri.path === current.right,
-      );
+      // An open proposed side with unsaved edits would not reload from the provider: those edits are the user's
+      // version, which the refresh keeps. Saved into the virtual file first, the right side then does not change
+      // underneath the editor; only the current side and the agent's proposal do.
+      const right = rightDocument(current);
       if (!right?.isDirty) {
         apply();
         return true;
       }
-      const edit = new vscode.WorkspaceEdit();
-      edit.replace(right.uri, right.validateRange(new vscode.Range(0, 0, right.lineCount, 0)), request.after);
-      void Promise.resolve(vscode.workspace.applyEdit(edit))
-        .then(() => right.save())
-        .catch((error: unknown) => deps.logger.warn("replacing the edited proposal failed", error))
+      void keepEdits(current)
+        .catch((error: unknown) => deps.logger.warn("keeping the edited proposal failed", error))
         .finally(apply);
       return true;
+    },
+    editedProposal(key: string): string | undefined {
+      const diff = docs.get(key);
+      if (!diff?.proposal || diff.decided) return undefined;
+      return docs.editedText(key, rightDocument(diff)?.getText());
     },
     closeDiff,
     dispose() {

@@ -425,6 +425,11 @@ export interface DiffRequest {
    * which call this once (`content` is the right side's text when the user changed it).
    */
   onDecision?(decision: DiffDecision): void;
+  /**
+   * A proposal only: the user's own version to show on the right side instead of `after` (the agent's proposal,
+   * still what counts as unchanged). Used when a proposal is shown again after its allow could not be applied.
+   */
+  edited?: string;
 }
 
 /** The user's decision on a proposal shown in the native diff editor. */
@@ -493,6 +498,11 @@ export interface HostActions {
   manageTrust(): Promise<void>;
   /** Closes the diff editor opened with `DiffRequest.key` (for example: its approval was decided in the chat). */
   closeDiff?(key: string): void;
+  /**
+   * The right side of the open, undecided proposal `key`, unsaved changes included, when the user changed it from
+   * the agent's proposal (core.md §6.4). Undefined when there is no such editor, or nothing was changed.
+   */
+  editedProposal?(key: string): string | undefined;
   /**
    * Asks before a rewind overwrites files that changed outside the agent (`files` are display paths). Without
    * this method such files are left alone.
