@@ -45,8 +45,12 @@ describe.skipIf(!posix)("realPathOf fails closed (host and bridge)", () => {
       expect(resolve(path.join(dir, "a", "x"))).toBeUndefined();
       // Folders deeper than PATH_MAX (made with relative steps, as a checkout would), then a link at the end.
       const names = Array.from({ length: 18 }, (_, k) => String.fromCharCode(97 + k).repeat(240));
-      const script = `cd "$1" && for n in ${names.join(" ")}; do mkdir "$n" && cd "$n" || exit 1; done && ln -s "$2" lnk`;
-      const made = spawnSync("/bin/sh", ["-c", script, "sh", dir, path.join(dir, "real")]);
+      // A child node process steps down with relative chdir calls: the shell's own `cd` (dash on Linux) refuses a
+      // working directory longer than PATH_MAX.
+      const script =
+        'const fs = require("node:fs"); const [dir, target, ...names] = process.argv.slice(1); process.chdir(dir); ' +
+        'for (const n of names) { fs.mkdirSync(n); process.chdir(n); } fs.symlinkSync(target, "lnk");';
+      const made = spawnSync(process.execPath, ["-e", script, dir, path.join(dir, "real"), ...names]);
       expect(made.status).toBe(0);
       expect(resolve(path.join(dir, ...names, "lnk", "config"))).toBeUndefined();
     });

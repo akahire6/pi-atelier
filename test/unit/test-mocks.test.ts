@@ -291,7 +291,10 @@ describe("fake Pi (child process)", () => {
     spawned = spawnFakePi({ prompts: [{ actions: [fake.crash()] }] });
     exit = exitOf(spawned.child);
     spawned.child.stdin.write(toJsonLine({ type: "prompt", id: "p", message: "x" }));
-    expect(await exit).toEqual({ code: null, signal: "SIGKILL" });
+    // Windows has no signals: a process killed this way ends with exit code 1.
+    expect(await exit).toEqual(
+      process.platform === "win32" ? { code: 1, signal: null } : { code: null, signal: "SIGKILL" },
+    );
   });
 
   it("can hang: alive but silent", async () => {

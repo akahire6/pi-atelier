@@ -70,6 +70,7 @@ import {
 } from "../mocks/openai-server";
 import {
   builtExtension,
+  EXTENSION_VERSION,
   fakeMcpServerConfig,
   PiHarness,
   type PiHarnessOptions,
@@ -221,7 +222,7 @@ describe("bridge extension in the real Pi", () => {
     const hello = await waitHello(pi);
     const state = await pi.request<{ sessionId: string; sessionFile?: string }>({ type: "get_state" });
 
-    expect(hello.bridgeVersion).toBe("0.1.0");
+    expect(hello.bridgeVersion).toBe(EXTENSION_VERSION);
     expect(hello.piVersion).toBe(piVersion());
     expect(hello.reason).toBe("startup");
     expect(hello.sessionId).toBe(state.sessionId);
@@ -708,7 +709,7 @@ describe("fail closed", () => {
     // so the bridge says hello again before the result. A second ping does not.
     const firstPing = await runOp(pi, { name: "ping" });
     expect(statuses(pi, firstPing.mark).map((m) => m.t)).toEqual(["hello", "result"]);
-    expect(firstPing.result).toMatchObject({ ok: true, data: { bridgeVersion: "0.1.0" } });
+    expect(firstPing.result).toMatchObject({ ok: true, data: { bridgeVersion: EXTENSION_VERSION } });
     const secondPing = await runOp(pi, { name: "ping" });
     expect(statuses(pi, secondPing.mark).map((m) => m.t)).toEqual(["result"]);
     expect(hellos(pi)).toHaveLength(2);
@@ -772,7 +773,7 @@ describe("ops", () => {
       mcpJson: { mcpServers: { notes: fakeMcpServerConfig({ exposure: "direct" }) } },
     });
     await waitHello(pi);
-    expect(await okOp(pi, { name: "ping" })).toEqual({ bridgeVersion: "0.1.0" });
+    expect(await okOp(pi, { name: "ping" })).toEqual({ bridgeVersion: EXTENSION_VERSION });
 
     // readOnly (default): read inside the working directory passes. MCP tools always go to the host, even one
     // that says readOnlyHint: true and openWorldHint: false: whether hints may decide depends on the mode and on

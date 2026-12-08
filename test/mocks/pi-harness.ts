@@ -17,6 +17,11 @@ const PINNED_PI_PACKAGE_DIR = path.join(REPO_ROOT, "node_modules", PI_PACKAGE_NA
  * `.cache/pi-1.7.0/node_modules/.bin/pi` (what `npm run test:pi-compat` installs). A relative path is resolved
  * against the current directory. Unset: the pinned devDependency (`node_modules/.bin/pi`).
  */
+/** The extension's version, which the built bridge reports as its own. */
+export const EXTENSION_VERSION: string = JSON.parse(
+  fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"),
+).version;
+
 export const TEST_PI_BIN_ENV = "PIA_TEST_PI_BIN";
 
 function testPiBinOverride(): string | undefined {

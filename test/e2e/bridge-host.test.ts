@@ -28,7 +28,14 @@ import {
   type PiExitInfo,
 } from "../../src/host/ports";
 import { type MockOpenAIServer, startMockOpenAIServer, text, toolCall, toolResults } from "../mocks/openai-server";
-import { builtExtension, createPiSandbox, PiHarness, type PiRecord, piBinPath } from "../mocks/pi-harness";
+import {
+  builtExtension,
+  createPiSandbox,
+  EXTENSION_VERSION,
+  PiHarness,
+  type PiRecord,
+  piBinPath,
+} from "../mocks/pi-harness";
 
 const TOKEN = "pia-host-e2e-token-0123456789";
 
@@ -151,8 +158,8 @@ describe("HostBridge with the real Pi", () => {
   it("recovers the startup hello it missed with a probe, then runs ops", async () => {
     const bridge = await start();
     const hello = await bridge.ready;
-    expect(hello).toMatchObject({ reason: "startup", bridgeVersion: "0.1.0", trusted: true });
-    expect(await bridge.op({ name: "ping" })).toEqual({ bridgeVersion: "0.1.0" });
+    expect(hello).toMatchObject({ reason: "startup", bridgeVersion: EXTENSION_VERSION, trusted: true });
+    expect(await bridge.op({ name: "ping" })).toEqual({ bridgeVersion: EXTENSION_VERSION });
     await bridge.configure({ autoAllow: "nonWrites" });
     expect(await bridge.op({ name: "plan", active: true })).toEqual({ active: true });
     expect(await bridge.op({ name: "plan", active: false })).toEqual({ active: false });
@@ -304,7 +311,7 @@ describe("HostBridge with the real Pi", () => {
       // Nothing was sent before: the bridge treats this first ping as a probe and says hello once more.
       const hellos: BridgeHello[] = [];
       bridge.onHello((h) => hellos.push(h));
-      expect(await bridge.op({ name: "ping" })).toEqual({ bridgeVersion: "0.1.0" });
+      expect(await bridge.op({ name: "ping" })).toEqual({ bridgeVersion: EXTENSION_VERSION });
       expect(hellos).toHaveLength(1);
       expect(hellos[0]).toEqual(hello);
     } finally {
