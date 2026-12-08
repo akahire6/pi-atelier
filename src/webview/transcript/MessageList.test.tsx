@@ -59,6 +59,28 @@ class FakeIntersectionObserver {
   }
 }
 
+class FakeResizeObserver {
+  static instances: FakeResizeObserver[] = [];
+  readonly targets: Element[] = [];
+  constructor(readonly callback: ResizeObserverCallback) {
+    FakeResizeObserver.instances.push(this);
+  }
+  observe(target: Element) {
+    this.targets.push(target);
+  }
+  unobserve() {}
+  disconnect() {
+    FakeResizeObserver.instances = FakeResizeObserver.instances.filter((o) => o !== this);
+  }
+  /** Reports a size change of `target` to the observers that watch it. */
+  static resize(target: Element) {
+    for (const observer of FakeResizeObserver.instances) {
+      if (!observer.targets.includes(target)) continue;
+      observer.callback([{ target } as ResizeObserverEntry], observer as unknown as ResizeObserver);
+    }
+  }
+}
+
 beforeEach(() => {
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
     const scroller = scrollerOf(this);
@@ -99,6 +121,8 @@ beforeEach(() => {
   });
   vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
   FakeIntersectionObserver.instances = [];
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+  FakeResizeObserver.instances = [];
 });
 
 let views: Rendered[] = [];
@@ -178,6 +202,21 @@ describe("follow the bottom", () => {
     expect(jumpButton(view)).toBeNull();
     await frames();
     expect(view.platform.store.getState().local.scrollAnchor).toBeNull();
+  });
+
+  it("stays at the bottom when the transcript gets shorter (the composer or the dock grows), unless released", () => {
+    const view = mount(readySnapshot("t", { rows: rows20() }));
+    const el = scroller(view);
+    const bottom = 20 * ROW - VIEWPORT;
+    // The viewport shrinks by 120 px: its scrollTop stays, so the end of the last row is now hidden.
+    act(() => {
+      scrollTops.set(el, bottom - 120);
+      FakeResizeObserver.resize(el);
+    });
+    expect(el.scrollTop).toBe(bottom);
+    userScroll(view, 500);
+    act(() => FakeResizeObserver.resize(el));
+    expect(el.scrollTop).toBe(500);
   });
 
   it("keeps following while rows stream in, and stays put when released", () => {

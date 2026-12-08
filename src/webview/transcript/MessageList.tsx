@@ -232,14 +232,18 @@ export function MessageList() {
     lastTop.current = el.scrollTop;
   });
 
-  // Content that grows without a commit (highlighting, math, images, a card opening) while following.
+  // While following, stay at the bottom when the content grows without a commit (highlighting, math, images, a card
+  // opening) and when the transcript itself gets shorter (the composer, the queue, the tray or the dock grows below
+  // it): a shrinking viewport keeps its scrollTop and would hide the end of the last answer.
   useEffect(() => {
     const content = feed.current;
-    if (!content || typeof ResizeObserver === "undefined") return;
+    const viewport = scroller.current;
+    if (!content || !viewport || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       if (following.current) stick();
     });
     observer.observe(content);
+    observer.observe(viewport);
     return () => observer.disconnect();
   }, [stick]);
 

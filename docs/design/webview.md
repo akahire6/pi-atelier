@@ -498,7 +498,8 @@ The protocol is specified at the top of `messages.ts`; the webview's side is:
    are shown through `blob:` URLs that are revoked on eviction.
 
 Scrolling: stick to the bottom while the user is at the bottom; any upward scroll releases it and shows a "Jump to
-latest" button. Sending a message re-engages it.
+latest" button. Sending a message re-engages it. Following also holds when the transcript's own viewport gets
+shorter (the composer, queue, tray or dock grows below it).
 
 ## 13. Localization
 
