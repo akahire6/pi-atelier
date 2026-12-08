@@ -1,5 +1,5 @@
 {
-  "capabilities.untrustedWorkspaces": "信頼されていないワークスペースでは、プロジェクト内の Pi リソース(.pi)を読み込まず、ツール呼び出しを自動承認しません。",
+  "capabilities.untrustedWorkspaces": "信頼されていないワークスペースでは、プロジェクト内の Pi リソース(.pi)を読み込まず、承認モードは「確認あり」と「プラン」だけになります。許可ルールは無視し、ワークスペース内の読み取りを除くすべてのツール呼び出しで確認します。",
   "capabilities.virtualWorkspaces": "Pi はワークスペースのファイルがあるマシン上のプロセスとして動くため、仮想ワークスペース(ファイル システム プロバイダーの向こうにだけあるファイル)には対応していません。",
   "chat.category": "Pi Atelier",
   "chat.command.abort": "エージェントを停止",

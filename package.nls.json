@@ -1,5 +1,5 @@
 {
-  "capabilities.untrustedWorkspaces": "In untrusted workspaces Pi Atelier ignores project-local Pi resources (.pi) and never auto-approves tool calls.",
+  "capabilities.untrustedWorkspaces": "In untrusted workspaces Pi Atelier ignores project-local Pi resources (.pi), offers only the Ask and Plan modes, ignores allow rules, and asks before every tool call except reads inside the workspace.",
   "capabilities.virtualWorkspaces": "Pi runs as a process on the machine where the workspace's files are, so a virtual workspace (files that exist only behind a file system provider) is not supported.",
   "chat.category": "Pi Atelier",
   "chat.command.abort": "Stop the Agent",
