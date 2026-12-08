@@ -447,7 +447,9 @@ the card is **Plan ready** with **Execute (ask)** as the primary button and the 
 - **Dialogs** (`snapshot.dialogs`): inline cards in the dock, after approvals. `select` → option buttons (1–9 keys),
   `confirm` → Yes / No, `input` → single-line field, `editor` → multi-line field plus "Open in editor"
   (`dialog.openInEditor`). A `deadline` shows a countdown; when `expired` the card says "Timed out: Pi used its default"
-  and only offers Dismiss (`dialog.cancel`). Pi never tells us a dialog closed, so the host manages `expired`.
+  and only offers Dismiss (`dialog.cancel`). Pi never tells us a dialog closed, so the host manages `expired`. Nor
+  does it say that it dropped a dialog when the run's signal was aborted: after an aborted run, the host closes the
+  dialogs that run opened (answered `cancelled`, as Stop does).
 - **Notifications**: a `ui` message with a `toast` action → a toast above the composer. Warnings and errors are sticky.
 - **Status** (`ext.statuses`): chips in the bottom strip, one per key.
 - **Widgets** (`ext.widgets`): monospace, ANSI-rendered, collapsible blocks above or below the composer per `placement`.

@@ -245,6 +245,26 @@ describe("extension UI", () => {
     h.expectMirrored();
   });
 
+  it("closes the dialogs an aborted run opened, and keeps the others", async () => {
+    const h = await createHarness();
+    const dialog = (id: string) =>
+      h.conn.ui({ type: "extension_ui_request", id, method: "confirm", title: id, message: "?" });
+    dialog("before"); // outside any run: a command's dialog
+    h.emit(ev.agentStart());
+    dialog("inRun"); // waits on the run's signal; an extension aborts the run
+    h.emit(ev.agentEnd(), ev.settled(true));
+    await h.settle();
+    expect(h.snap.dialogs.map((d) => d.id)).toEqual(["before"]);
+    expect(h.conn.uiResponses).toEqual([{ type: "extension_ui_response", id: "inRun", cancelled: true }]);
+    // A run that ends normally leaves its dialogs: nothing awaited them, the extension may still want an answer.
+    h.emit(ev.agentStart());
+    dialog("later");
+    h.emit(ev.agentEnd(), ev.settled());
+    await h.settle();
+    expect(h.snap.dialogs.map((d) => d.id)).toEqual(["before", "later"]);
+    h.expectMirrored();
+  });
+
   it("applies status, widgets, title, notifications and editor text", async () => {
     const h = await createHarness();
     h.conn.ui({ type: "extension_ui_request", id: "1", method: "setStatus", statusKey: "lint", statusText: "lint ok" });

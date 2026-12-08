@@ -1141,6 +1141,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       case "agent_start":
         this.agentActive = true;
         this.approvals.beginRun();
+        this.extui.runStarted();
         this.promptPending = false;
         if (this.stopBeforeRun) {
           this.stopBeforeRun = false;
@@ -1196,6 +1197,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
         this.readArgs.clear();
         this.transcript.finishRun(event.aborted === true);
         this.approvals.clear();
+        this.extui.runEnded(event.aborted === true);
         this.run.settle();
         if (this.state === "running") this.state = "idle";
         this.enqueue(() => this.reconcile(connection, true));
