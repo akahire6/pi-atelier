@@ -3,8 +3,10 @@
 //
 //   node scripts/gen-third-party.mjs           write THIRD_PARTY_NOTICES.md   (npm run notices)
 //   node scripts/gen-third-party.mjs --check   fail when it is stale           (npm run notices:check)
+//   node scripts/gen-third-party.mjs --audit   fail when a bundled package has a known npm advisory (npm run
+//                                              notices:audit; asks the registry through `npm audit`)
 //
-// Both fail when a bundled package, grammar or theme has a license outside the allow-lists or no license information.
+// All fail when a bundled package, grammar or theme has a license outside the allow-lists or no license information.
 //
 // What is bundled is taken from the bundlers themselves, not from package.json: the script runs the same builds as
 // `npm run build` in memory (nothing is written to dist/) and collects the modules they include:
@@ -19,6 +21,10 @@
 // (devDependencies), the collections Shiki's packages are generated from. The script checks that every bundled
 // grammar and theme is identical to the one in those packages, so the metadata describes what really ships: when
 // Shiki is updated, update tm-grammars and tm-themes to the versions that Shiki release was built from.
+//
+// Every devDependency is a development dependency to npm, so `npm audit --omit=dev` audits nothing. --audit instead
+// matches npm audit's findings against the package folders that end up in dist/.
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -27,6 +33,7 @@ import * as esbuild from "esbuild";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUTPUT = path.join(root, "THIRD_PARTY_NOTICES.md");
 const check = process.argv.includes("--check");
+const audit = process.argv.includes("--audit");
 
 /** SPDX identifiers that may ship. An expression passes when every AND term and at least one OR term is allowed. */
 const ALLOWED_LICENSES = new Set([
@@ -282,7 +289,7 @@ async function collect() {
     }
   }
   const list = [...packages].map(([dir, areas]) => {
-    const pkg = { ...readPackage(dir), areas: [...areas].sort() };
+    const pkg = { ...readPackage(dir), areas: [...areas].sort(), dirs: [dir] };
     // Only a bundler's own small runtime ships, not the dependencies it bundles into its own CLI: keep its main
     // license and drop the list of licenses of its bundled dependencies (Vite's LICENSE.md is mostly that list).
     if (pkg.areas.every((a) => a.endsWith("(runtime helpers)"))) {
@@ -297,8 +304,10 @@ async function collect() {
   for (const pkg of list) {
     const key = `${pkg.name}@${pkg.version}`;
     const prev = unique.get(key);
-    if (prev) prev.areas = [...new Set([...prev.areas, ...pkg.areas])].sort();
-    else unique.set(key, pkg);
+    if (prev) {
+      prev.areas = [...new Set([...prev.areas, ...pkg.areas])].sort();
+      prev.dirs.push(...pkg.dirs);
+    } else unique.set(key, pkg);
   }
   const pkgs = [...unique.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
   return { pkgs, shiki: await shikiAssets(web) };
@@ -550,6 +559,49 @@ function render(pkgs, shiki) {
   return `${lines.join("\n")}\n`;
 }
 
+// ---- npm audit ----------------------------------------------------------------------------------------------------
+
+/** Advisories that npm audit reports for a package folder that is bundled. */
+function auditBundled(pkgs) {
+  const WIN = process.platform === "win32";
+  // Vite's build sets NODE_ENV=production, which makes npm leave out devDependencies: every package here is one.
+  const { NODE_ENV: _, ...env } = process.env;
+  const args = ["audit", "--json", "--package-lock-only", "--include=dev"];
+  const result = spawnSync(WIN ? "npm.cmd" : "npm", args, {
+    cwd: root,
+    env,
+    encoding: "utf8",
+    shell: WIN,
+    maxBuffer: 64 << 20,
+  });
+  let report;
+  try {
+    report = JSON.parse(result.stdout);
+  } catch {
+    console.error(`npm audit failed:\n${(result.stderr || result.stdout || "").trim()}`);
+    process.exit(1);
+  }
+  if (report.error) {
+    console.error(`npm audit failed: ${report.error.summary ?? JSON.stringify(report.error)}`);
+    process.exit(1);
+  }
+  const bundled = new Map();
+  for (const p of pkgs) for (const dir of p.dirs) bundled.set(path.relative(root, dir).replaceAll("\\", "/"), p);
+  const found = [];
+  for (const vuln of Object.values(report.vulnerabilities ?? {})) {
+    // `via` lists advisories (objects) and vulnerable dependencies (names); only the package's own advisories count
+    // here, because a vulnerable dependency that is bundled is reported under its own name.
+    const advisories = vuln.via.filter((v) => typeof v === "object");
+    if (advisories.length === 0) continue;
+    for (const node of vuln.nodes ?? []) {
+      const p = bundled.get(node);
+      if (!p) continue;
+      for (const a of advisories) found.push(`${p.name}@${p.version} (${node}): ${a.severity}, ${a.title} ${a.url}`);
+    }
+  }
+  return { found, total: Object.keys(report.vulnerabilities ?? {}).length };
+}
+
 // ---- main ---------------------------------------------------------------------------------------------------------
 
 const { pkgs, shiki } = await collect();
@@ -565,15 +617,24 @@ if (problems.length > 0) {
 }
 
 const counts = `${pkgs.length} packages, ${shiki.grammars.length} grammars, ${shiki.themes.length} themes`;
-const text = render(pkgs, shiki);
-const current = fs.existsSync(OUTPUT) ? fs.readFileSync(OUTPUT, "utf8") : "";
-if (check) {
-  if (current !== text) {
-    console.error("THIRD_PARTY_NOTICES.md is stale (run npm run notices)");
+if (audit) {
+  const { found, total } = auditBundled(pkgs);
+  if (found.length > 0) {
+    console.error(`bundled packages with known advisories:\n  ${found.join("\n  ")}`);
     process.exit(1);
   }
-  console.log(`notices ok (${counts})`);
+  console.log(`audit ok: no advisory for the ${pkgs.length} bundled packages (npm audit reports ${total} elsewhere)`);
 } else {
-  if (current !== text) fs.writeFileSync(OUTPUT, text);
-  console.log(`${current === text ? "unchanged" : "wrote"} THIRD_PARTY_NOTICES.md (${counts})`);
+  const text = render(pkgs, shiki);
+  const current = fs.existsSync(OUTPUT) ? fs.readFileSync(OUTPUT, "utf8") : "";
+  if (check) {
+    if (current !== text) {
+      console.error("THIRD_PARTY_NOTICES.md is stale (run npm run notices)");
+      process.exit(1);
+    }
+    console.log(`notices ok (${counts})`);
+  } else {
+    if (current !== text) fs.writeFileSync(OUTPUT, text);
+    console.log(`${current === text ? "unchanged" : "wrote"} THIRD_PARTY_NOTICES.md (${counts})`);
+  }
 }

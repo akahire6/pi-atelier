@@ -44,6 +44,12 @@ jobs:
         if: runner.os == 'Linux'
         run: npm run notices:check
 
+      # Every dependency is a devDependency, so `npm audit --omit=dev` checks nothing: this matches npm audit's findings
+      # against the packages that are bundled into dist/ (THIRD_PARTY_NOTICES.md) and fails on any of them.
+      - name: Bundled packages have no known advisories
+        if: runner.os == 'Linux'
+        run: npm run notices:audit
+
       - name: README settings and shortcut tables match the manifest
         if: runner.os == 'Linux'
         run: npm run readme:check

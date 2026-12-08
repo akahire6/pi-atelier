@@ -186,3 +186,7 @@ packages are generated from. The script fails when a bundled grammar or theme di
 packages: when Shiki is updated, update `tm-grammars` and `tm-themes` to the versions that Shiki release was built
 from (Dependabot updates them in the same group). The notices also credit the code adapted from Pi's plan-mode
 example.
+
+`npm run notices:audit` (CI and the release workflow) fails when `npm audit` reports an advisory for a package that is
+bundled. Every dependency is a devDependency, so `npm audit --omit=dev` would check nothing; advisories for test and
+build tools (the pinned Pi, `@vscode/test-cli`, …) do not ship and do not fail this check.

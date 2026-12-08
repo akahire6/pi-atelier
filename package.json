@@ -1270,6 +1270,7 @@
     "build:prod": "node scripts/gen-manifest.mjs && node esbuild.mjs --production && vite build",
     "notices": "node scripts/gen-third-party.mjs",
     "notices:check": "node scripts/gen-third-party.mjs --check",
+    "notices:audit": "node scripts/gen-third-party.mjs --audit",
     "readme:tables": "node scripts/gen-readme.mjs",
     "readme:check": "node scripts/gen-readme.mjs --check"
   },
