@@ -34,10 +34,12 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const env = () => ({ homeDir: home, workspaceFolder: ws, platform: "darwin" as const });
+/** A path below the temp root with `/` separators, as the expectations are written (`\` on Windows otherwise). */
+const rel = (file: string) => path.relative(root, file).split(path.sep).join("/");
 
 describe("importLocations", () => {
   it("lists each client's files for the platform", () => {
-    const mac = importLocations(env()).map((l) => `${l.source} ${path.relative(root, l.path)}`);
+    const mac = importLocations(env()).map((l) => `${l.source} ${rel(l.path)}`);
     expect(mac).toEqual([
       "claude-code home/.claude.json",
       "claude-code work/.mcp.json",
@@ -50,7 +52,7 @@ describe("importLocations", () => {
       "copilot home/.copilot/mcp-config.json",
       "cline home/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json",
     ]);
-    const linux = importLocations({ homeDir: home, platform: "linux" }).map((l) => path.relative(root, l.path));
+    const linux = importLocations({ homeDir: home, platform: "linux" }).map((l) => rel(l.path));
     expect(linux).toContain("home/.config/Claude/claude_desktop_config.json");
     expect(linux).not.toContain("work/.mcp.json");
     const win = importLocations({ homeDir: home, platform: "win32", appData: path.join(root, "AppData") });
@@ -58,9 +60,7 @@ describe("importLocations", () => {
       path.join(root, "AppData", "Claude", "claude_desktop_config.json"),
     );
     const custom = importLocations({ ...env(), vscodeUserDir: path.join(root, "Insiders", "User") });
-    expect(custom.filter((l) => l.source === "vscode").map((l) => path.relative(root, l.path))).toContain(
-      "Insiders/User/mcp.json",
-    );
+    expect(custom.filter((l) => l.source === "vscode").map((l) => rel(l.path))).toContain("Insiders/User/mcp.json");
   });
 });
 
@@ -90,9 +90,7 @@ describe("scanImportCandidates", () => {
       },
     });
     const found = scanImportCandidates(env());
-    expect(
-      found.map((c) => [c.source, path.relative(root, c.path), c.servers.map((s) => `${s.name}:${s.origin}`)]),
-    ).toEqual([
+    expect(found.map((c) => [c.source, rel(c.path), c.servers.map((s) => `${s.name}:${s.origin}`)])).toEqual([
       ["claude-code", "home/.claude.json", ["brave-search:user", "local:project"]],
       ["claude-code", "work/.mcp.json", ["docs:user"]],
     ]);

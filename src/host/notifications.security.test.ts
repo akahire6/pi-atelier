@@ -106,7 +106,11 @@ describe("notifications never carry a link (audit B-2)", () => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const file = path.join(dir, entry.name);
         if (entry.isDirectory()) walk(file);
-        else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) && !file.includes("/testing/")) {
+        else if (
+          /\.tsx?$/.test(entry.name) &&
+          !/\.test\.tsx?$/.test(entry.name) &&
+          !file.includes(`${path.sep}testing${path.sep}`)
+        ) {
           const text = fs.readFileSync(file, "utf8");
           if (path.relative(root, file) === "notifications.ts") continue;
           if (/\bwindow\s*\.\s*(show(Information|Warning|Error)Message|withProgress)\b/.test(text)) {
