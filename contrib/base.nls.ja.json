@@ -1,6 +1,6 @@
 {
   "extension.displayName": "Pi Atelier",
   "capabilities.virtualWorkspaces": "Pi はワークスペースのファイルがあるマシン上のプロセスとして動くため、仮想ワークスペース(ファイル システム プロバイダーの向こうにだけあるファイル)には対応していません。",
-  "extension.description": "Pi コーディングエージェントのためのチャット作業場。diff 承認、チェックポイント、ローカル LLM 設定、Web 検索、MCP に対応。",
+  "extension.description": "Pi コーディングエージェントのためのチャット作業場。差分の承認、チェックポイント、ローカル LLM 設定、Web 検索、MCP に対応。",
   "capabilities.untrustedWorkspaces": "信頼されていないワークスペースでは、プロジェクト内の Pi リソース(.pi)を読み込まず、承認モードは「確認あり」と「プラン」だけになります。許可ルールは無視し、ワークスペース内の読み取りを除くすべてのツール呼び出しで確認します。"
 }

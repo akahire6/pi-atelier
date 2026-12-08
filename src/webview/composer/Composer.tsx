@@ -11,7 +11,7 @@
 
 import * as l10n from "@vscode/l10n";
 import { memo, type ReactNode } from "react";
-import { useConfig, useFormat, useLocalActions, useLocalUi, useSnapshot } from "../platform";
+import { characterCount, useConfig, useFormat, useLocalActions, useLocalUi, useSnapshot } from "../platform";
 import { Button, Codicon, IconButton } from "../ui";
 import { AttachmentTray } from "./AttachmentTray";
 import { type ComposerActions, useComposerActions } from "./actions";
@@ -93,7 +93,7 @@ const StashedDraft = memo(function StashedDraft() {
     <div className="pia-composer__stash">
       <Codicon name="history" className="pia-composer__stash-icon" />
       <span className="pia-composer__stash-text">
-        {l10n.t("Replaced text kept ({0} characters):", format.integer(stashed.text.length))}{" "}
+        {l10n.t("Replaced text kept ({0}):", characterCount(stashed.text.length, format))}{" "}
         <span className="pia-muted pia-composer__stash-preview">{preview}</span>
       </span>
       <Button size="sm" variant="ghost" icon="discard" onClick={() => local.restoreStashedDraft()}>

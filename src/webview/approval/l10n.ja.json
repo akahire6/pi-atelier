@@ -3,7 +3,7 @@
   "Auto-edit/Name of an approval mode": "編集のみ自動",
   "Auto (Pi native)/Name of an approval mode": "全自動(Pi 本来)",
   "Plan/Name of an approval mode": "プラン",
-  "Confirm edits (with a diff), shell commands and other tools that change things": "編集(diff 付き)、シェルコマンド、その他の変更を伴うツールを確認する",
+  "Confirm edits (with a diff), shell commands and other tools that change things": "編集(差分付き)、シェルコマンド、その他の変更を伴うツールを確認する",
   "Edits inside the workspace run without asking": "ワークスペース内の編集は確認せずに実行する",
   "Nothing asks: every tool runs without confirmation (Pi's native behavior)": "何も確認しない: すべてのツールを確認なしで実行する(Pi 本来の動作)",
   "Read-only: explore and propose a plan": "読み取り専用: 調査してプランを提案する",

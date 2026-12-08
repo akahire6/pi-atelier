@@ -3,6 +3,7 @@
 
 import type { ResultBlock } from "@shared/protocol/viewmodel";
 import * as l10n from "@vscode/l10n";
+import { fileCount, matchCount, useFormat } from "../../platform";
 import { Badge, Codicon } from "../../ui";
 import { BodyGate, useBodyBlocks } from "../BodyLoader";
 import { argString, type CardBodyProps, Note, RawText, StreamingArgs, useOpenFile } from "../common";
@@ -10,6 +11,7 @@ import { blocksText, parseGrep, parsePathList, resolveAgainst } from "../parse";
 
 function GrepResults({ text, base }: { text: string; base: string | undefined }) {
   const open = useOpenFile();
+  const format = useFormat();
   const parsed = parseGrep(text);
   if (!parsed) return <RawText text={text} />;
   return (
@@ -23,7 +25,7 @@ function GrepResults({ text, base }: { text: string; base: string | undefined })
               <button type="button" className="pia-link pia-mono" onClick={() => open(path)}>
                 {file.path}
               </button>
-              <span className="pia-muted">{l10n.t("{0} matches", file.lines.filter((line) => line.match).length)}</span>
+              <span className="pia-muted">{matchCount(file.lines.filter((line) => line.match).length, format)}</span>
             </div>
             <ul className="pia-search__lines pia-mono">
               {file.lines.map((line, index) => (
@@ -92,6 +94,7 @@ function SearchContent({ call, blocks }: { call: CardBodyProps["call"]; blocks: 
 
 export function SearchCard({ call }: CardBodyProps) {
   const state = useBodyBlocks(call.result?.body);
+  const format = useFormat();
   if (call.phase === "args") return <StreamingArgs call={call} />;
   const meta = call.result?.meta;
   const pattern = argString(call, "pattern");
@@ -100,8 +103,8 @@ export function SearchCard({ call }: CardBodyProps) {
       {(pattern || meta?.limitReached || meta?.matches !== undefined || meta?.files !== undefined) && (
         <div className="pia-tool__line">
           {pattern && <code className="pia-tool__pattern pia-mono">{pattern}</code>}
-          {meta?.matches !== undefined && <span className="pia-muted">{l10n.t("{0} matches", meta.matches)}</span>}
-          {meta?.files !== undefined && <span className="pia-muted">{l10n.t("{0} files", meta.files)}</span>}
+          {meta?.matches !== undefined && <span className="pia-muted">{matchCount(meta.matches, format)}</span>}
+          {meta?.files !== undefined && <span className="pia-muted">{fileCount(meta.files, format)}</span>}
           {meta?.limitReached && <Badge tone="warning">{l10n.t("Limit reached")}</Badge>}
         </div>
       )}

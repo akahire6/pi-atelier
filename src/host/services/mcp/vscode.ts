@@ -228,7 +228,9 @@ function stateLabel(server: McpServerVM): string {
     case undefined:
       return vscode.l10n.t("not checked");
     case "connected":
-      return vscode.l10n.t("connected, {0} tools", server.tools?.length ?? 0);
+      return server.tools?.length === 1
+        ? vscode.l10n.t("connected, 1 tool")
+        : vscode.l10n.t("connected, {0} tools", server.tools?.length ?? 0);
     case "needs-auth":
       return vscode.l10n.t("needs sign-in");
     case "failed":
@@ -1147,12 +1149,19 @@ class McpUi {
               },
             ],
             {
-              title: vscode.l10n.t(
-                "{0} has {1} value(s) written in plain text ({2})",
-                server.name,
-                count,
-                [...literals.env, ...literals.headers].join(", "),
-              ),
+              title:
+                count === 1
+                  ? vscode.l10n.t(
+                      "{0} has 1 value written in plain text ({1})",
+                      server.name,
+                      [...literals.env, ...literals.headers].join(", "),
+                    )
+                  : vscode.l10n.t(
+                      "{0} has {1} values written in plain text ({2})",
+                      server.name,
+                      count,
+                      [...literals.env, ...literals.headers].join(", "),
+                    ),
             },
           );
           if (!answer) return;
@@ -1333,12 +1342,18 @@ class McpUi {
     if (!recommendation.recommendation.pickTools) {
       const direct = vscode.l10n.t("Declare them directly (recommended)");
       const answer = await showInformationMessage(
-        vscode.l10n.t(
-          "{0} has {1} tools: {2}. It is hidden from the model until you choose how its tools are offered.",
-          name,
-          tools.length,
-          tools.join(", "),
-        ),
+        tools.length === 1
+          ? vscode.l10n.t(
+              "{0} has 1 tool: {1}. It is hidden from the model until you choose how its tools are offered.",
+              name,
+              tools.join(", "),
+            )
+          : vscode.l10n.t(
+              "{0} has {1} tools: {2}. It is hidden from the model until you choose how its tools are offered.",
+              name,
+              tools.length,
+              tools.join(", "),
+            ),
         direct,
         vscode.l10n.t("Choose…"),
       );

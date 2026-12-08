@@ -240,12 +240,14 @@ function Test() {
           ) : test.state === "ok" ? (
             <>
               <Codicon name="pass" className="pia-settings__status-icon" data-tone="success" />{" "}
-              {l10n.t(
-                "{0} answered in {1} with {2} results.",
-                name,
-                format.duration(test.latencyMs ?? 0),
-                test.resultCount ?? 0,
-              )}
+              {test.resultCount === 1
+                ? l10n.t("{0} answered in {1} with 1 result.", name, format.duration(test.latencyMs ?? 0))
+                : l10n.t(
+                    "{0} answered in {1} with {2} results.",
+                    name,
+                    format.duration(test.latencyMs ?? 0),
+                    format.integer(test.resultCount ?? 0),
+                  )}
             </>
           ) : (
             <>

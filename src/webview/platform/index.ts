@@ -6,7 +6,17 @@
 
 export type { Politeness } from "./announcer";
 export { hostToastText, requestErrorText } from "./codes";
-export { entryCount, fileCount, hunkCount, lineCount, matchCount, resultCount } from "./counts";
+export {
+  characterCount,
+  entryCount,
+  fileCount,
+  hunkCount,
+  itemCount,
+  keyCount,
+  lineCount,
+  matchCount,
+  resultCount,
+} from "./counts";
 export {
   type Formatters,
   formatBytes,

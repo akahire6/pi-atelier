@@ -3,6 +3,7 @@
 
 import * as l10n from "@vscode/l10n";
 import { memo, useState } from "react";
+import { itemCount, keyCount, useFormat } from "../platform";
 import { Codicon } from "../ui";
 
 const PAGE = 200;
@@ -37,6 +38,7 @@ function Leaf({ value }: { value: unknown }) {
 }
 
 function Node({ name, value, depth, openDepth }: { name?: string; value: unknown; depth: number; openDepth: number }) {
+  const format = useFormat();
   const [open, setOpen] = useState(depth < openDepth);
   const [shown, setShown] = useState(PAGE);
   const key =
@@ -59,7 +61,7 @@ function Node({ name, value, depth, openDepth }: { name?: string; value: unknown
     ? value.map((item, index) => [String(index), item])
     : Object.entries(value);
   const brackets = array ? ["[", "]"] : ["{", "}"];
-  const summary = array ? l10n.t("{0} items", entries.length) : l10n.t("{0} keys", entries.length);
+  const summary = array ? itemCount(entries.length, format) : keyCount(entries.length, format);
   return (
     <li className="pia-json__item">
       <button

@@ -1,5 +1,5 @@
 {
-  "\"{0}\" clashes with the existing server \"{1}\" (names that differ only in - and _ count as the same).": "「{0}」は既存のサーバー「{1}」と衝突します（- と _ だけが違う名前は同じものとみなされます）。",
+  "\"{0}\" clashes with the existing server \"{1}\" (names that differ only in - and _ count as the same).": "「{0}」は既存のサーバー「{1}」と衝突します(- と _ だけが違う名前は同じものとみなされます)。",
   "\"{0}\" is not valid for Pi ({1}).": "「{0}」は Pi で使える形式ではありません({1})。",
   "\"{0}\" needs a command or a URL.": "「{0}」にはコマンドか URL が必要です。",
   "\"{0}\" uses the legacy SSE transport, which Pi does not support.": "「{0}」は旧式の SSE トランスポートを使っています。Pi は SSE に対応していません。",
@@ -55,7 +55,7 @@
   "Closed": "終了",
   "Code mode/MCP tool exposure: called from codemode scripts": "コードモード",
   "Configured models": "設定済みのモデル",
-  "Confirm edits (with a diff), shell commands and other tools that change things": "編集(diff 付き)、シェルコマンド、その他の変更を伴うツールを確認する",
+  "Confirm edits (with a diff), shell commands and other tools that change things": "編集(差分付き)、シェルコマンド、その他の変更を伴うツールを確認する",
   "Connected": "接続済み",
   "Connecting": "接続中",
   "Connecting to every enabled server…": "有効なすべてのサーバーに接続中…",
@@ -198,7 +198,7 @@
   "Pi was not found": "Pi が見つかりません",
   "Pi was not found. Set its path in the Advanced tab.": "Pi が見つかりません。「詳細」タブでパスを設定してください。",
   "Pi's default compaction keeps more history than these models can hold, so it would compact again and again. The change goes into Pi's settings.json, so the Pi CLI uses it too.": "Pi の既定の圧縮設定では、これらのモデルに収まらない量の履歴を残そうとするため、圧縮が繰り返し発生します。変更は Pi の settings.json に書き込むため、Pi CLI にも適用されます。",
-  "Pi's default: called from JavaScript (codemode) scripts. Needs a model that writes code reliably.": "Pi の既定値です。JavaScript（codemode）スクリプトから呼び出します。コードを確実に書けるモデルが必要です。",
+  "Pi's default: called from JavaScript (codemode) scripts. Needs a model that writes code reliably.": "Pi の既定値です。JavaScript(codemode)スクリプトから呼び出します。コードを確実に書けるモデルが必要です。",
   "Plan/Name of an approval mode": "プラン",
   "Project files are not edited in Restricted Mode.": "制限モードではプロジェクトのファイルを編集しません。",
   "Project servers load only after you trust the project in a Pi chat.": "プロジェクトのサーバーは、Pi のチャットでプロジェクトを信頼した後に読み込まれます。",
@@ -370,5 +370,6 @@
   "{0} starts a package by name in the folder of each chat's project, so a project's own copy of the package or its registry settings could run instead.": "{0} はパッケージを名前で指定し、チャットごとにそのプロジェクトのフォルダで起動します。そのため、プロジェクトにあるパッケージのコピーやレジストリの設定が代わりに実行されるおそれがあります。",
   "{0} starts a package by name in the folder of each chat's project, so a project's own copy of the package or its registry settings could run instead. Its arguments or folder refer to that project folder: give it an absolute folder (cwd), or move it to a project's .pi/mcp.json.": "{0} はパッケージを名前で指定し、チャットごとにそのプロジェクトのフォルダで起動します。そのため、プロジェクトにあるパッケージのコピーやレジストリの設定が代わりに実行されるおそれがあります。引数かフォルダがそのプロジェクトのフォルダを指しているので、絶対パスのフォルダ（cwd）を指定するか、プロジェクトの .pi/mcp.json に移してください。",
   "Run it from the home folder": "ホームフォルダから起動する",
-  "This project's servers are in:": "このプロジェクトのサーバーの設定ファイル:"
+  "This project's servers are in:": "このプロジェクトのサーバーの設定ファイル:",
+  "{0} answered in {1} with 1 result.": "{0} が {1} で 1 件の結果を返しました。"
 }

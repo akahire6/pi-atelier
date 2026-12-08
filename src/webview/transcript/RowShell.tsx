@@ -4,6 +4,7 @@
 import type { RowVM } from "@shared/protocol/viewmodel";
 import * as l10n from "@vscode/l10n";
 import type { ReactNode } from "react";
+import { usePlatform } from "../platform";
 import { Badge, cx } from "../ui";
 import { useTranscriptView } from "./context";
 
@@ -56,7 +57,9 @@ export function RowShell({
   children: ReactNode;
 }) {
   const { format } = useTranscriptView();
-  const time = row.ts !== undefined ? format.time(row.ts) : null;
+  // The page's clock decides what "today" is (the harness replays fixtures on their own clock).
+  const now = usePlatform().now();
+  const time = row.ts !== undefined ? format.time(row.ts, now) : null;
   const outOfContext = row.inContext === false;
   return (
     <article
@@ -79,6 +82,7 @@ export function RowShell({
 /** Small header facts shared by rows: the Pi `/tree` label and, when enabled, the time. */
 export function RowMeta({ row }: { row: RowVM }) {
   const { format, showTimestamps } = useTranscriptView();
+  const now = usePlatform().now();
   return (
     <>
       {row.label && (
@@ -88,7 +92,7 @@ export function RowMeta({ row }: { row: RowVM }) {
       )}
       {showTimestamps && row.ts !== undefined && (
         <time className="pia-row__time" dateTime={new Date(row.ts).toISOString()}>
-          {format.time(row.ts)}
+          {format.time(row.ts, now)}
         </time>
       )}
     </>

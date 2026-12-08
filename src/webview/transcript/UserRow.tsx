@@ -164,13 +164,15 @@ function LabelEditor({ row, block }: { row: UserRowVM; block: ReturnType<typeof 
 
 function RewindMenu({ row, block }: { row: UserRowVM; block: ReturnType<typeof useBlockedByRun> }) {
   const request = useRequest();
+  const { format } = useTranscriptView();
   const rewind = (what: RewindTarget) => {
     void request({ kind: "rewind", rowId: row.id, what }).catch(() => {});
   };
   const checkpoint = row.checkpoint;
   const files = checkpoint?.files ?? 0;
   let codeHint = l10n.t("No file changes recorded after this message");
-  if (checkpoint) codeHint = files === 1 ? l10n.t("Restores 1 file") : l10n.t("Restores {0} files", files);
+  if (checkpoint)
+    codeHint = files === 1 ? l10n.t("Restores 1 file") : l10n.t("Restores {0} files", format.integer(files));
   if (checkpoint?.incomplete) codeHint = l10n.t("{0}. Changes made by shell commands cannot be rewound.", codeHint);
   const label = l10n.t("Rewind");
   if (block.blocked) return <IconButton icon="discard" label={label} {...blockedProps(label, block)} />;

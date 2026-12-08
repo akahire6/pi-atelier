@@ -7,7 +7,7 @@
   "Keep Their Changes": "現在の内容を残す",
   "1 file changed outside the agent after this checkpoint.": "このチェックポイントの後、エージェント以外によって 1 個のファイルが変更されています。",
   "{0} files changed outside the agent after this checkpoint.": "このチェックポイントの後、エージェント以外によって {0} 個のファイルが変更されています。",
-  "Overwrite them with the checkpoint, or keep their current content?": "チェックポイントの内容で上書きしますか？それとも現在の内容を残しますか？",
+  "Overwrite them with the checkpoint, or keep their current content?": "チェックポイントの内容で上書きしますか?それとも現在の内容を残しますか?",
   "Unnamed chat ({0})": "名前のないチャット ({0})",
   "Restore All": "すべて復元",
   "Only This Chat's Changes": "このチャットの変更のみ",

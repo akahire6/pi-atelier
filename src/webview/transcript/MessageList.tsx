@@ -276,7 +276,11 @@ export function MessageList() {
     request({ kind: "rows.loadBefore" })
       .then(({ loaded }) => {
         if (loaded > 0) {
-          announce(loaded === 1 ? l10n.t("Loaded 1 earlier message") : l10n.t("Loaded {0} earlier messages", loaded));
+          announce(
+            loaded === 1
+              ? l10n.t("Loaded 1 earlier message")
+              : l10n.t("Loaded {0} earlier messages", format.integer(loaded)),
+          );
         }
       })
       .catch(() => {})
@@ -284,7 +288,7 @@ export function MessageList() {
         loadingRef.current = false;
         setLoading(false);
       });
-  }, [request, announce]);
+  }, [request, announce, format]);
 
   useEffect(() => {
     const target = sentinel.current;

@@ -3,6 +3,7 @@
 
 import type { ResultBlock } from "@shared/protocol/viewmodel";
 import * as l10n from "@vscode/l10n";
+import { lineCount, useFormat } from "../../platform";
 import { Badge, Codicon } from "../../ui";
 import { BodyGate, useBodyBlocks } from "../BodyLoader";
 import { CodeView } from "../CodeView";
@@ -45,6 +46,7 @@ function ReadContent({
 
 export function ReadCard({ call }: CardBodyProps) {
   const open = useOpenFile();
+  const format = useFormat();
   const preview = call.preview?.t === "code" ? call.preview : undefined;
   const failed = call.phase === "error" || call.result?.isError === true;
   const state = useBodyBlocks(call.result?.body, !preview || failed);
@@ -69,7 +71,7 @@ export function ReadCard({ call }: CardBodyProps) {
           </button>
           {call.result?.truncated && <Badge tone="warning">{l10n.t("Truncated by the tool")}</Badge>}
           {call.result?.meta?.lines !== undefined && (
-            <span className="pia-muted">{l10n.t("{0} lines", call.result.meta.lines)}</span>
+            <span className="pia-muted">{lineCount(call.result.meta.lines, format)}</span>
           )}
         </div>
       )}

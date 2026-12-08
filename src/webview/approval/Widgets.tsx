@@ -5,7 +5,7 @@
 import type { WidgetVM } from "@shared/protocol/viewmodel";
 import * as l10n from "@vscode/l10n";
 import { memo, type ReactNode, useMemo } from "react";
-import { useExpanded, useShallow, useSnapshot } from "../platform";
+import { lineCount, useExpanded, useFormat, useShallow, useSnapshot } from "../platform";
 import { type AnsiLine, parseAnsi } from "../tools";
 import { Collapsible } from "../ui";
 import "./approval.css";
@@ -44,6 +44,7 @@ export const AnsiText = memo(function AnsiText({ text, inline = false }: { text:
 });
 
 const Widget = memo(function Widget({ widget }: { widget: WidgetVM }) {
+  const format = useFormat();
   const [open, setOpen] = useExpanded(`widget:${widget.key}`, true);
   const text = useMemo(() => widget.lines.join("\n"), [widget.lines]);
   return (
@@ -51,7 +52,7 @@ const Widget = memo(function Widget({ widget }: { widget: WidgetVM }) {
       <Collapsible.Root open={open} onOpenChange={setOpen}>
         <Collapsible.Trigger className="pia-widget__trigger">
           <span className="pia-widget__key pia-mono pia-truncate">{widget.key}</span>
-          {!open && <span className="pia-muted pia-widget__count">{l10n.t("{0} lines", widget.lines.length)}</span>}
+          {!open && <span className="pia-muted pia-widget__count">{lineCount(widget.lines.length, format)}</span>}
         </Collapsible.Trigger>
         <Collapsible.Panel>
           <pre className="pia-widget__body pia-mono">

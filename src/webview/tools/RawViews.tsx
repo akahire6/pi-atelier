@@ -5,7 +5,7 @@
 import type { ToolCallVM } from "@shared/protocol/viewmodel";
 import * as l10n from "@vscode/l10n";
 import { useMemo, useState } from "react";
-import { useFormat } from "../platform";
+import { characterCount, useFormat } from "../platform";
 import { Badge, IconButton } from "../ui";
 import { BodyGate, useBodyBlocks } from "./BodyLoader";
 import { CopyButton, isSettled, Note, RawText } from "./common";
@@ -21,7 +21,7 @@ function ArgsText({ text, streaming }: { text: string; streaming: boolean }) {
     <div className="pia-tool__raw-view">
       <div className="pia-tool__raw-bar">
         <span className="pia-muted">
-          {l10n.t("{0} characters", format.integer(text.length))}
+          {characterCount(text.length, format)}
           {streaming ? ` · ${l10n.t("still arriving")}` : ""}
         </span>
         <span className="pia-tool__raw-actions">

@@ -46,7 +46,7 @@ const FocusGroup = memo(function FocusGroup({ items, groupKey }: { items: readon
   const calls = useMemo(() => items.map((item) => item.call), [items]);
   const summary = useMemo(() => summarizeCalls(calls), [calls]);
   const pinned = useMemo(() => items.filter((item) => isPinnedInFocus(item.call)), [items]);
-  const count = summary.count === 1 ? l10n.t("1 tool call") : l10n.t("{0} tool calls", summary.count);
+  const count = summary.count === 1 ? l10n.t("1 tool call") : l10n.t("{0} tool calls", format.integer(summary.count));
   return (
     <div className="pia-toolgroup" data-open={open || undefined}>
       <button type="button" className="pia-toolgroup__summary" aria-expanded={open} onClick={() => setOpen(!open)}>

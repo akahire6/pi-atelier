@@ -74,12 +74,24 @@ export function formatDuration(ms: number, locale: string, options: { whole?: bo
   return `${m} ${s}`;
 }
 
-/** A clock time for message timestamps: `14:02`. */
-export function formatTime(epochMs: number, locale: string): string {
+/**
+ * A message timestamp: the clock time today (`14:02`), with the date on earlier days (`Dec 7, 14:02`, `12月7日 14:02`)
+ * and the year when it is not this year. `now` decides what "today" is.
+ */
+export function formatTime(epochMs: number, locale: string, now: number = Date.now()): string {
+  const when = new Date(epochMs);
+  const today = new Date(now);
+  const sameYear = when.getFullYear() === today.getFullYear();
+  const sameDay = sameYear && when.getMonth() === today.getMonth() && when.getDate() === today.getDate();
+  const options: Intl.DateTimeFormatOptions = sameDay
+    ? { hour: "2-digit", minute: "2-digit" }
+    : sameYear
+      ? { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }
+      : { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" };
   try {
-    return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(epochMs);
+    return new Intl.DateTimeFormat(locale, options).format(epochMs);
   } catch {
-    return new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit" }).format(epochMs);
+    return new Intl.DateTimeFormat("en", options).format(epochMs);
   }
 }
 
@@ -93,7 +105,8 @@ export interface Formatters {
   tokens(value: number): string;
   bytes(value: number): string;
   duration(ms: number, options?: { whole?: boolean }): string;
-  time(epochMs: number): string;
+  /** A timestamp, with its date unless it is from the day of `now` (default: the current time). */
+  time(epochMs: number, now?: number): string;
   percent(value: number): string;
 }
 
@@ -103,7 +116,7 @@ export function formattersFor(locale: string): Formatters {
     tokens: (value) => formatTokens(value, locale),
     bytes: (value) => formatBytes(value, locale),
     duration: (ms, options) => formatDuration(ms, locale, options),
-    time: (epochMs) => formatTime(epochMs, locale),
+    time: (epochMs, now) => formatTime(epochMs, locale, now),
     percent: (value) => formatPercent(value, locale),
   };
 }

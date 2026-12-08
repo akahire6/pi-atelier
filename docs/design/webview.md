@@ -546,7 +546,13 @@ l10n.t({ message: "Ask", comment: ["Name of an approval mode"] });
   `src/host` and `src/webview`) and one `l10n/bundle.l10n.ja.json` cover host and webview.
 - Codes from the host (`NoticeCode`, `ApprovalReason`, `ToastCode`, `ReplyErrorCode`, `OnboardingKind`, `RunPhase`) are
   mapped to `l10n.t("…")` calls in the webview with a `switch`, so every string is a literal the extractor can find.
-- Dates and numbers use `Intl` with `init.locale`. Set `<html lang>` from `init.locale`.
+- Dates and numbers use `Intl` with `init.locale`. Set `<html lang>` from `init.locale`. Counts go through
+  `format.integer` (`1,480`); line numbers and identifiers stay raw. A message timestamp is the time today and gets
+  its date on earlier days (`formatTime`, with the page's clock as "now").
+- English plurals: a count is one literal per form (`count === 1 ? l10n.t("1 match") : l10n.t("{0} matches", …)`);
+  `platform/counts.ts` has the common nouns. Never `value(s)`.
+- Japanese: half-width `?` and `( )` (no full-width `？` `（）`), one term per concept (後続 for follow-up, 差分 for
+  diff, Web, エントリ), and です/ます in setting descriptions (a noun phrase alone is fine for a short value).
 - Japanese typography: `line-break: strict; overflow-wrap: anywhere;` on prose; never rely on spaces for wrapping.
 - Raw data is never translated: paths, commands, model output, provider errors, text from Pi extensions.
 - Manifest strings (`contributes`) use `%key%` with `contrib/<area>.nls.json` and `.nls.ja.json`.

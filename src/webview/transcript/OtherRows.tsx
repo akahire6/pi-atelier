@@ -13,7 +13,7 @@ import type {
 import * as l10n from "@vscode/l10n";
 import { memo, type ReactNode } from "react";
 import { Markdown } from "../markdown";
-import { useBody, useExpanded, useSend } from "../platform";
+import { characterCount, useBody, useExpanded, useSend } from "../platform";
 import { Terminal } from "../tools";
 import { Badge, Button, Codicon, Collapsible, Spinner } from "../ui";
 import { useTranscriptView } from "./context";
@@ -261,7 +261,7 @@ function SystemBody({ row }: { row: SystemRowVM }) {
           {row.sections.map((section) => (
             <tr key={section.name}>
               <th scope="row">{section.name}</th>
-              <td>{l10n.t("{0} chars", format.integer(section.chars))}</td>
+              <td>{characterCount(section.chars, format)}</td>
             </tr>
           ))}
         </tbody>

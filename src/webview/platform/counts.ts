@@ -30,3 +30,15 @@ export function lineCount(count: number, format: Format): string {
 export function hunkCount(count: number, format: Format): string {
   return count === 1 ? l10n.t("1 hunk") : l10n.t("{0} hunks", format.integer(count));
 }
+
+export function itemCount(count: number, format: Format): string {
+  return count === 1 ? l10n.t("1 item") : l10n.t("{0} items", format.integer(count));
+}
+
+export function keyCount(count: number, format: Format): string {
+  return count === 1 ? l10n.t("1 key") : l10n.t("{0} keys", format.integer(count));
+}
+
+export function characterCount(count: number, format: Format): string {
+  return count === 1 ? l10n.t("1 character") : l10n.t("{0} characters", format.integer(count));
+}

@@ -4,6 +4,7 @@
 import type { DiffHunkVM, DiffLineVM, DiffVM } from "@shared/protocol/viewmodel";
 import * as l10n from "@vscode/l10n";
 import { memo, useMemo, useState } from "react";
+import { useFormat } from "../platform";
 import { Button, Codicon } from "../ui";
 import "./diff.css";
 
@@ -58,6 +59,7 @@ function Hunk({ hunk }: { hunk: DiffHunkVM }) {
 }
 
 export const DiffView = memo(function DiffView({ diff, onOpen }: DiffViewProps) {
+  const format = useFormat();
   const width = useMemo(() => {
     let max = 1;
     for (const hunk of diff.hunks) {
@@ -99,7 +101,9 @@ export const DiffView = memo(function DiffView({ diff, onOpen }: DiffViewProps) 
       ))}
       {diff.omittedHunks !== undefined && diff.omittedHunks > 0 && (
         <p className="pia-diff__note">
-          {l10n.t("{0} more hunks are not shown here.", diff.omittedHunks)}{" "}
+          {diff.omittedHunks === 1
+            ? l10n.t("1 more hunk is not shown here.")
+            : l10n.t("{0} more hunks are not shown here.", format.integer(diff.omittedHunks))}{" "}
           {onOpen && (
             <Button size="sm" variant="ghost" icon="diff" onClick={onOpen}>
               {l10n.t("Open diff in editor")}

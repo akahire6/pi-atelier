@@ -488,23 +488,23 @@ Pi は MCP に標準で対応しています。Pi Atelier はその設定(`~/.pi
 | `piAtelier.chat.thinking` | `collapsed` | 思考ブロックの表示方法。値: `collapsed`、`preview`、`expanded` |
 | `piAtelier.chat.sendKey` | `enter` | メッセージを送信するキー。値: `enter`、`modEnter` |
 | `piAtelier.chat.enterWhileStreaming` | `steer` | エージェントの作業中に送信キーを押したときの動作。Alt+Enter はもう一方の動作になります。値: `steer`、`followUp` |
-| `piAtelier.chat.pinPrompt` | `true` | 回答をスクロールしている間、現在のプロンプトを上部に固定表示する。 |
-| `piAtelier.chat.renderMath` | `true` | 数式(`$…$`、`$$…$$`)を KaTeX で表示する。 |
+| `piAtelier.chat.pinPrompt` | `true` | 回答をスクロールしている間、現在のプロンプトを上部に固定表示します。 |
+| `piAtelier.chat.renderMath` | `true` | 数式(`$…$`、`$$…$$`)を KaTeX で表示します。 |
 | `piAtelier.chat.maxContentWidth` | `0` | エディタータブでのトランスクリプト列の最大幅(ピクセル)。`0` は制限なし。 |
-| `piAtelier.chat.showTimestamps` | `false` | 各メッセージの時刻を表示する。 |
-| `piAtelier.chat.newSessionShortcut` | `false` | チャットにフォーカスがあるとき、Ctrl+N(macOS では Cmd+N)で新しいセッションを、Ctrl+Shift+N(Cmd+Shift+N)で新しいシークレット セッションを開始する。 |
-| `piAtelier.context.meterThreshold` | `0` | 使用率がこの割合(%)に達したらコンテキストメーターを表示する。`0` なら常に表示。 |
-| `piAtelier.local.showPerf` | `true` | 生成速度(トークン/秒)と最初のトークンまでの時間を表示する。 |
+| `piAtelier.chat.showTimestamps` | `false` | 各メッセージの時刻を表示します。 |
+| `piAtelier.chat.newSessionShortcut` | `false` | チャットにフォーカスがあるとき、Ctrl+N(macOS では Cmd+N)で新しいセッションを、Ctrl+Shift+N(Cmd+Shift+N)で新しいシークレット セッションを開始します。 |
+| `piAtelier.context.meterThreshold` | `0` | 使用率がこの割合(%)に達したらコンテキストメーターを表示します。`0` なら常に表示。 |
+| `piAtelier.local.showPerf` | `true` | 生成速度(トークン/秒)と最初のトークンまでの時間を表示します。 |
 
 **承認**
 
 | 設定 | 既定値 | 説明 |
 | --- | --- | --- |
 | `piAtelier.approval.defaultMode` | `ask` | 新しいチャットの承認モード。信頼されていないワークスペースでは `ask` と `plan` だけが使えます。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。値: `ask`、`acceptEdits`、`auto`、`plan` |
-| `piAtelier.approval.notifyWhenHidden` | `true` | チャットが表示されていないときにエージェントが判断を求めたら通知する。 |
-| `piAtelier.approval.autoAllowReadOnlyShell` | `true` | 「確認あり」と「編集のみ自動」のモードで、ワークスペースの中だけを読むシェルコマンド(`ls`、`cat`、`grep`、`git status` など)を確認なしで実行する。オフにすると、すべてのシェルコマンドで確認します。「プラン」モードではこれらのコマンドを常に実行します。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。 |
+| `piAtelier.approval.notifyWhenHidden` | `true` | チャットが表示されていないときにエージェントが判断を求めたら通知します。 |
+| `piAtelier.approval.autoAllowReadOnlyShell` | `true` | 「確認あり」と「編集のみ自動」のモードで、ワークスペースの中だけを読むシェルコマンド(`ls`、`cat`、`grep`、`git status` など)を確認なしで実行します。オフにすると、すべてのシェルコマンドで確認します。「プラン」モードではこれらのコマンドを常に実行します。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。 |
 | `piAtelier.approval.autoApproveWebSearch` | `false` | `web_search` を、確認あり・編集のみ自動・プランの各モードで確認なしで実行します(全自動はもともとすべてのツールを確認なしで実行します)。既定はオフで、検索のたびに確認します。モデルが検索する内容(クエリ)は、検索プロバイダーに送られるためです。ユーザー設定からだけ読みます。ワークスペースの `.vscode/settings.json` では変えられません。 |
-| `piAtelier.checkpoints.enabled` | `true` | エージェントがファイルを変更する前に内容を保存し、変更を巻き戻せるようにする。オンの間は全自動モードでも編集が Pi Atelier を経由する(確認なしで実行される点は変わらない)。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。 |
+| `piAtelier.checkpoints.enabled` | `true` | エージェントがファイルを変更する前に内容を保存し、変更を巻き戻せるようにします。オンの間は全自動モードでも編集が Pi Atelier を経由する(確認なしで実行される点は変わらない)。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。 |
 
 **Pi**
 

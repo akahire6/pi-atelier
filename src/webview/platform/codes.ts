@@ -3,7 +3,7 @@
 
 import type { ToastVM } from "@shared/protocol/messages";
 import * as l10n from "@vscode/l10n";
-import { formatTokens } from "./format";
+import { formatInteger, formatTokens } from "./format";
 import type { RequestErrorCode } from "./requests";
 
 /** What to tell the user when an intent failed. Never includes the raw `ReplyError.message`. */
@@ -50,14 +50,16 @@ export function hostToastText(toast: ToastVM, locale = "en"): { title: string; d
     }
     case "rewound": {
       const files = Number(toast.params?.files ?? 0);
-      return withDetail(files === 1 ? l10n.t("Restored 1 file.") : l10n.t("Restored {0} files.", files));
+      return withDetail(
+        files === 1 ? l10n.t("Restored 1 file.") : l10n.t("Restored {0} files.", formatInteger(files, locale)),
+      );
     }
     case "rewindConflicts": {
       const files = Number(toast.params?.files ?? 0);
       return withDetail(
         files === 1
           ? l10n.t("1 file changed outside the agent and was left alone.")
-          : l10n.t("{0} files changed outside the agent and were left alone.", files),
+          : l10n.t("{0} files changed outside the agent and were left alone.", formatInteger(files, locale)),
       );
     }
     case "noVision":
