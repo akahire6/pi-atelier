@@ -25,7 +25,7 @@ bundled: it is installed separately and has its own license.
 | [@shikijs/vscode-textmate](https://github.com/shikijs/vscode-textmate) | 10.1.0 | MIT | webview |
 | [@vscode/codicons](https://github.com/microsoft/vscode-codicons) | 0.0.46-24 | CC-BY-4.0 | webview |
 | [@vscode/l10n](https://github.com/Microsoft/vscode-l10n) | 0.0.18 | MIT | webview |
-| [anser](https://github.com/IonicaBizau/anser) | 2.3.5 | MIT | webview |
+| [anser](https://github.com/IonicaBizau/anser) | 2.3.6 | MIT | webview |
 | [boolbase](https://github.com/fb55/boolbase) | 2.0.0 | ISC | pi-extensions |
 | [ccount](https://github.com/wooorm/ccount) | 2.0.1 | MIT | webview |
 | [character-entities-html4](https://github.com/wooorm/character-entities-html4) | 2.1.0 | MIT | webview |
@@ -966,7 +966,7 @@ Source: https://github.com/Microsoft/vscode-l10n
 
 _The package contains no license file. Its package.json declares the license above._
 
-## anser 2.3.5
+## anser 2.3.6
 
 License: MIT
 
@@ -977,7 +977,7 @@ LICENSE:
 ```text
 The MIT License (MIT)
 
-Copyright (c) 2012-25 Ionică Bizău <bizauionica@gmail.com> (https://ionicabizau.net)
+Copyright (c) 2012-26 Ionică Bizău <bizauionica@gmail.com> (https://ionicabizau.net)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
