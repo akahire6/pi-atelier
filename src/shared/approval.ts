@@ -3341,7 +3341,9 @@ function commandMatches(matcher: RuleMatcher, text: string): boolean {
  * was split (a cross-check of the two lexers; a disagreement asks).
  */
 function allowCovers(matcher: RuleMatcher, segment: string): boolean {
-  return commandMatches(matcher, segment) && shellWords(segment) !== undefined;
+  if (!commandMatches(matcher, segment) || shellWords(segment) === undefined) return false;
+  // A prefix rule covers further arguments, but not the options that turn the command into another one.
+  return matcher.kind !== "bashPrefix" || prefixRuleCovers(matcher.prefix, segment);
 }
 
 function domainMatches(domain: string, host: string): boolean {
@@ -3769,7 +3771,7 @@ export function describeMatcher(match: RuleMatcher): RuleDescription {
       return {
         key: "rule.bashPrefix",
         params: { prefix: match.prefix },
-        text: `commands starting with: ${match.prefix}`,
+        text: `commands starting with: ${match.prefix} (with any further arguments and options)`,
       };
     case "path":
       return match.tools !== undefined &&
@@ -3800,98 +3802,222 @@ export function describeMatcher(match: RuleMatcher): RuleDescription {
   }
 }
 
-/** CLIs whose first argument is a subcommand; `<cli> <subcommand>` is offered as a prefix rule. */
-const SUBCOMMAND_CLIS = new Set([
-  "npm",
-  "pnpm",
-  "yarn",
-  "bun",
-  "git",
-  "cargo",
-  "go",
-  "uv",
-  "poetry",
-  "dotnet",
-  "gradle",
-  "mvn",
-  "deno",
-  "docker",
-  "kubectl",
-  "swift",
+const words = (text: string): ReadonlySet<string> => new Set(text.split(" "));
+
+/**
+ * What a prefix rule (`<cli> <subcommand>`, or a whole test runner) may cover, per CLI (security audit A-12, security
+ * review 2026-12-08). A prefix rule covers the command with any further arguments, so it is offered only for
+ * subcommands whose arguments cannot run another program or write somewhere else except through the options listed
+ * here; a command that uses one of those options, or another subcommand (a rule stored before this list), is never
+ * covered: it asks.
+ */
+interface PrefixCli {
+  /** Subcommands a prefix rule is offered for and covers. Absent: the CLI itself (test runners, linters). */
+  subcommands?: ReadonlySet<string>;
+  /** Short option letters a covered command must not use before `--`; per subcommand for git. */
+  short?: string | Readonly<Record<string, string>>;
+  /** Long option names a covered command must not use, besides `PREFIX_UNSAFE_LONG`. */
+  long?: readonly string[];
+  /** Options are long names after a single `-` (`go test -exec x`), compared as written. */
+  singleDashLong?: boolean;
+  /** Before `--`, no other option: npm reads every other `--name=value` as its own configuration. */
+  onlyOptions?: ReadonlySet<string>;
+}
+
+/**
+ * Long options no prefix rule covers, compared by name (before `=`, any case): they name a program to run, a file to
+ * write or read instead of the usual one, another directory, configuration or repository, or a pager.
+ */
+const PREFIX_UNSAFE_LONG: ReadonlySet<string> = new Set([
+  "out",
+  "output",
+  "output-file",
+  "outputfile",
+  "output-dir",
+  "output-directory",
+  "output-path",
+  "outfile",
+  "out-file",
+  "outdir",
+  "out-dir",
+  "declaration-dir",
+  "declarationdir",
+  "tsbuildinfofile",
+  "result-log",
+  "target-dir",
+  "build-path",
+  "scratch-path",
+  "coverage-dir",
+  "coveragedirectory",
+  "open-files-in-pager",
+  "pager",
+  "upload-pack",
+  "receive-pack",
+  "exec",
+  "exec-path",
+  "extcmd",
+  "tool",
+  "toolexec",
+  "script-shell",
+  "node-options",
+  "shell",
+  "config",
+  "config-file",
+  "config-env",
+  "userconfig",
+  "globalconfig",
+  "npmrc",
+  "settings",
+  "settings-file",
+  "build-file",
+  "init-script",
+  "kubeconfig",
+  "server",
+  "prefix",
+  "cwd",
+  "dir",
+  "rootdir",
+  "project",
+  "project-dir",
+  "package-path",
+  "manifest-path",
+  "git-dir",
+  "work-tree",
+  "no-index",
+  "contents",
+  "template",
+  "file",
 ]);
+/** Option names that start like these (`--junitxml`, `--coverage.reportsDirectory`) are unsafe too. */
+const PREFIX_UNSAFE_LONG_START = /^(?:junit|coverage\.)/i;
+
+const PACKAGE_SCRIPTS = new Set(["npm", "pnpm", "yarn", "bun"]);
+
+const PREFIX_CLIS: Readonly<Record<string, PrefixCli>> = {
+  git: {
+    subcommands: words(
+      "status log show diff grep blame branch ls-files ls-tree rev-parse describe shortlog show-ref add commit stash switch tag mv",
+    ),
+    // `git grep -O<cmd>` opens the files with a command; `-F <file>` and `-t <file>` read a message from any file;
+    // `tag -u <key>` signs. Not on the list, so never covered: ls-remote/fetch/clone (`--upload-pack`), rebase and
+    // difftool (`-x`), bisect (`run`), archive (`--exec`), submodule (`foreach`), config, push, ...
+    short: { grep: "O", commit: "Ft", tag: "Fu" },
+  },
+  npm: {
+    subcommands: words("test run ls list outdated why explain"),
+    onlyOptions: words("-s --silent -q --quiet --if-present --workspaces --ws -w --workspace --include-workspace-root"),
+  },
+  pnpm: { subcommands: words("test run ls list outdated why") },
+  yarn: { subcommands: words("test run list why outdated") },
+  bun: { subcommands: words("test run"), short: "r", long: ["preload"] },
+  cargo: { subcommands: words("build check test clippy fmt doc bench run tree metadata"), short: "ZC" },
+  go: {
+    subcommands: words("build test vet list fmt version doc"),
+    singleDashLong: true,
+    long: [
+      "exec",
+      "toolexec",
+      "vettool",
+      "o",
+      "C",
+      "modfile",
+      "overlay",
+      "ldflags",
+      "gcflags",
+      "asmflags",
+      "gccgoflags",
+      "compiler",
+      "pkgdir",
+      "coverprofile",
+      "cpuprofile",
+      "memprofile",
+      "blockprofile",
+      "mutexprofile",
+      "trace",
+      "outputdir",
+    ],
+  },
+  uv: { subcommands: words("lock tree"), long: ["directory"] },
+  poetry: { subcommands: words("check show"), short: "CP", long: ["directory"] },
+  dotnet: { subcommands: words("build test"), short: "o" },
+  gradle: { subcommands: words("build test check"), short: "Ipcb" },
+  mvn: { subcommands: words("compile test package verify"), short: "fs", long: ["global-settings"] },
+  deno: { subcommands: words("test check lint fmt"), short: "c" },
+  docker: { subcommands: words("ps images logs inspect version info"), short: "H", long: ["host", "context"] },
+  kubectl: { subcommands: words("version describe logs explain api-resources"), short: "s", long: ["token"] },
+  swift: { subcommands: words("build test") },
+  // Test runners, type checkers and linters: offered as the whole CLI.
+  pytest: { short: "oc", long: ["basetemp", "rootdir"] },
+  vitest: { short: "c", long: ["root"] },
+  jest: { short: "c", long: ["root"] },
+  tsc: { short: "p" },
+  eslint: { short: "oc" },
+  ruff: {},
+  mypy: {},
+  phpunit: { short: "c", long: ["configuration", "bootstrap"] },
+  rspec: { short: "or", long: ["require"] },
+};
 // `make` and `just` are not here: any target runs the recipe file, and extra arguments can set variables such as
 // SHELL (security audit A-12). They are offered as exact rules only.
-/** Runners that are safe to allow with any arguments. */
-const WHOLE_CLI_PREFIXES = new Set(["pytest", "vitest", "jest", "tsc", "eslint", "ruff", "mypy", "phpunit", "rspec"]);
+
 /**
- * Subcommands for which a standing prefix rule would be too broad: destructive ones, and ones whose further arguments
- * can run code or change what later commands run (security audit A-12: `git config core.fsmonitor …`, an install
- * script, a fetched hook).
+ * Does a prefix rule cover `segment` (one simple command that starts with `prefix`)? Not when it uses an option
+ * `PREFIX_CLIS` refuses for its CLI, nor when a word after the prefix could expand to one (a parameter expansion,
+ * or a glob or brace word that starts with a wildcard: a file named like an option matches it). Commands of other
+ * CLIs are covered as before.
  */
-const NO_PREFIX_SUBCOMMANDS = new Set([
-  "git config",
-  "git submodule",
-  "git apply",
-  "git am",
-  "git fetch",
-  "git pull",
-  "git clone",
-  "npm install",
-  "npm i",
-  "npm ci",
-  "npm add",
-  "pnpm install",
-  "pnpm i",
-  "pnpm add",
-  "yarn install",
-  "yarn add",
-  "bun install",
-  "bun i",
-  "bun add",
-  "docker compose",
-  "docker build",
-  "git push",
-  "git reset",
-  "git clean",
-  "git checkout",
-  "git restore",
-  "git rebase",
-  "git rm",
-  "npm publish",
-  "npm exec",
-  "pnpm publish",
-  "pnpm exec",
-  "pnpm dlx",
-  "yarn publish",
-  "yarn dlx",
-  "bun publish",
-  "bun x",
-  "cargo publish",
-  "docker run",
-  "docker exec",
-  "docker rm",
-  "kubectl delete",
-  "kubectl apply",
-  "kubectl exec",
-  "uv run",
-  "deno run",
-  "go run",
-]);
+function prefixRuleCovers(prefix: string, segment: string): boolean {
+  const all = shellWords(segment);
+  const first = all?.[0];
+  if (all === undefined || first === undefined) return false;
+  const cli = commandName(first.value);
+  const spec = Object.hasOwn(PREFIX_CLIS, cli) ? PREFIX_CLIS[cli] : undefined;
+  if (spec === undefined) return true;
+  const sub = spec.subcommands !== undefined ? all[1]?.value : undefined;
+  if (spec.subcommands !== undefined && (sub === undefined || !spec.subcommands.has(sub))) return false;
+  const rest = all.slice(trimBlanks(prefix).split(/[ \t]+/).length);
+  const short = typeof spec.short === "string" ? spec.short : sub !== undefined ? spec.short?.[sub] : undefined;
+  let options = true;
+  for (const word of rest) {
+    if (word.dynamic || ((word.glob || word.brace) && /^[*?[{]/.test(word.value))) return false;
+    const v = word.value;
+    if (v === "--") {
+      options = false;
+      continue;
+    }
+    if (!v.startsWith("-") || v === "-") continue;
+    const long = v.startsWith("--") || spec.singleDashLong === true;
+    const name = v.replace(/^--?/, "").split("=")[0] ?? "";
+    if (long) {
+      const lower = name.toLowerCase();
+      if (PREFIX_UNSAFE_LONG.has(lower) || PREFIX_UNSAFE_LONG_START.test(lower)) return false;
+      if (spec.long?.some((n) => (spec.singleDashLong === true ? n === name : n === lower))) return false;
+    } else if (options && short !== undefined && [...name].some((c) => short.includes(c))) {
+      return false;
+    }
+    if (options && spec.onlyOptions !== undefined && !spec.onlyOptions.has(v.split("=")[0] ?? "")) return false;
+  }
+  return true;
+}
+
 const PLAIN_WORD = /^[A-Za-z][\w:.-]*$/;
 
+/** The prefix rule offered for one simple command, when its CLI and subcommand are on `PREFIX_CLIS`. */
 function suggestBashPrefix(segment: string): string | undefined {
   const tokens = segment.split(/\s+/);
   const cli = tokens[0];
   const sub = tokens[1];
-  if (cli === undefined) return undefined;
-  if (WHOLE_CLI_PREFIXES.has(cli)) return cli;
-  if (!SUBCOMMAND_CLIS.has(cli) || sub === undefined || !PLAIN_WORD.test(sub)) return undefined;
-  if (NO_PREFIX_SUBCOMMANDS.has(`${cli} ${sub}`)) return undefined;
-  const script = tokens[2];
-  if (sub === "run" && (cli === "npm" || cli === "pnpm" || cli === "yarn" || cli === "bun")) {
-    return script !== undefined && PLAIN_WORD.test(script) ? `${cli} run ${script}` : undefined;
-  }
-  return `${cli} ${sub}`;
+  if (cli === undefined || !Object.hasOwn(PREFIX_CLIS, cli)) return undefined;
+  const spec = PREFIX_CLIS[cli];
+  let prefix: string | undefined;
+  if (spec?.subcommands === undefined) prefix = cli;
+  else if (sub === undefined || !PLAIN_WORD.test(sub) || !spec.subcommands.has(sub)) prefix = undefined;
+  else if (sub === "run" && PACKAGE_SCRIPTS.has(cli)) {
+    const script = tokens[2];
+    prefix = script !== undefined && PLAIN_WORD.test(script) ? `${cli} run ${script}` : undefined;
+  } else prefix = `${cli} ${sub}`;
+  // Never offered when it would not cover the very command it is offered for.
+  return prefix !== undefined && prefixRuleCovers(prefix, segment) ? prefix : undefined;
 }
 
 /**

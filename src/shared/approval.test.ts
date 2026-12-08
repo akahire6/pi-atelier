@@ -1052,7 +1052,7 @@ describe("suggestRules", () => {
     expect(describeMatcher({ kind: "bashPrefix", prefix: "npm test" })).toEqual({
       key: "rule.bashPrefix",
       params: { prefix: "npm test" },
-      text: "commands starting with: npm test",
+      text: "commands starting with: npm test (with any further arguments and options)",
     });
     expect(describeMatcher({ kind: "mcpTool", server: "gh", tool: "x" }).params).toEqual({ server: "gh", tool: "x" });
     expect(suggestRules(req("edit", { path: "src/a.ts" }))[0]?.label).toEqual({

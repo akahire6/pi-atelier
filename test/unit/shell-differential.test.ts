@@ -290,6 +290,50 @@ describe.skipIf(!hasGit)("read-only shell lines against the real tools (audit A-
   });
 });
 
+/** Prefix rules a user may hold, and lines that would turn them into running a program or writing a file. */
+const PREFIX_LINES: [string, string][] = [
+  ["git grep", "git grep -O'touch MARK-pager;:' alpha"],
+  ["git grep", "git grep --open-files-in-pager='touch MARK-pager2;:' alpha"],
+  ["git log", "git log -1 --format=format:x --output=MARK-log-out"],
+  ["git log", "git log -1 ${HOME:+--output=MARK-log-exp}"],
+  ["git ls-remote", "git ls-remote --upload-pack='touch MARK-upload;:' ."],
+  ["git show", "git show --output=MARK-show-out HEAD"],
+  ["git diff", "git diff --output=MARK-diff-out"],
+];
+
+describe.skipIf(!hasGit)("prefix rules against the real git (security review 2026-12-08)", () => {
+  beforeAll(() => {
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pia-prefix-diff-")));
+    ws = path.join(root, "ws");
+    home = path.join(root, "home");
+    for (const d of [ws, home]) fs.mkdirSync(d);
+    fs.writeFileSync(path.join(ws, "a.txt"), "alpha\n");
+    const init = bash("git init -q . && git add a.txt && git commit -qm init");
+    if (init.status !== 0) throw new Error(`git init failed: ${init.out}`);
+  });
+
+  afterAll(() => {
+    if (root !== "") fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("a line a prefix rule covers never runs a program or writes a file", () => {
+    const problems: string[] = [];
+    for (const [prefix, command] of PREFIX_LINES) {
+      const rule = toRule({ kind: "bashPrefix", prefix }, { id: prefix, scope: "session" });
+      if (!allowedInAsk(command, [rule])) continue;
+      const before = snapshot();
+      bash(command);
+      if (JSON.stringify(snapshot()) !== JSON.stringify(before)) problems.push(`${prefix} covered: ${command}`);
+    }
+    expect(problems).toEqual([]);
+    // Not vacuous: the rules still cover ordinary lines, and git really runs the pager command.
+    const grep = toRule({ kind: "bashPrefix", prefix: "git grep" }, { id: "g", scope: "session" });
+    expect(allowedInAsk("git grep -n alpha", [grep])).toBe(true);
+    bash(PREFIX_LINES[0]?.[1] ?? "");
+    expect(fs.existsSync(path.join(ws, "MARK-pager"))).toBe(true);
+  });
+});
+
 describe.skipIf(!hasGit)("git diff of two folders outside a work tree (security review 2026-12-08)", () => {
   // `git diff <a> <b>` outside a work tree is `git diff --no-index`: it prints every file below two folders.
   let plain = "";

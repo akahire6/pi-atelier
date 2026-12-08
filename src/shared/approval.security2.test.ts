@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: these tests are about "${…}" in shell command lines
 // Regression tests for the 2026-12-08 security review of the approval gate. Each block names the weakness it pins.
 // Pure decision-layer tests on an in-memory disk: the real-tool checks live in test/unit/*.test.ts.
 
@@ -11,6 +12,7 @@ import {
   type Decision,
   decide,
   type RequestContext,
+  suggestRules,
   toRule,
 } from "./approval";
 
@@ -325,5 +327,102 @@ describe("jq filters that name the environment with blanks after `$`", () => {
     expect(bash(ctx, "jq '.a' a.json")).toBe("allow/readOnlyShell");
     expect(bash(ctx, "jq '.[] as $x | $x' a.json")).toBe("allow/readOnlyShell");
     expect(bash(ctx, "jq '\"cost: $\" + (.n|tostring)' a.json")).toBe("allow/readOnlyShell");
+  });
+});
+
+describe("prefix rules never cover the options that run programs or write elsewhere", () => {
+  const ctx = onDisk({ "/ws/src/a.ts": "a" });
+  const prefix = (text: string) => toRule({ kind: "bashPrefix", prefix: text }, { id: text, scope: "session" });
+  const offered = (command: string) => {
+    const request = createApprovalRequest({ toolCallId: "s", toolName: "bash", input: { command } }, ctx);
+    return suggestRules(request, { mode: "ask", workspaceTrusted: true }).flatMap((s) =>
+      s.match.kind === "bashPrefix" ? [s.match.prefix] : [],
+    );
+  };
+  const under = (rule: string, command: string) => judgeIn(ctx, "bash", { command }, "ask", [prefix(rule)]);
+
+  it("are offered only for subcommands on the list", () => {
+    expect(offered("git grep --function-context foo")).toEqual(["git grep"]);
+    expect(offered("git log --oneline @{u}..")).toEqual(["git log"]);
+    expect(offered("go test ./...")).toEqual(["go test"]);
+    expect(offered("cargo test --release")).toEqual(["cargo test"]);
+    expect(offered("docker ps -a")).toEqual(["docker ps"]);
+    for (const command of [
+      "git ls-remote --heads",
+      "git difftool HEAD~1",
+      "git bisect start",
+      "git archive HEAD",
+      "git rebase main",
+      "docker container ls",
+      "kubectl get pods",
+      "go run main.go",
+      "go generate ./...",
+      "cargo install x",
+      "npm exec x",
+      "npm test --script-shell=/bin/sh",
+      "git log --output=x",
+    ]) {
+      expect({ command, prefixes: offered(command) }).toEqual({ command, prefixes: [] });
+    }
+  });
+
+  it("a stored rule does not cover an option that runs a program or writes a file", () => {
+    for (const [rule, command] of [
+      ["git grep", "git grep -O'touch m;:' foo"],
+      ["git grep", "git grep -nO foo"],
+      ["git grep", "git grep --open-files-in-pager=less foo"],
+      ["git log", "git log -1 --format=x --output=../outside/x"],
+      ["git log", "git log ${HOME:+--output=../outside/x}"],
+      ["git log", "git log *"],
+      ["git diff", "git diff --no-index ../outside/x a"],
+      ["git commit", "git commit -F ../outside/secret"],
+      ["git ls-remote", "git ls-remote --upload-pack='touch m;:' ."],
+      ["git ls-remote", "git ls-remote -u 'touch m;:' ."],
+      ["git difftool", "git difftool -x 'touch m' HEAD"],
+      ["git bisect", "git bisect run touch m"],
+      ["git archive", "git archive --exec='touch m' HEAD"],
+      ["git archive", "git archive -o ../outside/x HEAD"],
+      ["git", "git rebase -x 'touch m' main"],
+      ["npm test", "npm test --script-shell=../outside/sh"],
+      ["npm test", "npm test --prefix=../other"],
+      ["npm test", "npm test --unknown-config=x"],
+      ["npm test", "npm test -- --outputFile=../outside/x"],
+      ["npm run build", "npm run build --node-options=--require=./x.js"],
+      ["cargo test", "cargo test --config 'target.x.runner=\"touch m\"'"],
+      ["cargo test", "cargo test -Zunstable-options"],
+      ["cargo", "cargo install x"],
+      ["go test", "go test -exec 'touch m' ./..."],
+      ["go test", "go test -toolexec=touch ./..."],
+      ["go build", "go build -o ../outside/git ."],
+      ["go vet", "go vet -vettool=../outside/x ./..."],
+      ["docker container", "docker container run -it x"],
+      ["kubectl", "kubectl get secret x -o yaml"],
+      ["kubectl logs", "kubectl logs x --server=https://example.invalid"],
+      ["pytest", "pytest --junitxml=../outside/x"],
+      ["eslint", "eslint -o ../outside/x ."],
+      ["tsc", "tsc --outFile ../outside/x.js"],
+      ["vitest", "vitest --outputFile=../outside/x"],
+    ] as const) {
+      expect({ rule, command, d: under(rule, command) }).not.toEqual({ rule, command, d: "allow/allowRule" });
+    }
+  });
+
+  it("controls: ordinary arguments are still covered, and other CLIs as before", () => {
+    for (const [rule, command] of [
+      ["git grep", "git grep -n foo -- src"],
+      ["git log", "git log --oneline -5"],
+      ["git commit", "git commit -m 'fix: x'"],
+      ["npm test", "npm test"],
+      ["npm test", "npm test --silent -- --watch src/a.test.ts"],
+      ["npm run build", "npm run build --if-present"],
+      ["pnpm test", "pnpm test --filter x"],
+      ["cargo test", "cargo test --release -- --nocapture"],
+      ["go test", "go test -run TestX -count=1 ./..."],
+      ["pytest", "pytest tests/test_a.py -k x"],
+      ["docker ps", "docker ps -a"],
+      ["echo", "echo ${HOME#/} plain"],
+    ] as const) {
+      expect({ rule, command, d: under(rule, command) }).toEqual({ rule, command, d: "allow/allowRule" });
+    }
   });
 });

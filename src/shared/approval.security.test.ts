@@ -360,8 +360,11 @@ describe("A-5: quotes and comments inside ${…}", () => {
     expect(fmt(judge('npm test "x"\ntouch marker', "ask", { rules }))).toBe("ask/default");
     expect(fmt(judge('npm test "${x:-a}"\ntouch marker', "ask", { rules }))).toBe("ask/default");
     expect(fmt(judge(`npm test '"'\ntouch marker`, "ask", { rules }))).toBe("ask/default");
-    expect(fmt(judge('npm test "${x:-a}"', "ask", { rules }))).toBe("allow/allowRule");
-    expect(fmt(judge("npm test ${#x} ${x#*/} ${x%.*} ${x:-a b}", "ask", { rules }))).toBe("allow/allowRule");
+    const echo = [echoRule()];
+    expect(fmt(judge('echo "${x:-a}"', "ask", { rules: echo }))).toBe("allow/allowRule");
+    expect(fmt(judge("echo ${#x} ${x#*/} ${x%.*} ${x:-a b}", "ask", { rules: echo }))).toBe("allow/allowRule");
+    // A prefix rule for a CLI with dangerous options never covers an expansion: it could become one of them.
+    expect(fmt(judge('npm test "${x:-a}"', "ask", { rules }))).toBe("ask/default");
     expect(fmt(judge("npm test; touch m", "auto", { rules: [denyTouch()] }))).toBe("deny/denyRule");
     expect(splitBashCommand('echo "${HOME}/x" ${PWD}').alwaysAsk).toBe(false);
     // Read-only judgement never trusts an expansion.

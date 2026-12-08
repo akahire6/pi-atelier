@@ -343,6 +343,8 @@ export function ApprovalCard({
           <span className="pia-muted">({matchLabel(rule.match)})</span>
           {approval.kind === "bash" && (
             <span className="pia-muted pia-approval__rule-note">
+              {rule.match === "prefix" &&
+                `${l10n.t("It also covers this command with any other arguments and options.")} `}
               {l10n.t("Command rules are a convenience, not a security boundary.")}
             </span>
           )}

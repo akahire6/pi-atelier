@@ -85,6 +85,8 @@ describe("ApprovalDock: rendering", () => {
     expect(el?.textContent).toContain("Shell syntax (chaining, pipes or redirection)");
     expect(el?.querySelector(".pia-approval__rule-text")?.textContent).toBe("bash: npm test");
     expect(el?.textContent).toContain("not a security boundary");
+    // A prefix rule says that it covers any further arguments and options.
+    expect(el?.textContent).toContain("any other arguments and options");
     // No diff for a command.
     expect(byText(el ?? document, "button", "Open diff")).toBeUndefined();
   });

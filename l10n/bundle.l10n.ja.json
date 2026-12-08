@@ -524,6 +524,7 @@
   "Installed as {0}.": "{0} としてインストール済みです。",
   "Invisible character {0}": "見えない文字 {0}",
   "Invisible characters: what runs may differ from what you see": "見えない文字があります。実行される内容が表示と異なる可能性があります",
+  "It also covers this command with any other arguments and options.": "このコマンドに、ほかのどの引数やオプションを付けたものにも適用されます。",
   "Its settings.yml must list \"json\" in search.formats.": "settings.yml の search.formats に \"json\" が必要です。",
   "Jump to latest": "最新へ移動",
   "Keep checkpoints of edited files": "編集したファイルのチェックポイントを残す",

@@ -487,6 +487,16 @@ newlines or command separators always asks (`BashAnalysis.complexExpansion`, A-5
 segment only when it also splits into shell words. The chat's Pi
 runs with `GIT_CONFIG_COUNT` entries `safe.bareRepository=explicit` and `core.fsmonitor=false`
 (`hardenGitEnvironment`, src/host/pi/launcher.ts).
+A prefix rule (`npm test`, `git log`, `pytest`) covers the command with any further arguments and options, and the
+card says so. It is offered only for subcommands on a list (`PREFIX_CLIS`: read and build subcommands of git, npm,
+pnpm, yarn, bun, cargo, go, uv, poetry, dotnet, gradle, mvn, deno, docker, kubectl and swift, and whole test runners
+and linters), never for subcommands whose arguments run other programs or reach other repositories (`git ls-remote`,
+`difftool`, `bisect`, `archive`, `rebase`, `go run`, `docker container`, `kubectl get`, ...). A command a stored prefix
+rule matches is still checked (`prefixRuleCovers`), so a rule never covers another subcommand of the CLI, an option
+that names a program to run, a file to write or another directory or configuration (`git grep -O`, `--output`,
+`--upload-pack`, `--exec`, `-x`, `npm --script-shell` or any other npm option before `--`, `cargo --config`, `go
+-exec`/`-toolexec`/`-o`, ...), or a word that could expand into one (a parameter expansion, or a glob that starts
+with a wildcard). Such a command asks (security review 2026-12-08).
 State in the UI and the README that this is a convenience, not a security boundary.
 
 ### 5.4 Several calls at once

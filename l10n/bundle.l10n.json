@@ -594,6 +594,7 @@
   "Installed as {0}.": "Installed as {0}.",
   "Invisible character {0}": "Invisible character {0}",
   "Invisible characters: what runs may differ from what you see": "Invisible characters: what runs may differ from what you see",
+  "It also covers this command with any other arguments and options.": "It also covers this command with any other arguments and options.",
   "Its settings.yml must list \"json\" in search.formats.": "Its settings.yml must list \"json\" in search.formats.",
   "Jump to latest": "Jump to latest",
   "Keep checkpoints of edited files": "Keep checkpoints of edited files",
