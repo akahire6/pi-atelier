@@ -2163,6 +2163,7 @@ const GREP_SPEC: ArgSpec = {
   patterns: 1,
   patternOptions: ["-e", "--regexp", "-f", "--file"],
   // `-r` reads every file below its folders, hidden and ignored ones too; links found there are not followed.
+  // GNU grep reads files that match no `--include` or `--exclude` unless the first of them is an `--include`.
   tree: (seen) =>
     seen.flags.has("-r") || seen.flags.has("--recursive")
       ? {
@@ -2170,6 +2171,8 @@ const GREP_SPEC: ArgSpec = {
           gitignore: false,
           include: valuesOf(seen, "--include"),
           exclude: valuesOf(seen, "--exclude"),
+          excludeBeforeInclude:
+            seen.values.find(([name]) => name === "--include" || name === "--exclude")?.[0] === "--exclude",
           excludeDir: valuesOf(seen, "--exclude-dir"),
         }
       : undefined,

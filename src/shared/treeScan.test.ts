@@ -302,3 +302,18 @@ describe("ripgrep globs that name a path (security review 2026-12-08)", () => {
     expect(rgGlobRoot("/ws/backend", undefined)).toBeUndefined();
   });
 });
+
+describe("grep --exclude before --include (security review 2026-12-08)", () => {
+  const isSecret = (p: string) => p.endsWith("/.env");
+  const fs = fakeFs({ "/ws/.env": "s", "/ws/notes.txt": "n" });
+  const GREP_R: TreeFilter = { hidden: true, gitignore: false };
+
+  it("GNU grep reads files that match neither list unless an --include came first", () => {
+    const gnuOrder = { ...GREP_R, include: ["*.txt"], exclude: ["zzz"], excludeBeforeInclude: true };
+    expect(treeReaches("/ws", gnuOrder, fs, isSecret)).toBe(true);
+    // The exclude still applies to what it names.
+    expect(treeReaches("/ws", { ...gnuOrder, exclude: [".env"] }, fs, isSecret)).toBe(false);
+    // Control: --include first narrows in both GNU and BSD grep.
+    expect(treeReaches("/ws", { ...GREP_R, include: ["*.txt"], exclude: ["zzz"] }, fs, isSecret)).toBe(false);
+  });
+});

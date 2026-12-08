@@ -240,6 +240,11 @@ export interface TreeFilter {
   include?: readonly string[];
   /** grep `--exclude` (base names). */
   exclude?: readonly string[];
+  /**
+   * An `--exclude` came before the first `--include`. GNU grep then also reads files that match neither (BSD grep
+   * does not); since the grep that runs may be either, the includes then narrow nothing.
+   */
+  excludeBeforeInclude?: boolean;
   /** grep `--exclude-dir` (base names). */
   excludeDir?: readonly string[];
   /** The tool never reads inside a `.git` folder (`git grep`). ripgrep with `--hidden` and grep `-r` do. */
@@ -439,9 +444,10 @@ export function treeReaches(
         stack.push({ dir: path, rel: relPath, entries: children, inherited: rules });
         continue;
       }
+      // Read when an include matches, or when no exclude does and the includes do not narrow (GNU and BSD grep both).
       const included = include.some((m) => m(entry.name));
-      if (include.length > 0 && !included) continue;
-      if (!included && exclude.some((m) => m(entry.name))) continue;
+      const narrowed = include.length > 0 && filter.excludeBeforeInclude !== true;
+      if (!included && (narrowed || exclude.some((m) => m(entry.name)))) continue;
       if (test(path) && (gitDir !== true || gitConfigHoldsCredential(fs.readText(path)))) return true;
     }
   }

@@ -425,7 +425,9 @@ A-6 and A-7). The host and the bridge pass node's `fs`; without it these cases a
   where `lnk` points). Pi's file tools resolve `..` in the text, so for them the text path stands.
 - **Recursive searches** (`grep -r`, `rg`, `git grep`, the `grep` tool on a folder) are walked the way the tool walks
   them (links inside are not followed; `rg` and the `grep` tool skip what `.gitignore` names, in a git repository,
-  unless a glob names it; `grep --include/--exclude/--exclude-dir` apply). A secret file in reach, or more than
+  unless a glob names it; `grep --include/--exclude/--exclude-dir` apply, except that an `--exclude` before the first
+  `--include` leaves the includes narrowing nothing: GNU grep then reads files that match neither, and the grep that
+  runs may be GNU or BSD). A secret file in reach, or more than
   20 000 entries, makes the path protected (`PathInfo.searchReach`, reason `searchReach`). Ignore files are followed
   conservatively: a negation, `.ignore` or `.rgignore`, or a rule with an inner `/` stops or skips them. `rg
   --hidden` (so the `grep` tool) and `grep -r` also search `.git`; of it only `config` is judged, and it counts as a

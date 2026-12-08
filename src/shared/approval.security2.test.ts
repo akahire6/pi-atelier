@@ -256,3 +256,23 @@ describe("ripgrep globs with a `/` are matched relative to rg's working director
     expect(judgeIn(textOnly, "grep", { pattern: "KEY", path: "backend", glob: "*.js" })).toBe("allow/readOnly");
   });
 });
+
+describe("grep --exclude before --include reads what GNU grep reads", () => {
+  const ctx = onDisk({ "/ws/.env": "TOKEN=s", "/ws/notes.txt": "TOKEN" });
+
+  it("an --exclude before the first --include does not narrow the read set", () => {
+    for (const command of [
+      "grep -r --exclude=zzz --include=*.txt TOKEN .",
+      "grep -rn --exclude=README --include=*.md --include=*.txt TOKEN .",
+      "grep -r --exclude zzz --include '*.txt' TOKEN .",
+    ]) {
+      expect({ command, d: bash(ctx, command) }).toEqual({ command, d: "ask/protectedPath" });
+    }
+  });
+
+  it("controls: an --include first, or an --exclude that names the secret, still narrow", () => {
+    expect(bash(ctx, "grep -r --include=*.txt TOKEN .")).toBe("allow/readOnlyShell");
+    expect(bash(ctx, "grep -r --include=*.txt --exclude=zzz TOKEN .")).toBe("allow/readOnlyShell");
+    expect(bash(ctx, "grep -r --exclude=.env --include=*.txt TOKEN .")).toBe("allow/readOnlyShell");
+  });
+});
