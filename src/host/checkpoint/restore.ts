@@ -5,8 +5,10 @@
 // plan is `planRestore` with workspace scope. When that would also undo what other chats (other Pi sessions in the
 // folder) changed, the caller decides first: everything, only this chat's changes (`planRestore` with session
 // scope), or nothing. Files whose current content is not what the journal expects are conflicts, and the caller
-// decides whether to overwrite them, leave them alone, or cancel. The restore is itself journaled (`restore`
-// records, with the overwritten content saved as blobs), so it can be undone the same way.
+// decides whether to overwrite them, leave them alone, or cancel. Each file is read again just before it is written:
+// one that changed after that check (while the question was open) is left alone and reported as a conflict. The
+// restore is itself journaled (`restore` records, with the overwritten content saved as blobs), so it can be undone
+// the same way.
 //
 // A file whose current content cannot be saved first (binary, or over the size limit) is never overwritten or
 // deleted: that could not be undone. It is left alone and reported as `unsafe`. When a rewind deletes a file the
@@ -230,8 +232,8 @@ export async function restoreFiles(deps: RestoreDeps, request: RestoreRequest): 
         continue;
       }
     }
-    const snapshot = snapshots.get(step.path);
-    if (snapshot && snapshotHash(snapshot) === step.restoreTo) continue; // already restored
+    const checked = snapshots.get(step.path);
+    if (checked && snapshotHash(checked) === step.restoreTo) continue; // already restored
     let data: Uint8Array | undefined;
     if (step.restoreTo !== null) {
       data = await deps.store.readBlob(step.restoreTo);
@@ -240,9 +242,19 @@ export async function restoreFiles(deps: RestoreDeps, request: RestoreRequest): 
         continue;
       }
     }
+    // The question may have stayed open for a while, and another chat, a tool or another window may have changed
+    // the file meanwhile: look again just before writing. A file that no longer holds what was checked is left
+    // alone and reported as a conflict, since nobody was asked about its new content.
+    const snapshot = await snapshotFile(deps.fs, step.path);
+    const hash = snapshotHash(snapshot);
+    if (hash === step.restoreTo) continue; // restored meanwhile
+    if (hash === undefined || checked === undefined || hash !== snapshotHash(checked)) {
+      outcome.conflicts.push(step.path);
+      continue;
+    }
     try {
-      // Keep what is overwritten, so that this rewind can be undone as well.
-      if (snapshot?.kind === "content") await deps.store.saveBlob(snapshot.data);
+      // Keep what is overwritten (the bytes just read), so that this rewind can be undone as well.
+      if (snapshot.kind === "content") await deps.store.saveBlob(snapshot.data);
       if (data === undefined) {
         await deps.fs.remove(step.path);
         for (const dir of foldersCreatedFor(step, bySeq)) createdFolders.add(dir);

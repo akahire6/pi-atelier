@@ -215,6 +215,37 @@ describe("restoreFiles", () => {
     expect(read("fine.txt")).toBeNull();
   });
 
+  it("leaves a file alone that changed while the conflict question was open, and keeps what it overwrites", async () => {
+    fs.writeFileSync(file("a.txt"), "A0\n");
+    fs.writeFileSync(file("b.txt"), "B0\n");
+    fs.writeFileSync(file("c.txt"), "C0\n");
+    const turn = clock + 1;
+    await agentWrites("t1", "a.txt", "A1\n");
+    await agentWrites("t2", "b.txt", "B1\n");
+    await agentWrites("t3", "c.txt", "C1\n");
+    fs.writeFileSync(file("a.txt"), "A by the user\n"); // the conflict the user is asked about
+    const outcome = await restoreFiles(
+      { store, fs: nodeFileOps, logger: quiet, now: () => (clock += 10), newId: () => `r${++ids}` },
+      {
+        sessionId: "s1",
+        fromTs: turn,
+        decide: async () => {
+          // While the question is open, something else changes b (another chat, a formatter, git).
+          fs.writeFileSync(file("b.txt"), "B changed meanwhile\n");
+          return "overwrite";
+        },
+      },
+    );
+    expect(read("b.txt")?.toString()).toBe("B changed meanwhile\n");
+    expect(outcome.conflicts).toEqual([journalPath(file("b.txt"))]);
+    expect(outcome.restored.sort()).toEqual([journalPath(file("a.txt")), journalPath(file("c.txt"))].sort());
+    expect(read("a.txt")?.toString()).toBe("A0\n");
+    // What the rewind overwrote is kept, so the rewind can be undone.
+    expect(await store.readBlob(sha256(Buffer.from("A by the user\n")))).toBeDefined();
+    const restores = (await store.records()).filter((r) => r.kind === "restore");
+    expect(restores.map((r) => (r.kind === "restore" ? r.path : ""))).not.toContain(journalPath(file("b.txt")));
+  });
+
   it("removes only the empty folders the agent's writes created", async () => {
     fs.mkdirSync(file("existing"));
     const turn = clock + 1;
