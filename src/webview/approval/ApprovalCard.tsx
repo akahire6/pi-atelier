@@ -4,14 +4,27 @@
 
 import type { ApprovalVM, SuggestedRuleVM } from "@shared/protocol/viewmodel";
 import * as l10n from "@vscode/l10n";
-import { type Ref, useId, useMemo } from "react";
+import {
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { boundChord, createCompositionGuard, matchesChord, useFormat, useHostInfo } from "../platform";
 import { DiffView, diffSummaryText } from "../tools";
-import { Badge, Button, Codicon, IconButton, Kbd, Menu, RevealedText, Spinner, TextInput } from "../ui";
+import { Badge, Button, Codicon, cx, IconButton, Kbd, Menu, RevealedText, Spinner, TextInput } from "../ui";
+import { commandParts, simpleCommandCount } from "./commandView";
 import {
   allowRuleLabel,
   approvalKindIcon,
   approvalKindLabel,
+  blankLinesLabel,
+  commandCountLabel,
   isSeriousReason,
   matchLabel,
   reasonLabel,
@@ -26,6 +39,11 @@ export interface CardUi {
   ruleId?: string;
   similar: boolean;
   feedback: string;
+  /**
+   * Part of the command (or arguments) is still out of view in its scrolling box: allowing waits until the user
+   * scrolled to its end or showed all of it (security audit, approval #10).
+   */
+  unseen?: boolean;
 }
 
 export const EMPTY_CARD_UI: CardUi = { similar: false, feedback: "" };
@@ -43,6 +61,8 @@ export interface ApprovalCardActions {
   setFeedback(text: string): void;
   /** Esc in the feedback field: back to the card. */
   leaveFeedback(): void;
+  /** The command box reports whether part of it is still out of view. */
+  setUnseen(unseen: boolean): void;
 }
 
 export interface ApprovalCardProps {
@@ -124,18 +144,110 @@ function Target({ approval, id }: { approval: ApprovalVM; id: string }) {
   }
 }
 
-function Body({ approval, onOpenDiff }: { approval: ApprovalVM; onOpenDiff: () => void }) {
+/**
+ * A scrolling box for text the user decides on (a command, tool arguments). When it overflows, a visible note says so
+ * and allowing waits (`onUnseen`) until the user has scrolled to its end or chosen "Show all": text out of view is
+ * never allowed silently.
+ */
+function SeenBox({
+  className,
+  onUnseen,
+  children,
+}: {
+  className: string;
+  onUnseen: (unseen: boolean) => void;
+  children: ReactNode;
+}) {
+  const box = useRef<HTMLPreElement>(null);
+  const [overflows, setOverflows] = useState(false);
+  const [seenEnd, setSeenEnd] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const noteId = useId();
+
+  const measure = useCallback(() => {
+    const el = box.current;
+    if (!el) return;
+    const over = el.scrollHeight - el.clientHeight > 2;
+    setOverflows(over);
+    if (!over || el.scrollTop + el.clientHeight >= el.scrollHeight - 2) setSeenEnd(true);
+  }, []);
+
+  useLayoutEffect(() => {
+    measure();
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [measure]);
+
+  const unseen = overflows && !seenEnd && !expanded;
+  useEffect(() => onUnseen(unseen), [unseen, onUnseen]);
+
+  return (
+    <>
+      <pre
+        ref={box}
+        className={cx(className, "pia-mono", expanded && "is-expanded")}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable from the keyboard
+        tabIndex={0}
+        {...(unseen ? { "aria-describedby": noteId } : {})}
+        onScroll={measure}
+      >
+        {children}
+      </pre>
+      {unseen && (
+        <div className="pia-approval__unseen" id={noteId}>
+          <Codicon name="arrow-down" />
+          <span>{l10n.t("It continues below. Scroll to the end or show all of it before allowing.")}</span>
+          <Button size="sm" variant="ghost" icon="unfold" onClick={() => setExpanded(true)}>
+            {l10n.t("Show all")}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Body({
+  approval,
+  onOpenDiff,
+  onUnseen,
+}: {
+  approval: ApprovalVM;
+  onOpenDiff: () => void;
+  onUnseen: (unseen: boolean) => void;
+}) {
+  const format = useFormat();
   if (approval.kind === "bash") {
+    const command = approval.command ?? approval.title;
+    const commands = simpleCommandCount(command);
     return (
       <div className="pia-approval__command-box">
-        <pre className="pia-approval__command pia-mono">
+        <SeenBox className="pia-approval__command" onUnseen={onUnseen}>
           <span className="pia-approval__prompt" aria-hidden="true">
             ${" "}
           </span>
-          {/* Invisible characters are shown as labels: the user approves exactly what runs (audit C-1). */}
-          <RevealedText text={approval.command ?? approval.title} />
-        </pre>
-        {approval.cwd && <div className="pia-muted pia-approval__cwd">{l10n.t("in {0}", approval.cwd)}</div>}
+          {/* Invisible characters are shown as labels: the user approves exactly what runs (audit C-1). Runs of
+              blank lines become one marker line, so they cannot push a later command out of view. */}
+          {commandParts(command).map((part, index) =>
+            part.t === "text" ? (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one static string
+              <RevealedText key={index} text={part.text} />
+            ) : (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one static string
+              <span key={index}>
+                {"\n"}
+                <span className="pia-approval__blank">{blankLinesLabel(part.lines, format)}</span>
+                {"\n"}
+              </span>
+            ),
+          )}
+        </SeenBox>
+        <div className="pia-muted pia-approval__cwd">
+          {commands > 1 && <span className="pia-approval__count">{commandCountLabel(commands, format)}</span>}
+          {approval.cwd && <span>{l10n.t("in {0}", approval.cwd)}</span>}
+        </div>
       </div>
     );
   }
@@ -149,13 +261,9 @@ function Body({ approval, onOpenDiff }: { approval: ApprovalVM; onOpenDiff: () =
   }
   if (approval.argsText) {
     return (
-      <pre
-        className="pia-approval__args pia-mono"
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable from the keyboard
-        tabIndex={0}
-      >
+      <SeenBox className="pia-approval__args" onUnseen={onUnseen}>
         {approval.argsText}
-      </pre>
+      </SeenBox>
     );
   }
   return null;
@@ -230,6 +338,7 @@ export function ApprovalCard({
   const guard = useMemo(() => createCompositionGuard(), []);
   const ids = { kind: useId(), target: useId(), keys: useId(), position: useId() };
   const stale = approval.stale === true;
+  const unseen = ui.unseen === true;
   const diffable = canOpenDiff(approval);
   const feedback = ui.feedback.trim();
 
@@ -309,7 +418,7 @@ export function ApprovalCard({
         </div>
       )}
 
-      <Body approval={approval} onOpenDiff={actions.openDiff} />
+      <Body approval={approval} onOpenDiff={actions.openDiff} onUnseen={actions.setUnseen} />
 
       {stale && (
         <div className="pia-approval__stale" role="status">
@@ -319,12 +428,12 @@ export function ApprovalCard({
       )}
 
       <div className="pia-approval__actions">
-        <Button variant="primary" icon="check" shortcut="1" disabled={busy || stale} onClick={actions.allow}>
+        <Button variant="primary" icon="check" shortcut="1" disabled={busy || stale || unseen} onClick={actions.allow}>
           {l10n.t("Allow once")}
         </Button>
         {rule && (
           <span className="pia-approval__split">
-            <Button icon="check-all" shortcut="2" disabled={busy || stale} onClick={actions.allowRule}>
+            <Button icon="check-all" shortcut="2" disabled={busy || stale || unseen} onClick={actions.allowRule}>
               {allowRuleLabel(rule.scope)}
             </Button>
             {rules.length > 1 && <RulePicker rules={rules} rule={rule} disabled={busy} onChoose={actions.chooseRule} />}

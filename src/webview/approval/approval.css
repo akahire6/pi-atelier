@@ -166,9 +166,42 @@ body.vscode-reduce-motion .pia-dock[data-attention] > *,
   user-select: none;
 }
 
+.pia-approval__command.is-expanded,
+.pia-approval__args.is-expanded {
+  max-height: none;
+}
+
+/* A run of blank lines in a command, shown as one line so it cannot push what follows out of view. */
+.pia-approval__blank {
+  color: var(--pia-fg-muted);
+  font-style: italic;
+  user-select: none;
+}
+
+/* Part of the command is out of view: allowing waits until it was scrolled to or shown. */
+.pia-approval__unseen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-2);
+  align-items: center;
+  margin-top: var(--pia-space-1);
+  font-size: var(--pia-font-size-sm);
+}
+
+.pia-approval__unseen > .codicon {
+  color: var(--pia-warning);
+}
+
 .pia-approval__cwd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pia-space-3);
   margin-top: var(--pia-space-1);
   overflow-wrap: anywhere;
+}
+
+.pia-approval__cwd:empty {
+  display: none;
 }
 
 /* The compact inline diff (lane 6's DiffView) scrolls inside the card; D opens the native diff for real review. */

@@ -4,6 +4,7 @@
 import type { PermissionMode } from "@shared/protocol/common";
 import type { ApprovalKind, ApprovalReason, ApprovalVM, SuggestedRuleVM } from "@shared/protocol/viewmodel";
 import * as l10n from "@vscode/l10n";
+import type { Formatters } from "../platform";
 
 /** The mode's name. The keys are shared with the host's mode QuickPick (same comment, same translation). */
 export function modeLabel(mode: PermissionMode): string {
@@ -181,4 +182,14 @@ export function similarLabel(kind: ApprovalKind, count: number): string {
     case "tool":
       return l10n.t("Apply to all {0} pending tool calls", count);
   }
+}
+
+/** "3 commands": the simple commands of a shell line (`a && b | c`). */
+export function commandCountLabel(count: number, format: Pick<Formatters, "integer">): string {
+  return count === 1 ? l10n.t("1 command") : l10n.t("{0} commands", format.integer(count));
+}
+
+/** The marker that stands for a run of blank lines in a command. */
+export function blankLinesLabel(count: number, format: Pick<Formatters, "integer">): string {
+  return l10n.t("⋯ {0} empty lines ⋯", format.integer(count));
 }

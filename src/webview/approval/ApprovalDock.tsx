@@ -214,9 +214,24 @@ export function ApprovalDock(): ReactNode {
   const patchUi = (id: string, patch: Partial<CardUi>) =>
     setCardUi((prev) => ({ ...prev, [id]: { ...(prev[id] ?? EMPTY_CARD_UI), ...patch } }));
 
+  /** Idempotent, so the command box can report on every render without a render loop. */
+  const currentId = current?.id;
+  const setUnseen = useCallback(
+    (unseen: boolean) => {
+      if (currentId === undefined) return;
+      setCardUi((prev) =>
+        (prev[currentId]?.unseen ?? false) === unseen
+          ? prev
+          : { ...prev, [currentId]: { ...(prev[currentId] ?? EMPTY_CARD_UI), unseen } },
+      );
+    },
+    [currentId],
+  );
+
   const resolve = (approval: ApprovalVM, decision: ApprovalDecision, extra: { ruleId?: string; feedback?: string }) => {
     if (resolving.has(approval.id)) return;
-    if ((decision === "allow" || decision === "allowRule") && approval.stale) return;
+    // Never allow what is stale, or what the user could not see yet (part of the command out of view).
+    if ((decision === "allow" || decision === "allowRule") && (approval.stale || cardUi[approval.id]?.unseen)) return;
     const all = (cardUi[approval.id]?.similar ?? false) && similar.length > 1;
     const ids = all ? similar.map((a) => a.id) : [approval.id];
     const intent: Intent = {
@@ -267,6 +282,7 @@ export function ApprovalDock(): ReactNode {
     setSimilar: (on) => patchUi(current.id, { similar: on }),
     setFeedback: (text) => patchUi(current.id, { feedback: text }),
     leaveFeedback: () => cardRef.current?.focus(),
+    setUnseen,
   };
 
   const run = (action: DockKeyAction) => {

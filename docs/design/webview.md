@@ -380,6 +380,11 @@ Keys (active only while focus is on the approval card or one of its controls; En
   The summary line (`+12 −3 · 2 hunks`) is built from `diff` in the webview.
 - `reasons` explain why the policy asked (localized list: outside the workspace, shell syntax, destructive hint …).
 - `stale: true` disables the allow buttons and shows "The file changed, recomputing…". A new `rev` replaces the diff.
+- Nothing the user cannot see is allowed. A command (or a tool's arguments) scrolls inside a box of 12 lines; when it
+  overflows, a note says it continues below, and allowing (buttons, `1`, `2`, Enter) waits until the user scrolled
+  to its end or chose "Show all". A run of two or more blank lines in a command is shown as one marker line
+  ("⋯ 7 empty lines ⋯") so it cannot push a later command down, and a command line with several simple commands
+  says how many ("3 commands", as the policy splits them).
 - Focus: the dock takes focus automatically only when the webview has focus **and the draft is empty**. Otherwise it
   pulses once, and `alt+a` (`ctrl+cmd+a` on macOS, `piAtelier.approval.focus`) moves focus. The host handles badges
   and notifications when the view is hidden.
