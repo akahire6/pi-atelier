@@ -133,7 +133,8 @@ export interface SettingsControllerDeps {
   /**
    * Asks the user in a modal dialog, which a script in the settings page cannot answer, before a change that runs
    * code or loosens the policy: Pi's path and extra arguments, turning off checkpoints or the output guard, local
-   * fetches to any address, the SearXNG address (security audit B-7). Without it those changes are refused.
+   * fetches (ask or always), sites added to the allowed domains, the SearXNG address (security audit B-7), and Auto as
+   * the default mode (I-1). Without it those changes are refused.
    */
   confirmPrivileged?(changes: readonly PrivilegedChange[]): Promise<boolean>;
   /** VS Code display language. */
@@ -804,6 +805,13 @@ export class SettingsController {
           return fail("invalid-input", "mode");
         }
         if (!this.availableModes().includes(mode as PermissionMode)) return fail("untrusted-workspace");
+        // Auto approves nothing itself: every new chat would run without asking (audit 2026-12-08, I-1).
+        const loosens = mode === "auto" && this.deps.config.get(SETTINGS_KEYS.defaultMode) !== "auto";
+        if (
+          !(await this.confirmed(loosens ? [{ setting: `piAtelier.${SETTINGS_KEYS.defaultMode}`, value: mode }] : []))
+        ) {
+          return fail("cancelled");
+        }
         await this.deps.config.update(SETTINGS_KEYS.defaultMode, mode);
         this.invalidate(["permissions"]);
         return ok(EMPTY);
@@ -1149,8 +1157,21 @@ export class SettingsController {
     if (typeof url === "string" && url !== "" && url !== this.deps.config.get(SETTINGS_KEYS.webSearxngUrl)) {
       privileged.push({ setting: `piAtelier.${SETTINGS_KEYS.webSearxngUrl}`, value: url });
     }
-    if (req.allowLocalFetch === "always" && this.deps.config.get(SETTINGS_KEYS.webAllowLocalFetch) !== "always") {
-      privileged.push({ setting: `piAtelier.${SETTINGS_KEYS.webAllowLocalFetch}`, value: "always" });
+    // Fetching local addresses, or more sites without asking, loosens the web tools' policy (audit 2026-12-08, I-1).
+    const fetchLevel = (policy: unknown) => (policy === "always" ? 2 : policy === "ask" ? 1 : 0);
+    if (
+      req.allowLocalFetch !== undefined &&
+      fetchLevel(req.allowLocalFetch) > fetchLevel(this.deps.config.get(SETTINGS_KEYS.webAllowLocalFetch))
+    ) {
+      privileged.push({ setting: `piAtelier.${SETTINGS_KEYS.webAllowLocalFetch}`, value: String(req.allowLocalFetch) });
+    }
+    const domains = updates.find(([key]) => key === SETTINGS_KEYS.webAllowedDomains)?.[1];
+    if (Array.isArray(domains)) {
+      const current = new Set(stringList(this.deps.config.get(SETTINGS_KEYS.webAllowedDomains)));
+      const added = (domains as string[]).filter((domain) => !current.has(domain));
+      if (added.length > 0) {
+        privileged.push({ setting: `piAtelier.${SETTINGS_KEYS.webAllowedDomains}`, value: added.join(", ") });
+      }
     }
     if (!(await this.confirmed(privileged))) return fail("cancelled");
     for (const [key, value] of updates) await this.deps.config.update(key, value);

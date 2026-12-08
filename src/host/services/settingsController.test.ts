@@ -851,6 +851,38 @@ describe("changes that run code or loosen the policy need the host's own confirm
     expect(h.config.get("pi.path")).toBe("/opt/pi");
   });
 
+  it("asks before Auto becomes the default mode, local fetches are allowed, or sites are added (audit I-1)", async () => {
+    h.answer.value = false;
+    const before = new Map(h.config);
+    expect(await call("permissions.setDefaultMode", { mode: "auto" })).toMatchObject({
+      ok: false,
+      error: { code: "cancelled" },
+    });
+    expect(await call("web.update", { allowLocalFetch: "ask" })).toMatchObject({ ok: false });
+    expect(await call("web.update", { allowedDomains: ["example.com"] })).toMatchObject({ ok: false });
+    expect(new Map(h.config)).toEqual(before);
+    expect(h.confirmations).toEqual([
+      [{ setting: "piAtelier.approval.defaultMode", value: "auto" }],
+      [{ setting: "piAtelier.web.allowLocalFetch", value: "ask" }],
+      [{ setting: "piAtelier.web.allowedDomains", value: "example.com" }],
+    ]);
+    h.answer.value = true;
+    expect(await call("permissions.setDefaultMode", { mode: "auto" })).toMatchObject({ ok: true });
+    expect(h.config.get("approval.defaultMode")).toBe("auto");
+    expect(await call("web.update", { allowedDomains: ["example.com"] })).toMatchObject({ ok: true });
+    expect(await call("web.update", { allowedDomains: ["example.com", "docs.python.org"] })).toMatchObject({
+      ok: true,
+    });
+    // Only the added site is named; removing one, or other modes, need no confirmation.
+    expect(h.confirmations.at(-1)).toEqual([{ setting: "piAtelier.web.allowedDomains", value: "docs.python.org" }]);
+    h.answer.value = false;
+    const asked = h.confirmations.length;
+    expect(await call("web.update", { allowedDomains: ["example.com"] })).toMatchObject({ ok: true });
+    expect(await call("permissions.setDefaultMode", { mode: "plan" })).toMatchObject({ ok: true });
+    expect(await call("permissions.setDefaultMode", { mode: "acceptEdits" })).toMatchObject({ ok: true });
+    expect(h.confirmations.length).toBe(asked);
+  });
+
   it("does not ask for changes that tighten or that run nothing", async () => {
     h.answer.value = false;
     await call("web.update", { provider: "tavily", allowLocalFetch: "never" });
