@@ -570,9 +570,10 @@ Pi の価値は、何も隠さず、主導権が常に使う人の側にある�
 ## どう作られたか
 
 Pi Atelier は AI のコーディングエージェントで作りました。コード、テスト、ドキュメントの大部分は、Claude
-(Anthropic のモデル。Claude Code 上で動作)が書きました。複数のエージェントがチームとして並行して作業し、
-[docs/design/](docs/design/) の設計書と [docs/TEAM.md](docs/TEAM.md) の作業ルールに従っています。エージェントが
-書いたコミットには、そのことを示す `Co-Authored-By` 行があります。
+(Anthropic のモデル。Claude Code 上で動作。ほとんどのコミットは Claude Opus 5.5、一部は Claude Fable 5.2)が
+書きました。複数のエージェントがチームとして並行して作業し、[docs/design/](docs/design/) の設計書と
+[docs/TEAM.md](docs/TEAM.md) の作業ルールに従っています。これらの文書は、エージェントに何を作らせたかの記録として
+リポジトリに残しています。エージェントが書いたコミットには、そのことを示す `Co-Authored-By` 行があります。
 
 メンテナー([@akahire6](https://github.com/akahire6))は、何を作り、どう振る舞うべきかを決めました(承認
 モードとその既定値、シークレット チャットに何を残さないか、新しいセッションの開き方、どのセキュリティ指摘を

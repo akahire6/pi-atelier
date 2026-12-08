@@ -90,7 +90,7 @@ describe("checkpoints and the bridge's allow-list (core.md §5.6)", () => {
     expect(gated(h, "b3", "bash", { command: "ls" }).reply0?.d).toBe("allow");
     await h.intent({ kind: "abort" });
 
-    // Plan mode keeps its own allow-list whatever the setting says (user decision, 2026-12-03).
+    // Plan mode keeps its own allow-list whatever the setting says (maintainer's decision, 2026-12-03).
     h.config.autoAllowReadOnlyShell = false;
     await h.intent({ kind: "mode.set", mode: "plan" });
     await userTurn(h, "Plan it");

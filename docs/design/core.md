@@ -526,7 +526,7 @@ approval: allowed by the bridge in Auto mode (nonWrites): bash "npm install"
   line, invisible characters as `⟨U+…⟩`, credential variables and options (`GH_TOKEN=…`, `--api-key …`, `-u
   user:pass`), `Bearer …` and URL queries hidden, cut at 300 characters. Best effort: a secret written in another
   shape stays visible, as it is on the approval card.
-- Incognito chats (§9.6) log nothing at all, approvals included (user decision, 2026-12-04).
+- Incognito chats (§9.6) log nothing at all, approvals included (maintainer's decision, 2026-12-04).
 
 ---
 

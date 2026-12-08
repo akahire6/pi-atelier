@@ -296,7 +296,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       apply: (deltas) => this.store.apply(deltas),
       mode: () => this.store.current.mode,
       workspaceTrusted: () => this.chatTrusted(),
-      // Plan mode keeps its own read-only allow-list whatever this says (user decision, 2026-12-03).
+      // Plan mode keeps its own read-only allow-list whatever this says (maintainer's decision, 2026-12-03).
       flags: () => ({
         readOnlyShell: this.deps.getConfig().autoAllowReadOnlyShell !== false,
         autoApproveWebSearch: this.deps.getConfig().autoApproveWebSearch === true,

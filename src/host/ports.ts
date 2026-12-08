@@ -609,13 +609,13 @@ export interface SessionConfig {
   /**
    * `piAtelier.approval.autoAllowReadOnlyShell` (user settings only). In Ask and Accept-edits, shell lines whose every
    * command is on the read-only allow-list and that read only inside the workspace run without asking. Plan mode is
-   * not affected (user decision, 2026-12-03).
+   * not affected (maintainer's decision, 2026-12-03).
    */
   autoAllowReadOnlyShell: boolean;
   /**
    * `piAtelier.approval.autoApproveWebSearch` (user settings only, off by default): `web_search` runs without asking.
    * Off: each search asks, since its query leaves the machine (security audit 2026-12-03, A-14; default off since the
-   * user decision of 2026-12-08).
+   * maintainer's decision of 2026-12-08).
    */
   autoApproveWebSearch: boolean;
   /**

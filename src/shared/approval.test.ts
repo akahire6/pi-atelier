@@ -1463,7 +1463,7 @@ describe("read roots (Pi's own skills, prompts and docs)", () => {
   });
 });
 
-describe("read-only shell lines in Ask and Accept-edits (user decision, 2026-12-03)", () => {
+describe("read-only shell lines in Ask and Accept-edits (maintainer's decision, 2026-12-03)", () => {
   const decision = (command: string, mode: PermissionMode = "ask", extra: Partial<ApprovalPolicy> = {}) =>
     decide(req("bash", { command }), policy(mode, [], extra));
 

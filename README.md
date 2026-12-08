@@ -555,10 +555,11 @@ Pi's value is that nothing is hidden and that you stay in control. Pi Atelier ke
 
 ## How this was built
 
-Pi Atelier was built with AI coding agents. Claude (Anthropic's model, running in Claude Code) wrote most of the code,
-the tests and the documentation, as a team of agents working in parallel from the design documents in
-[docs/design/](docs/design/) under the rules in [docs/TEAM.md](docs/TEAM.md). Every commit an agent wrote says so in
-a `Co-Authored-By` line.
+Pi Atelier was built with AI coding agents. Claude (Anthropic's models, running in Claude Code: Claude Opus 5.5 for
+most commits, Claude Fable 5.2 for a few) wrote most of the code, the tests and the documentation, as a team of agents
+working in parallel from the design documents in [docs/design/](docs/design/) under the rules in
+[docs/TEAM.md](docs/TEAM.md). Those documents stay in the repository as the record of what the agents were asked to
+build. Every commit an agent wrote says so in a `Co-Authored-By` line.
 
 The maintainer, [@akahire6](https://github.com/akahire6), decided what to build and how it should behave (the
 approval modes and their defaults, what an incognito chat keeps, how new sessions open, which security findings to

@@ -1,5 +1,9 @@
 # Working agreement for parallel development
 
+> This is the working agreement the AI coding agents followed while they built Pi Atelier (see "How this was built"
+> in the [README](../README.md)). It is kept as the record of how the work was organised, and it still applies to an
+> agent working on the code. Human contributors can read it as the project's conventions.
+
 Pi Atelier is built by several agents working in the same checkout at the same time.
 These rules keep that safe. Read this file and the design doc for your area before writing code.
 

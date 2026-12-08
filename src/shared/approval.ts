@@ -3505,7 +3505,7 @@ function decideAfterDenyRules(
       if (covering !== undefined) return allow("allowRule", covering);
       // A line that only reads (plan mode's judgement: every command on the read-only allow-list) runs without
       // asking while everything it reads stays inside the workspace and off the secrets. Local models start most
-      // tasks with `ls` (user decision, 2026-12-03).
+      // tasks with `ls` (maintainer's decision, 2026-12-03).
       const reads = flags.readOnlyShell !== false && request.shell !== "powershell" ? request.shellReads : undefined;
       if (reads !== undefined) {
         const problem = readScopeProblem(
