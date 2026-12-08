@@ -29,12 +29,12 @@ repository (`akahire6/pi-atelier`) and the copyright holder (`akahire6`) are set
 `package.json` → `publisher` to the ID you registered: the extension ID follows the publisher, so change it before the
 first release that reaches a registry.
 
-The publisher is named nowhere else. Besides `package.json`, the repository is named only in the reporting links of
-`SECURITY.md` and `.github/ISSUE_TEMPLATE/config.yml`, and in the READMEs' CI badge, maintainer link and
-`gh attestation verify` command:
+The publisher is named nowhere else. Besides `package.json` (`repository`, `homepage`), the repository is named only
+in the reporting links of `SECURITY.md` and `.github/ISSUE_TEMPLATE/config.yml`, and in the READMEs' CI badge,
+maintainer link and `gh attestation verify` command:
 
-- `vsce` derives the Marketplace's Repository, Issues (`bugs`) and Homepage links from `repository`, so
-  `package.json` has no `bugs` or `homepage` field.
+- `vsce` derives the Marketplace's Repository and Issues (`bugs`) links from `repository`, so `package.json` has no
+  `bugs` field; `homepage` is the repository's README.
 - `vsce` rewrites the relative links and images of `README.md` and `CHANGELOG.md` when it packages: links become
   `https://github.com/<owner>/<repo>/blob/<tag>/<path>` and images `https://github.com/<owner>/<repo>/raw/<tag>/<path>`
   in a release (`HEAD` in a local package; see "How the README is published" below). The READMEs link to releases

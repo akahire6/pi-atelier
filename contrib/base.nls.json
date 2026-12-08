@@ -1,5 +1,6 @@
 {
   "extension.displayName": "Pi Atelier",
+  "capabilities.virtualWorkspaces": "Pi runs as a process on the machine where the workspace's files are, so a virtual workspace (files that exist only behind a file system provider) is not supported.",
   "extension.description": "A chat workbench for the Pi coding agent: diff approvals, checkpoints, local LLM setup, web search and MCP.",
   "capabilities.untrustedWorkspaces": "In untrusted workspaces Pi Atelier ignores project-local Pi resources (.pi) and never auto-approves tool calls."
 }

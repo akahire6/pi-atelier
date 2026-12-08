@@ -8,6 +8,7 @@
     "type": "git",
     "url": "https://github.com/akahire6/pi-atelier.git"
   },
+  "homepage": "https://github.com/akahire6/pi-atelier#readme",
   "license": "MIT",
   "private": true,
   "preview": true,
@@ -71,7 +72,10 @@
         "piAtelier.web.searxngUrl"
       ]
     },
-    "virtualWorkspaces": false
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "%capabilities.virtualWorkspaces%"
+    }
   },
   "activationEvents": [
     "onStartupFinished",
