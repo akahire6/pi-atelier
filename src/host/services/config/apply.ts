@@ -320,10 +320,14 @@ export async function applyProposal(proposal: ConfigProposal, options: ApplyOpti
     }
     if (!outcome.ok) {
       const lockPath = options.lock === "pi-settings" ? proposal.target.path : undefined;
-      const restored = await restore(target, current, mode, lockPath);
+      const restored = await restore(target, current, proposal.after, mode, lockPath);
       return fail(
         "validation-failed",
-        restored ? outcome.message : `${outcome.message}; restoring the previous content also failed`,
+        restored === "restored"
+          ? outcome.message
+          : restored === "changed"
+            ? `${outcome.message}; the file was changed meanwhile, so the previous content was not put back`
+            : `${outcome.message}; restoring the previous content also failed`,
       );
     }
   }
@@ -333,21 +337,27 @@ export async function applyProposal(proposal: ConfigProposal, options: ApplyOpti
   return result;
 }
 
-/** Puts the previous content back (or removes a file we created). Resolves false when that failed. */
+/**
+ * Puts the previous content back (or removes a file we created), only while the file still holds what we wrote:
+ * someone may have saved it during the validation, and that save must not be lost ("changed").
+ */
 async function restore(
   target: string,
   previous: ConfigFileSnapshot,
+  written: string,
   mode: number,
   lockPath: string | undefined,
-): Promise<boolean> {
+): Promise<"restored" | "changed" | "failed"> {
   let release: (() => Promise<void>) | undefined;
   try {
     if (lockPath) release = await acquirePiFileLock(lockPath);
+    const now = await readConfigFile(target);
+    if (now.hash !== sha256(written)) return "changed";
     if (previous.exists) await writeAtomic(target, previous.text, mode);
     else await fs.rm(target, { force: true });
-    return true;
+    return "restored";
   } catch {
-    return false;
+    return "failed";
   } finally {
     await release?.();
   }

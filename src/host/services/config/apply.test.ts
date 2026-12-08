@@ -118,6 +118,21 @@ describe("applyProposal", () => {
     expect(fs.existsSync(file)).toBe(false);
   });
 
+  it("does not undo a save made while the written file was being validated", async () => {
+    const file = path.join(agentDir, "models.json");
+    fs.writeFileSync(file, "{}\n");
+    const result = await applyProposal(proposalFor(file, "{}\n", '{ "a": 1 }\n'), {
+      backupDir,
+      validate: async () => {
+        fs.writeFileSync(file, '{ "saved": "meanwhile" }\n');
+        return { ok: false, message: "rejected" };
+      },
+    });
+    expect(result).toMatchObject({ ok: false, reason: "validation-failed" });
+    expect(!result.ok && result.message).toMatch(/changed meanwhile/);
+    expect(fs.readFileSync(file, "utf8")).toBe('{ "saved": "meanwhile" }\n');
+  });
+
   it.skipIf(process.platform === "win32")("writes through a symlink instead of replacing it", async () => {
     const real = path.join(root, "dotfiles-models.json");
     fs.writeFileSync(real, "{}\n");
