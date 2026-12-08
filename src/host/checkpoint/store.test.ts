@@ -202,6 +202,49 @@ describe("createCheckpointService", () => {
   });
 });
 
+describe("checkpoint garbage collection over time", () => {
+  it("sweeps the stores of folders this window never opens, once a day across windows", async () => {
+    const now = 100 * DAY;
+    const service = createCheckpointService({ storageDir: dir, logger: quiet, now: () => now, gcDelayMs: -1 });
+    const forgotten = new DiskCheckpointStore({ dir: service.dirFor("/work/gone"), logger: quiet, now: () => now });
+    await forgotten.append((seq) => [edit(seq, now - 40 * DAY), edit(seq + 1, now - DAY)]);
+    await service.sweep();
+    expect((await forgotten.records()).map((r) => r.seq)).toEqual([1]);
+
+    // Another window starts within the day: no second sweep.
+    await forgotten.append((seq) => [edit(seq, now - 50 * DAY)]);
+    const other = createCheckpointService({ storageDir: dir, logger: quiet, now: () => now, gcDelayMs: -1 });
+    await other.sweep();
+    expect((await forgotten.records()).map((r) => r.seq)).toEqual([1, 2]);
+    // A day later it runs again.
+    const marker = path.join(dir, "checkpoints", ".last-sweep");
+    const yesterday = (Date.now() - 2 * DAY) / 1000;
+    fs.utimesSync(marker, yesterday, yesterday);
+    await other.sweep();
+    expect((await forgotten.records()).map((r) => r.seq)).toEqual([1]);
+    service.dispose();
+    other.dispose();
+  });
+
+  it("collects a store in use again after the interval", async () => {
+    let now = 100 * DAY;
+    const service = createCheckpointService({
+      storageDir: dir,
+      logger: quiet,
+      now: () => now,
+      gcDelayMs: 1,
+      gcIntervalMs: 20,
+    });
+    const store = service.forCwd("/work/app");
+    await store.append((seq) => [edit(seq, now - DAY)]);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(await store.records()).toHaveLength(1);
+    now += 40 * DAY; // the window stayed open for weeks
+    await until(async () => (await store.records()).length === 0);
+    service.dispose();
+  });
+});
+
 describe.skipIf(process.platform === "win32")("checkpoint permissions (they can hold .env contents)", () => {
   const mode = (p: string) => fs.statSync(p).mode & 0o777;
 

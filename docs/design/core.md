@@ -611,7 +611,9 @@ or the batch ends.
   (`journal.lock`, taken over when its holder stops refreshing it), so no two records get the same `seq` and a
   collection never rewrites the journal over a record another window just appended.
 - Not tracked: files over 5 MB, binary files. Default budget 200 MB and 30 days. Garbage-collect records
-  whose session file no longer exists.
+  whose session file no longer exists. Collection runs shortly after a folder's store is first used and every
+  6 hours while it stays in use; the stores of folders that are not opened again are swept once a day (across
+  windows) by age and size.
 - **Checked when the call ends**: the file must hold what the approved call writes (the proposal, or the user's
   version of it, 6.4). Anything else means the file changed between the approval and the execution (the user saved
   it while a later gate of the batch waited, or an earlier call of the batch to the same file failed). The saved

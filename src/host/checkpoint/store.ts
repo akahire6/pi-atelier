@@ -42,7 +42,8 @@ export interface GcResult {
 
 export class DiskCheckpointStore implements CheckpointStore {
   readonly blobs: BlobStore;
-  private readonly dir: string;
+  /** `<globalStorage>/checkpoints/<cwdHash>`. */
+  readonly dir: string;
   private readonly journal: JournalFile;
   private readonly logger: Logger;
   private readonly now: () => number;
