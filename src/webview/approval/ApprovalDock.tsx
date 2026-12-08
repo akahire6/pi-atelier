@@ -2,13 +2,15 @@
 // with a `1/3` pager, the plan card and extension dialogs. Returns null when there is nothing to show.
 //
 // Focus rules: when a new request arrives, focus moves into the dock only if the webview has focus and the draft is
-// empty (and no other field holds text). Otherwise the card shows a "waiting for you · Alt+A" badge and typing focus
-// stays where it is; Alt+A (the host's `focusApproval` UI action) moves focus later. After a decision made from the
-// dock, focus goes to the next request, or back to the composer (`focusInput`) when none is left.
+// empty (and no other field holds text). Otherwise the card shows a "waiting for you" badge with the focus-approval
+// keybinding (Alt+A, ⌃⌘A on macOS) and typing focus stays where it is; that keybinding (the host's `focusApproval` UI
+// action) moves focus later. After a decision made from the dock, focus goes to the next request, or back to the
+// composer (`focusInput`) when none is left.
 //
-// Keys: see ./keys.ts. They apply while focus is in the approval card, or anywhere outside a text field while the
-// draft is empty. Text fields never trigger them (typing "1" or "d" must not decide anything), with one exception:
-// Esc in the empty composer denies, because the composer leaves Esc to the dock while requests are pending.
+// Keys: see ./keys.ts. They decide only while focus is on the approval card or one of its controls. Anywhere else (the
+// transcript, another button, the empty composer, nothing focused) a decision key (1, 2, 3, Shift+3, or Esc in the
+// empty composer) decides nothing: the dock shows the badge and says how to get to it. Text fields never trigger them
+// (typing "1" or "d" must not decide anything).
 //
 // This file also keeps the export names lane 4's shell imports: ApprovalDock, ModePicker, Widgets, StatusStrip.
 
@@ -17,6 +19,8 @@ import type { ApprovalVM } from "@shared/protocol/viewmodel";
 import * as l10n from "@vscode/l10n";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  boundChord,
+  chordLabels,
   isTextEntryTarget,
   matchesChord,
   useAnnounce,
@@ -33,7 +37,7 @@ import {
 } from "../platform";
 import { ApprovalCard, type ApprovalCardActions, type CardUi, canOpenDiff, EMPTY_CARD_UI } from "./ApprovalCard";
 import { ExtDialogCard } from "./ExtDialogCard";
-import { type DockFocus, type DockKeyAction, dockKeyAction, isInPopup } from "./keys";
+import { type DockFocus, type DockKeyAction, dockKeyAction, isDecisionKey, isInPopup } from "./keys";
 import { approvalKindLabel } from "./labels";
 import { PlanCard } from "./PlanCard";
 import { RetryBanner } from "./RetryBanner";
@@ -281,27 +285,31 @@ export function ApprovalDock(): ReactNode {
     }
   };
 
+  /** A decision key pressed away from the card: decide nothing, show where the card is and how to get there. */
+  const pointAtDock = () => {
+    setAttention(true);
+    const chord = chordLabels(boundChord("approvalFocus", os), os).join(os === "mac" ? "" : "+");
+    announce(l10n.t("An approval is waiting. Press {0} to go to it.", chord));
+  };
+
   useGlobalKeydown((event) => {
     if (event.defaultPrevented || !current) return;
     const target = event.target;
     if (isInPopup(target)) return;
     const card = cardRef.current;
     let focus: DockFocus;
-    if (isTextEntryTarget(target)) {
-      // Only Esc, only from the empty composer (which did not use it: no popup, nothing to abort under requests).
-      if (!(matchesChord(event, "escape", os) && isEmptyComposerField(target) && draftEmpty())) return;
-      focus = "page";
-    } else if (card && target === card) focus = "card";
-    else if (card && target instanceof Node && card.contains(target)) focus = "control";
-    else if (target instanceof Node && dockRef.current?.contains(target))
-      return; // a dialog or the plan card
-    else if (!draftEmpty()) return;
-    else if (isNowhere(target instanceof Element ? target : null)) focus = "body";
-    else {
+    if (card && target === card) focus = "card";
+    else if (card && target instanceof Node && card.contains(target)) {
+      if (isTextEntryTarget(target)) return; // the feedback field owns its keys
+      focus = "control";
+    } else {
+      if (target instanceof Node && dockRef.current?.contains(target)) return; // a dialog or the plan card
       // Only this chat's own page (the harness gallery mounts several chats in one document).
       const root = dockRef.current?.closest(".pia-root");
-      if (root && !(target instanceof Node && root.contains(target))) return;
-      focus = "page";
+      if (root && target instanceof Node && target !== document.body && !root.contains(target)) return;
+      const escapeInComposer = matchesChord(event, "escape", os) && isEmptyComposerField(target) && draftEmpty();
+      if (escapeInComposer || (!isTextEntryTarget(target) && isDecisionKey(event, os))) pointAtDock();
+      return;
     }
     const action = dockKeyAction(event, focus, os);
     if (!action) return;

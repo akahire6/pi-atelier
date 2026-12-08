@@ -172,6 +172,7 @@
   "Always-confirm paths": "Always-confirm paths",
   "An API key cannot contain spaces.": "An API key cannot contain spaces.",
   "An API key is set.": "An API key is set.",
+  "An approval is waiting. Press {0} to go to it.": "An approval is waiting. Press {0} to go to it.",
   "An earlier call in this message may still change the files this one uses": "An earlier call in this message may still change the files this one uses",
   "An incognito chat cannot be continued in Pi's terminal: Pi would start a saved session there.": "An incognito chat cannot be continued in Pi's terminal: Pi would start a saved session there.",
   "An incognito chat has no session tree: Pi keeps it in memory only.": "An incognito chat has no session tree: Pi keeps it in memory only.",

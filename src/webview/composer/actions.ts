@@ -102,7 +102,8 @@ export function useComposerActions(canSend: boolean): ComposerActions {
 
     const onEscape: ComposerActions["escape"] = () => {
       const snapshot = store.getState().snapshot;
-      // Approvals and dialogs own Esc (deny / cancel) in the dock; never abort the whole run under them.
+      // Approvals and dialogs own Esc (deny / cancel) on their cards in the dock; never abort the whole run under them.
+      // The dock points at itself when Esc reaches it from here.
       if (snapshot.approvals.length > 0 || snapshot.dialogs.length > 0) return false;
       if (snapshot.run.phase !== "idle") {
         stop();

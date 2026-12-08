@@ -9,16 +9,15 @@
 // Where focus is decides which keys apply (the dock component works out the context):
 //   card     the approval card itself (where the dock puts focus)
 //   control  a button or checkbox inside the card: Enter / Space / Tab keep their native meaning
-//   body     nothing is focused (focus on <body>) and the draft is empty
-//   page     another non-text element of the webview has focus and the draft is empty: only the plain shortcut keys,
-//            so Enter, Tab and the arrows keep working for whatever has focus
-// Text fields never reach this function (the composer, the feedback field and dialog fields own their keys), and
-// nothing matches during IME composition.
+// Nowhere else: a key pressed while focus is in the transcript, on another button or on the page never decides
+// anything (a "1" typed after clicking an answer must not run a command). The dock only points at itself there
+// (`isDecisionKey`). Text fields never reach this function (the composer, the feedback field and dialog fields own
+// their keys), and nothing matches during IME composition.
 
 import type { Platform as HostPlatform } from "@shared/protocol/messages";
 import { chordOf, isComposing, type KeyLike } from "../platform";
 
-export type DockFocus = "card" | "control" | "body" | "page";
+export type DockFocus = "card" | "control";
 
 export type DockKeyAction =
   | "allow"
@@ -33,12 +32,12 @@ export type DockKeyAction =
 
 export function dockKeyAction(event: KeyLike, focus: DockFocus, platform: HostPlatform): DockKeyAction | null {
   if (isComposing(event)) return null;
-  const quiet = focus === "card" || focus === "body";
+  const card = focus === "card";
   switch (chordOf(event, platform)) {
     case "1":
       return "allow";
     case "enter":
-      return quiet ? "allow" : null;
+      return card ? "allow" : null;
     case "2":
       return "allowRule";
     case "3":
@@ -47,22 +46,29 @@ export function dockKeyAction(event: KeyLike, focus: DockFocus, platform: HostPl
     case "shift+3":
       return "denyAndStop";
     case "tab":
-      return quiet ? "feedback" : null;
+      return card ? "feedback" : null;
     case "d":
       return "openDiff";
     case "j":
+    case "arrowright":
       return "next";
     case "k":
-      return "previous";
-    case "arrowright":
-      return focus === "page" ? null : "next";
     case "arrowleft":
-      return focus === "page" ? null : "previous";
+      return "previous";
     case "a":
-      return focus === "card" || focus === "control" ? "toggleSimilar" : null;
+      return "toggleSimilar";
     default:
       return null;
   }
+}
+
+/**
+ * The keys that decide on the focused card (`1`, `2`, `3`, Shift+3). Pressed with focus elsewhere they do nothing,
+ * but the dock shows where to go (the "focus approval" keybinding).
+ */
+export function isDecisionKey(event: KeyLike, platform: HostPlatform): boolean {
+  if (isComposing(event)) return false;
+  return ["1", "2", "3", "shift+3"].includes(chordOf(event, platform));
 }
 
 /** Keys of a `select` dialog: `1`–`9` pick an option. Returns the 0-based option index or null. */

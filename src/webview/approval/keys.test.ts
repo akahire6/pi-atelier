@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KeyLike } from "../platform";
-import { type DockFocus, dockKeyAction, selectOptionKey } from "./keys";
+import { dockKeyAction, isDecisionKey, selectOptionKey } from "./keys";
 
 function key(init: Partial<KeyLike> & { key: string }): KeyLike {
   return { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...init };
@@ -44,29 +44,26 @@ describe("dockKeyAction", () => {
     expect(dockKeyAction(key({ key: "D", code: "KeyD" }), "card", "mac")).toBe("openDiff");
   });
 
-  it("leaves Enter and Tab to focused controls, and arrows and A to other parts of the page", () => {
+  it("leaves Enter and Tab to focused controls", () => {
     expect(dockKeyAction(ENTER, "control", "mac")).toBeNull();
     expect(dockKeyAction(TAB, "control", "mac")).toBeNull();
     expect(dockKeyAction(ONE, "control", "mac")).toBe("allow");
     expect(dockKeyAction(ESC, "control", "mac")).toBe("deny");
     expect(dockKeyAction(RIGHT, "control", "mac")).toBe("next");
-    for (const focus of ["page"] satisfies DockFocus[]) {
-      expect(dockKeyAction(ENTER, focus, "mac")).toBeNull();
-      expect(dockKeyAction(TAB, focus, "mac")).toBeNull();
-      expect(dockKeyAction(RIGHT, focus, "mac")).toBeNull();
-      expect(dockKeyAction(A, focus, "mac")).toBeNull();
-      expect(dockKeyAction(ONE, focus, "mac")).toBe("allow");
-      expect(dockKeyAction(J, focus, "mac")).toBe("next");
-    }
-    expect(dockKeyAction(ENTER, "body", "mac")).toBe("allow");
-    expect(dockKeyAction(TAB, "body", "mac")).toBe("feedback");
-    expect(dockKeyAction(A, "body", "mac")).toBeNull();
+    expect(dockKeyAction(A, "control", "mac")).toBe("toggleSimilar");
+  });
+
+  it("names the keys that decide, for the hint shown when they are pressed away from the card", () => {
+    for (const event of [ONE, TWO, THREE, HASH]) expect(isDecisionKey(event, "mac")).toBe(true);
+    for (const event of [ENTER, ESC, TAB, D, J, K, A, RIGHT]) expect(isDecisionKey(event, "mac")).toBe(false);
+    expect(isDecisionKey({ ...ONE, isComposing: true }, "mac")).toBe(false);
+    expect(isDecisionKey({ ...ONE, metaKey: true }, "mac")).toBe(false);
   });
 
   it("never acts during IME composition", () => {
     expect(dockKeyAction({ ...ENTER, isComposing: true }, "card", "mac")).toBeNull();
     expect(dockKeyAction({ ...ONE, keyCode: 229 }, "card", "mac")).toBeNull();
-    expect(dockKeyAction({ ...THREE, nativeEvent: { isComposing: true } }, "body", "mac")).toBeNull();
+    expect(dockKeyAction({ ...THREE, nativeEvent: { isComposing: true } }, "control", "mac")).toBeNull();
   });
 
   it("ignores chords with extra modifiers (VS Code keybindings stay with VS Code)", () => {

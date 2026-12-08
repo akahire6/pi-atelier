@@ -354,7 +354,7 @@ The tool lane owns a registry `kind → card component`; unknown kinds use the g
 regardless of scroll position. The tool card in the transcript shows a "waiting for approval" badge and scrolls into
 view when its approval becomes the selected one.
 
-Keys (active when focus is inside the dock, or anywhere in the webview while the draft is empty):
+Keys (active only while focus is on the approval card or one of its controls; Enter and Tab only on the card itself):
 
 | Key              | Action                                                                                     | Intent                     |
 | ---------------- | ------------------------------------------------------------------------------------------ | -------------------------- |
@@ -372,8 +372,12 @@ Keys (active when focus is inside the dock, or anywhere in the webview while the
 - `reasons` explain why the policy asked (localized list: outside the workspace, shell syntax, destructive hint …).
 - `stale: true` disables the allow buttons and shows "The file changed, recomputing…". A new `rev` replaces the diff.
 - Focus: the dock takes focus automatically only when the webview has focus **and the draft is empty**. Otherwise it
-  pulses once, and `alt+a` (`ctrl+cmd+a` on macOS, `piAtelier.approval.focus`) moves focus. The host handles badges and notifications when
-  the view is hidden.
+  pulses once, and `alt+a` (`ctrl+cmd+a` on macOS, `piAtelier.approval.focus`) moves focus. The host handles badges
+  and notifications when the view is hidden.
+- The keys never decide from anywhere else. A message the user clicked to read, a copy button or the empty composer
+  may have focus while an approval waits, and a reflexive `1` or Esc there must not run a command or deny an edit.
+  A decision key (`1`, `2`, `3`, Shift+`3`, or Esc in the empty composer) pressed away from the card only shows the
+  "waiting for you" badge with the focus key and announces it politely.
 - Native diff round trip: the editor title bar has Accept / Reject (host). Either place resolves the same approval;
   the host removes it from `approvals`, and the dock just follows the snapshot.
 

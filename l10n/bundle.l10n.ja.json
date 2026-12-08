@@ -162,6 +162,7 @@
   "Always-confirm paths": "常に確認するパス",
   "An API key cannot contain spaces.": "API キーに空白は使えません。",
   "An API key is set.": "API キーは設定済みです。",
+  "An approval is waiting. Press {0} to go to it.": "承認待ちがあります。{0} で承認に移動します。",
   "An earlier call in this message may still change the files this one uses": "このメッセージの前の呼び出しが、この呼び出しで使うファイルをまだ変える可能性があります",
   "An incognito chat cannot be continued in Pi's terminal: Pi would start a saved session there.": "シークレット チャットは Pi のターミナルで続けられません。ターミナルでは保存されるセッションが始まるためです。",
   "An incognito chat has no session tree: Pi keeps it in memory only.": "シークレット チャットにはセッションツリーがありません。Pi はメモリ上にだけ保持します。",

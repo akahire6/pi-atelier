@@ -331,22 +331,53 @@ describe("ApprovalDock: keys", () => {
     expect(view.host.lastIntent("approval.resolve")?.intent).not.toHaveProperty("similar");
   });
 
-  it("works from anywhere outside text fields while the draft is empty, and never while typing", () => {
+  it("decides nothing from the rest of the page: a decision key there points at the card instead", async () => {
+    const view = mount(readySnapshot("t", { approvals: [bashApproval()] }));
+    const announce = vi.spyOn(view.platform.announcer, "announce");
+    // A transcript message the user clicked to read (articles take focus), and a button outside the dock.
+    const article = document.createElement("article");
+    article.tabIndex = -1;
+    const copy = document.createElement("button");
+    copy.textContent = "Copy code";
+    document.body.append(article, copy);
+    try {
+      for (const target of [article, copy, document.body]) {
+        if (target !== document.body) focus(target);
+        for (const keys of [KEYS.one, KEYS.two, KEYS.three, KEYS.shiftThree, KEYS.escape, KEYS.enter, KEYS.d, KEYS.j]) {
+          expect(press(target, keys).defaultPrevented).toBe(false);
+        }
+      }
+      expect(view.host.intents()).toHaveLength(0);
+      // The card shows where to press, and screen readers hear it.
+      expect(view.container.querySelector(".pia-dock[data-attention]")).not.toBeNull();
+      expect(card(view)?.textContent).toContain("Waiting for you");
+      await wait(80);
+      expect(announce).toHaveBeenCalledWith("An approval is waiting. Press ⌃⌘A to go to it.");
+
+      // Once on the card, the same key decides.
+      view.emit({ type: "ui", action: { t: "focusApproval" } });
+      press(card(view) as HTMLElement, KEYS.one);
+      expect(view.host.lastIntent("approval.resolve")?.intent).toEqual({
+        kind: "approval.resolve",
+        id: "ap2",
+        decision: "allow",
+      });
+    } finally {
+      article.remove();
+      copy.remove();
+    }
+  });
+
+  it("never acts from text fields outside the card", () => {
     const view = mount(readySnapshot("t", { approvals: [editApproval()] }));
     const outside = document.createElement("input");
     document.body.appendChild(outside);
     try {
       focus(outside);
       press(outside, KEYS.one);
+      press(outside, KEYS.escape);
       expect(resolves(view)).toHaveLength(0);
-
-      act(() => view.platform.local.setDraft("half a message"));
-      press(document.body, KEYS.one);
-      expect(resolves(view)).toHaveLength(0);
-
-      act(() => view.platform.local.setDraft(""));
-      press(document.body, KEYS.enter);
-      expect(view.host.lastIntent("approval.resolve")?.intent.decision).toBe("allow");
+      expect(view.container.querySelector(".pia-dock[data-attention]")).toBeNull();
     } finally {
       outside.remove();
     }
@@ -395,25 +426,20 @@ describe("ApprovalDock: next to the composer (lane 7)", () => {
     });
   });
 
-  it("Esc in the empty composer denies (the composer leaves Esc to the dock), but not while typing or composing", () => {
+  it("Esc in the empty composer does not deny: it points at the card (not while typing or composing)", () => {
     withComposer((textarea, view) => {
       press(textarea, { ...KEYS.escape, isComposing: true });
       press(textarea, { ...KEYS.escape, keyCode: 229 });
-      expect(resolves(view)).toHaveLength(0);
-
       textarea.value = "half";
       act(() => view.platform.local.setDraft("half"));
       press(textarea, KEYS.escape);
-      expect(resolves(view)).toHaveLength(0);
+      expect(view.container.querySelector(".pia-dock[data-attention]")).toBeNull();
 
       textarea.value = "";
       act(() => view.platform.local.setDraft(""));
-      expect(press(textarea, KEYS.escape).defaultPrevented).toBe(true);
-      expect(view.host.lastIntent("approval.resolve")?.intent).toEqual({
-        kind: "approval.resolve",
-        id: "ap1",
-        decision: "deny",
-      });
+      press(textarea, KEYS.escape);
+      expect(resolves(view)).toHaveLength(0);
+      expect(view.container.querySelector(".pia-dock[data-attention]")).not.toBeNull();
     });
   });
 
