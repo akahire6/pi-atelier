@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { Intent, IntentKind } from "@shared/protocol/intents";
 import type { UiAction } from "@shared/protocol/messages";
 import type { AgentMessage } from "@shared/protocol/pi-rpc";
@@ -10,7 +11,9 @@ import { ev, messageStart } from "../testing/events";
 import { type FakeConnection, fakeDeps, LOCAL_PI_MODEL } from "../testing/fakes";
 import { NOW } from "../testing/harness";
 
-const CWD = "/work/app";
+// A native absolute path (C:\work\app on Windows): typed paths resolve against it to the editor's files.
+const CWD = path.resolve("/work/app");
+const at = (rel: string) => path.join(CWD, rel);
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
 const VISION_MODEL = { ...LOCAL_PI_MODEL, id: "qwen-vl", input: ["text", "image"] };
 
@@ -70,7 +73,7 @@ async function start(options: { vision?: boolean; setup?: (connection: FakeConne
 describe("mention.search", () => {
   it("returns special items, files and folders", async () => {
     const r = await start();
-    r.ide.selectionValue = selectionOf(`${CWD}/src/auth.ts`, 3, ["a"]);
+    r.ide.selectionValue = selectionOf(at("src/auth.ts"), 3, ["a"]);
     const result = await r.intent({ kind: "mention.search", query: "", limit: 4 });
     expect(result).toMatchObject({ ok: true });
     const items = result.ok ? result.data.items : [];
@@ -95,7 +98,7 @@ describe("attach.add", () => {
       ok: true,
     });
     // Explorer passes absolute paths; a folder sent as "file" is still a folder.
-    expect(await r.intent({ kind: "attach.add", source: "file", path: `${CWD}/src/lib` })).toMatchObject({ ok: true });
+    expect(await r.intent({ kind: "attach.add", source: "file", path: at("src/lib") })).toMatchObject({ ok: true });
     expect(r.tray().map((c) => `${c.kind}:${c.detail}`)).toEqual([
       "file:src/auth.ts",
       "folder:src/lib/",
@@ -113,11 +116,11 @@ describe("attach.add", () => {
       expect(await r.intent({ kind: "attach.add", source })).toMatchObject({ ok: false, error: { code: "notFound" } });
     }
     r.ide.selectionValue = selectionOf(
-      `${CWD}/src/auth.ts`,
+      at("src/auth.ts"),
       1,
       Array.from({ length: 300 }, () => "x"),
     );
-    r.ide.problems = [{ abs: `${CWD}/src/api.ts`, line: 2, column: 1, severity: "error", message: "bad" }];
+    r.ide.problems = [{ abs: at("src/api.ts"), line: 2, column: 1, severity: "error", message: "bad" }];
     r.ide.terminal = { text: "$ make\nerror", name: "bash" };
     for (const source of ["selection", "diagnostics", "terminal"] as const) {
       expect(await r.intent({ kind: "attach.add", source })).toMatchObject({ ok: true });
@@ -198,7 +201,7 @@ describe("send with attachments", () => {
 
   it("sends the expanded text and images, and the user row shows exactly that", async () => {
     const r = await start({ vision: true });
-    r.ide.select(selectionOf(`${CWD}/src/auth.ts`, 10, ["const t = 1;"]));
+    r.ide.select(selectionOf(at("src/auth.ts"), 10, ["const t = 1;"]));
     await r.intent({ kind: "attach.add", source: "file", path: "README.md" });
     await r.intent({ kind: "attach.addImage", mime: "image/png", dataBase64: PNG });
     const sent = await r.intent({ kind: "send", text: "check @README.md", delivery: "auto" });
@@ -265,7 +268,7 @@ describe("send with attachments", () => {
 
   it("sends plain text unchanged when nothing is attached", async () => {
     const r = await start();
-    r.ide.activate({ abs: `${CWD}/src/auth.ts` });
+    r.ide.activate({ abs: at("src/auth.ts") });
     expect(r.tray()[0]?.state).toBe("suggested");
     await r.intent({ kind: "send", text: "hello", delivery: "auto" });
     expect(r.prompts().at(-1)).toEqual({ message: "hello" });

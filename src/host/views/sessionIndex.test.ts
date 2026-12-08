@@ -68,7 +68,9 @@ function changed(index: SessionIndex): Promise<void> {
 
 describe("session location", () => {
   it("names the per-folder directory like Pi (lossy)", () => {
-    expect(sessionFolderName("/Users/me/project")).toBe("--Users-me-project--");
+    // Pi resolves the folder first, so on Windows it gains the current drive: "--C--Users-me-project--".
+    const drive = /^[A-Za-z]:/.test(path.resolve("/")) ? `${path.resolve("/").slice(0, 1)}--` : "";
+    expect(sessionFolderName("/Users/me/project")).toBe(`--${drive}Users-me-project--`);
     expect(sessionFolderName("/a/b-c")).toBe(sessionFolderName("/a/b/c"));
   });
 
@@ -83,11 +85,11 @@ describe("session location", () => {
     fs.writeFileSync(path.join(agentDir, "settings.json"), JSON.stringify({ sessionDir: "~/pi-sessions" }));
     expect(await resolveSessionLocation({ ...base, env: {} })).toEqual({
       kind: "flat",
-      dir: path.join("/home/me", "pi-sessions"),
+      dir: path.resolve("/home/me", "pi-sessions"),
     });
     expect(await resolveSessionLocation({ ...base, env: { [SESSION_DIR_ENV]: "/env/dir" } })).toEqual({
       kind: "flat",
-      dir: "/env/dir",
+      dir: path.resolve("/env/dir"),
     });
     expect(
       await resolveSessionLocation({
@@ -109,7 +111,7 @@ describe("session location", () => {
     expect(sessionDirFlag(["--session-dir", "/a"])).toBe("/a");
     expect(sessionDirFlag(["--session-dir=/b", "--model", "x"])).toBe("/b");
     expect(sessionDirFlag(["--", "--session-dir", "/c"])).toBeUndefined();
-    expect(expandPath("~", "/h", "/w")).toBe("/h");
+    expect(expandPath("~", "/h", "/w")).toBe(path.resolve("/h"));
   });
 
   it("compares working directories like Pi", () => {

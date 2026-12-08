@@ -63,13 +63,13 @@ describe("agentPaths", () => {
   it("lists the files Pi reads", () => {
     const paths = agentPaths("/a");
     expect(paths).toMatchObject({
-      modelsJson: "/a/models.json",
-      settingsJson: "/a/settings.json",
-      mcpJson: "/a/mcp.json",
-      authJson: "/a/auth.json",
-      mcpAuthJson: "/a/mcp-auth.json",
-      trustJson: "/a/trust.json",
-      sessionsDir: "/a/sessions",
+      modelsJson: path.join("/a", "models.json"),
+      settingsJson: path.join("/a", "settings.json"),
+      mcpJson: path.join("/a", "mcp.json"),
+      authJson: path.join("/a", "auth.json"),
+      mcpAuthJson: path.join("/a", "mcp-auth.json"),
+      trustJson: path.join("/a", "trust.json"),
+      sessionsDir: path.join("/a", "sessions"),
     });
     expect(projectMcpJsonPath("/w")).toBe(path.join("/w", ".pi", "mcp.json"));
   });

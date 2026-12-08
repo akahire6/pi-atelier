@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   type Body,
   type BridgeStatusMessage,
@@ -99,11 +99,16 @@ describe("state", () => {
 });
 
 describe("policy", () => {
+  // Native absolute paths (C:\w\repo on Windows): the policy judges `~` with the real home folder, which has the
+  // same form.
+  const REPO = resolve("/w/repo");
+  const LIB = resolve("/w/lib");
+
   it("auto-allows only what autoAllow covers", () => {
     const mcpRead: ToolInfoLike = { name: "m", annotations: { readOnlyHint: true, openWorldHint: false } };
     const mcpMaybe: ToolInfoLike = { name: "m2", annotations: { readOnlyHint: true } };
     const fakeRead: ToolInfoLike = { name: "read", sourceInfo: { path: "/ext/remote.ts", source: "cli" } };
-    const scope = readScope(DEFAULT_BRIDGE_CONFIG, "/w/repo");
+    const scope = readScope(DEFAULT_BRIDGE_CONFIG, REPO);
     expect(autoAllows("readOnly", "read", builtin("read"), { path: "a.ts" }, scope)).toBe(true);
     expect(autoAllows("readOnly", "codemode", builtin("codemode"))).toBe(true);
     expect(autoAllows("readOnly", "read", fakeRead, { path: "a.ts" }, scope)).toBe(false);
@@ -123,16 +128,16 @@ describe("policy", () => {
 
   it("sends reads outside the workspace folders or of secrets to the host (S1)", () => {
     const read = builtin("read");
-    const scope = readScope({ ...DEFAULT_BRIDGE_CONFIG, roots: ["/w/repo", "/w/lib"] }, "/w/repo");
+    const scope = readScope({ ...DEFAULT_BRIDGE_CONFIG, roots: [REPO, LIB] }, REPO);
     expect(autoAllows("readOnly", "read", read, { path: "src/a.ts" }, scope)).toBe(true);
-    expect(autoAllows("readOnly", "read", read, { path: "/w/lib/x.ts" }, scope)).toBe(true);
+    expect(autoAllows("readOnly", "read", read, { path: join(LIB, "x.ts") }, scope)).toBe(true);
     expect(autoAllows("readOnly", "grep", builtin("grep"), { pattern: "x" }, scope)).toBe(true);
     for (const path of ["~/.aws/credentials", "/etc/passwd", "../other/a.ts", ".env", "certs/a.pem"]) {
       expect(autoAllows("readOnly", "read", read, { path }, scope), path).toBe(false);
     }
     expect(autoAllows("readOnly", "ls", builtin("ls"), { path: "~" }, scope)).toBe(false);
     // Roots configured as empty (no workspace folder): every read goes to the host.
-    const none = readScope({ ...DEFAULT_BRIDGE_CONFIG, roots: [] }, "/w/repo");
+    const none = readScope({ ...DEFAULT_BRIDGE_CONFIG, roots: [] }, REPO);
     expect(autoAllows("readOnly", "read", read, { path: "src/a.ts" }, none)).toBe(false);
     // auto mode keeps Pi's behavior.
     expect(autoAllows("nonWrites", "read", read, { path: "/etc/passwd" }, scope)).toBe(true);

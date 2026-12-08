@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { SessionEntry } from "@shared/protocol/pi-rpc";
 import { type AssistantRowVM, type ToolBlockVM, UI_LIMITS, type UserRowVM } from "@shared/protocol/viewmodel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -471,7 +472,10 @@ describe("model, thinking and other intents", () => {
     expect(h.actions.calls).toContainEqual({ name: "copyToClipboard", args: ["the answer"] });
     expect(await h.intent({ kind: "slash.run", name: "export" })).toEqual({ ok: true, data: null });
     // Pi writes the export in the chat's folder and answers with that (relative) path (audit B-14).
-    expect(h.actions.calls).toContainEqual({ name: "openFile", args: ["/work/app/pi-session-abc.html", undefined] });
+    expect(h.actions.calls).toContainEqual({
+      name: "openFile",
+      args: [path.resolve("/work/app", "pi-session-abc.html"), undefined],
+    });
     expect(await h.intent({ kind: "slash.run", name: "tree" })).toEqual({ ok: true, data: null });
     expect(h.actions.calls.at(-1)).toEqual({ name: "focusSessionTree", args: [] });
     expect(h.snap.commands.find((c) => c.name === "tree")).toMatchObject({ source: "builtin", supported: true });
@@ -485,7 +489,7 @@ describe("model, thinking and other intents", () => {
     await h.intent({ kind: "open.file", path: "src/auth.ts", line: 10, endLine: 12 });
     expect(h.actions.calls.at(-1)).toEqual({
       name: "openFile",
-      args: ["/work/app/src/auth.ts", { line: 10, endLine: 12 }],
+      args: [path.resolve("/work/app", "src/auth.ts"), { line: 10, endLine: 12 }],
     });
     expect(await h.intent({ kind: "open.link", url: "https://example.com" })).toEqual({ ok: true, data: null });
     h.actions.linkAllowed = false;

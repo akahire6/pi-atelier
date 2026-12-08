@@ -1,10 +1,13 @@
+import path from "node:path";
 import type { AttachmentVM } from "@shared/protocol/viewmodel";
 import { describe, expect, it } from "vitest";
 import { attachmentVM, type TrayPayload } from "./chips";
 import { expandPrompt } from "./prompt";
 import { parseSentPrompt, sentAttachments } from "./sentPrompt";
 
-const CWD = "/work/app";
+// A native absolute path (C:\work\app on Windows), as VS Code reports the session's folder.
+const CWD = path.resolve("/work/app");
+const at = (rel: string) => path.join(CWD, rel);
 
 const expand = (typed: string, payloads: TrayPayload[], budgetTokens = 8000) =>
   expandPrompt({ typed, payloads, cwd: CWD, budgetTokens }).message;
@@ -26,11 +29,11 @@ function roundTrip(typed: string, payloads: TrayPayload[], budgetTokens?: number
 
 const diagnostics: TrayPayload = {
   kind: "diagnostics",
-  abs: `${CWD}/src/auth.ts`,
+  abs: at("src/auth.ts"),
   total: 2,
   items: [
-    { abs: `${CWD}/src/auth.ts`, line: 12, column: 5, severity: "error", message: "Bad.", source: "ts", code: "2322" },
-    { abs: `${CWD}/src/auth.ts`, line: 30, column: 1, severity: "warning", message: "Unused." },
+    { abs: at("src/auth.ts"), line: 12, column: 5, severity: "error", message: "Bad.", source: "ts", code: "2322" },
+    { abs: at("src/auth.ts"), line: 30, column: 1, severity: "warning", message: "Unused." },
   ],
 };
 
@@ -39,15 +42,15 @@ describe("parseSentPrompt", () => {
     const payloads: TrayPayload[] = [
       {
         kind: "selection",
-        abs: `${CWD}/src/auth.ts`,
+        abs: at("src/auth.ts"),
         range: { start: 2, end: 4 },
         text: "a\n\n````b\n",
         languageId: "typescript",
       },
-      { kind: "file", abs: `${CWD}/src/api.ts`, range: { start: 5, end: 9 } },
-      { kind: "folder", abs: `${CWD}/src/lib` },
-      { kind: "file", abs: `${CWD}/my docs/read me.md` },
-      { kind: "file", abs: "/elsewhere/notes.txt" },
+      { kind: "file", abs: at("src/api.ts"), range: { start: 5, end: 9 } },
+      { kind: "folder", abs: at("src/lib") },
+      { kind: "file", abs: at("my docs/read me.md") },
+      { kind: "file", abs: path.resolve("/elsewhere/notes.txt") },
       diagnostics,
       { kind: "terminal", name: "zsh (1)", text: "$ npm test\n\nFAIL\n" },
     ];
@@ -73,8 +76,8 @@ describe("parseSentPrompt", () => {
         kind: "diagnostics",
         total: 5,
         items: [
-          { abs: `${CWD}/src/a.ts`, line: 1, column: 1, severity: "error", message: "x" },
-          { abs: `${CWD}/src/b.ts`, line: 7, column: 2, severity: "warning", message: "y" },
+          { abs: at("src/a.ts"), line: 1, column: 1, severity: "error", message: "x" },
+          { abs: at("src/b.ts"), line: 7, column: 2, severity: "warning", message: "y" },
         ],
       },
     ]);
@@ -87,7 +90,7 @@ describe("parseSentPrompt", () => {
     const { parsed } = roundTrip(
       "t",
       [
-        { kind: "selection", abs: `${CWD}/src/a.ts`, range: { start: 1, end: 4 }, text: "aaaa\nbbbb\ncccc\ndddd" },
+        { kind: "selection", abs: at("src/a.ts"), range: { start: 1, end: 4 }, text: "aaaa\nbbbb\ncccc\ndddd" },
         { kind: "terminal", text: "x".repeat(400) },
         diagnostics,
       ],
@@ -116,7 +119,7 @@ describe("parseSentPrompt", () => {
   });
 
   it("keeps blank lines and paragraphs of the typed text, splitting at the earliest point that works", () => {
-    const message = expand("intro\n\nmore detail", [{ kind: "file", abs: `${CWD}/a.ts` }]);
+    const message = expand("intro\n\nmore detail", [{ kind: "file", abs: at("a.ts") }]);
     expect(parseSentPrompt(message)).toMatchObject({ typed: "intro\n\nmore detail", chips: [{ kind: "file" }] });
   });
 });

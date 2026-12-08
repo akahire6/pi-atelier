@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { displayPath, findReferences, referenceKey, referenceText, splitRange, typedReferenceKeys } from "./paths";
 
@@ -39,6 +40,9 @@ describe("paths and references", () => {
 
   it("keys typed references by absolute path and range", () => {
     const keys = typedReferenceKeys("fix @src/a.ts#L1-L3 and @./lib/", "/work/app");
-    expect(keys).toEqual(new Set([referenceKey("/work/app/src/a.ts", { start: 1, end: 3 }), "/work/app/lib"]));
+    // Resolved like any typed path: on Windows the keys carry the current drive.
+    expect(keys).toEqual(
+      new Set([referenceKey(path.resolve("/work/app/src/a.ts"), { start: 1, end: 3 }), path.resolve("/work/app/lib")]),
+    );
   });
 });

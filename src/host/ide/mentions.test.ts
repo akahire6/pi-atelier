@@ -1,9 +1,12 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { fuzzyScore, normalizeQuery, rankEntries, searchMentions } from "./mentions";
 import { FakeIde, selectionOf } from "./testing";
 import type { IdeFileEntry } from "./types";
 
-const ROOT = "/work/app";
+// A native absolute path (C:\work\app on Windows), as VS Code reports workspace files.
+const ROOT = path.resolve("/work/app");
+const at = (rel: string) => path.join(ROOT, rel);
 const FILES = [
   "src/auth.ts",
   "src/auth.test.ts",
@@ -58,8 +61,8 @@ describe("ranking files and folders", () => {
   it("puts open files first, then recent ones", () => {
     const entries = ide().entries;
     const ranked = rank("auth", entries, {
-      open: [`${ROOT}/src/util/authorize.ts`],
-      recent: [`${ROOT}/src/auth.test.ts`],
+      open: [at("src/util/authorize.ts")],
+      recent: [at("src/auth.test.ts")],
     });
     expect(ranked.slice(0, 3)).toEqual(["src/util/authorize.ts", "src/auth.test.ts", "src/auth.ts"]);
   });
@@ -67,8 +70,8 @@ describe("ranking files and folders", () => {
   it("with an empty query lists open, recent, then the shallowest entries", () => {
     const entries = ide().entries;
     const ranked = rank("", entries, {
-      open: [`${ROOT}/src/cache.ts`],
-      recent: [`${ROOT}/docs/architecture.md`],
+      open: [at("src/cache.ts")],
+      recent: [at("docs/architecture.md")],
       limit: 5,
     });
     expect(ranked).toEqual(["src/cache.ts", "docs/architecture.md", "docs/", "src/", "package.json"]);
@@ -77,7 +80,7 @@ describe("ranking files and folders", () => {
   it("offers open files the walk did not list, and folders with a trailing slash", () => {
     const ranked = rankEntries({
       query: "notes",
-      entries: [{ abs: `${ROOT}/notes`, kind: "folder" }],
+      entries: [{ abs: at("notes"), kind: "folder" }],
       open: ["/elsewhere/notes.md"],
       recent: [],
       cwd: ROOT,
@@ -98,8 +101,8 @@ describe("ranking files and folders", () => {
 describe("searchMentions", () => {
   it("offers selection, problems and terminal first when they apply", async () => {
     const fake = ide();
-    fake.selectionValue = selectionOf(`${ROOT}/src/auth.ts`, 38, ["a", "b", "c", "d", "e", "f", "g"]);
-    fake.problems = [{ abs: `${ROOT}/src/api.ts`, line: 1, column: 1, severity: "error", message: "x" }];
+    fake.selectionValue = selectionOf(at("src/auth.ts"), 38, ["a", "b", "c", "d", "e", "f", "g"]);
+    fake.problems = [{ abs: at("src/api.ts"), line: 1, column: 1, severity: "error", message: "x" }];
     fake.terminalName = "zsh";
     const items = await searchMentions(fake, { cwd: ROOT, query: "" });
     expect(items.slice(0, 3)).toEqual([
@@ -120,8 +123,8 @@ describe("searchMentions", () => {
   it("adds workspace symbols with their file and line range", async () => {
     const fake = ide();
     fake.symbolList = [
-      { name: "refreshToken", container: "AuthService", abs: `${ROOT}/src/auth.ts`, start: 10, end: 24 },
-      { name: "unrelated", abs: `${ROOT}/src/api.ts`, start: 1, end: 2 },
+      { name: "refreshToken", container: "AuthService", abs: at("src/auth.ts"), start: 10, end: 24 },
+      { name: "unrelated", abs: at("src/api.ts"), start: 1, end: 2 },
     ];
     const items = await searchMentions(fake, { cwd: ROOT, query: "refresh", limit: 5 });
     expect(items).toContainEqual({
@@ -140,7 +143,7 @@ describe("searchMentions", () => {
     const fake = ide();
     fake.symbolList = Array.from({ length: 8 }, (_, i) => ({
       name: `st${i}`,
-      abs: `${ROOT}/src/s.ts`,
+      abs: at("src/s.ts"),
       start: i + 1,
       end: i + 1,
     }));

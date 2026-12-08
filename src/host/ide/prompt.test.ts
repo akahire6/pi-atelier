@@ -1,9 +1,12 @@
+import path from "node:path";
 import type { ImageRef } from "@shared/protocol/viewmodel";
 import { describe, expect, it } from "vitest";
 import type { TrayPayload } from "./chips";
 import { expandPrompt, renderPayload } from "./prompt";
 
-const CWD = "/work/app";
+// A native absolute path (C:\work\app on Windows), as VS Code reports the session's folder.
+const CWD = path.resolve("/work/app");
+const at = (rel: string) => path.join(CWD, rel);
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
 const REF: ImageRef = { id: "img1", mime: "image/png", bytes: 70 };
 
@@ -12,7 +15,7 @@ const expand = (typed: string, payloads: TrayPayload[], budgetTokens = 8000) =>
 
 const selection = (rel: string, start: number, text: string, languageId?: string): TrayPayload => ({
   kind: "selection",
-  abs: `${CWD}/${rel}`,
+  abs: at(rel),
   range: { start, end: start + text.replace(/\n$/, "").split("\n").length - 1 },
   text,
   ...(languageId ? { languageId } : {}),
@@ -32,18 +35,18 @@ describe("expandPrompt goldens", () => {
 
   it("sends files and folders as path references, one per line", () => {
     const result = expand("look", [
-      { kind: "file", abs: `${CWD}/src/session.ts` },
-      { kind: "folder", abs: `${CWD}/src/lib` },
-      { kind: "file", abs: `${CWD}/src/a.ts`, range: { start: 3, end: 3 } },
+      { kind: "file", abs: at("src/session.ts") },
+      { kind: "folder", abs: at("src/lib") },
+      { kind: "file", abs: at("src/a.ts"), range: { start: 3, end: 3 } },
     ]);
     expect(result.message).toBe("look\n\n@src/session.ts\n@src/lib/\n@src/a.ts#L3");
   });
 
   it("does not repeat a reference the user typed", () => {
     const result = expand("fix @src/auth.ts and @src/lib/ please", [
-      { kind: "file", abs: `${CWD}/src/auth.ts` },
-      { kind: "folder", abs: `${CWD}/src/lib` },
-      { kind: "file", abs: `${CWD}/src/auth.ts`, range: { start: 1, end: 4 } },
+      { kind: "file", abs: at("src/auth.ts") },
+      { kind: "folder", abs: at("src/lib") },
+      { kind: "file", abs: at("src/auth.ts"), range: { start: 1, end: 4 } },
     ]);
     expect(result.message).toBe("fix @src/auth.ts and @src/lib/ please\n\n@src/auth.ts#L1-L4");
   });
@@ -52,11 +55,11 @@ describe("expandPrompt goldens", () => {
     const result = expand("why?", [
       {
         kind: "diagnostics",
-        abs: `${CWD}/src/auth.ts`,
+        abs: at("src/auth.ts"),
         total: 2,
         items: [
           {
-            abs: `${CWD}/src/auth.ts`,
+            abs: at("src/auth.ts"),
             line: 12,
             column: 5,
             severity: "error",
@@ -65,7 +68,7 @@ describe("expandPrompt goldens", () => {
             code: "2322",
           },
           {
-            abs: `${CWD}/src/auth.ts`,
+            abs: at("src/auth.ts"),
             line: 30,
             column: 1,
             severity: "warning",
@@ -90,7 +93,7 @@ describe("expandPrompt goldens", () => {
         total: 3,
         items: [
           {
-            abs: `${CWD}/src/a.ts`,
+            abs: at("src/a.ts"),
             line: 1,
             column: 1,
             severity: "error",
@@ -98,7 +101,7 @@ describe("expandPrompt goldens", () => {
             source: "eslint",
             code: "no-undef",
           },
-          { abs: `${CWD}/src/b.ts`, line: 7, column: 2, severity: "warning", message: "Unused." },
+          { abs: at("src/b.ts"), line: 7, column: 2, severity: "warning", message: "Unused." },
         ],
       },
     ]);
@@ -128,17 +131,17 @@ describe("expandPrompt goldens", () => {
   it("expands a mix in tray order, keeping typed mentions as they are", () => {
     const result = expand("Why does @src/auth.ts fail? See @src/api.ts#L5-L9 too.", [
       selection("src/auth.ts", 2, "line2\nline3", "typescript"),
-      { kind: "file", abs: `${CWD}/src/auth.ts` },
-      { kind: "file", abs: `${CWD}/src/api.ts`, range: { start: 5, end: 9 } },
-      { kind: "folder", abs: `${CWD}/src/lib` },
-      { kind: "file", abs: `${CWD}/README.md` },
+      { kind: "file", abs: at("src/auth.ts") },
+      { kind: "file", abs: at("src/api.ts"), range: { start: 5, end: 9 } },
+      { kind: "folder", abs: at("src/lib") },
+      { kind: "file", abs: at("README.md") },
       {
         kind: "diagnostics",
-        abs: `${CWD}/src/auth.ts`,
+        abs: at("src/auth.ts"),
         total: 1,
         items: [
           {
-            abs: `${CWD}/src/auth.ts`,
+            abs: at("src/auth.ts"),
             line: 3,
             column: 1,
             severity: "error",
@@ -211,7 +214,7 @@ describe("expandPrompt goldens", () => {
 
   it("uses a longer fence when the content has backticks, and quotes paths with spaces", () => {
     const result = expand("t", [
-      { kind: "selection", abs: `${CWD}/my dir/a.md`, range: { start: 1, end: 1 }, text: "use ```js``` here" },
+      { kind: "selection", abs: at("my dir/a.md"), range: { start: 1, end: 1 }, text: "use ```js``` here" },
       { kind: "file", abs: "/elsewhere/x.ts" },
     ]);
     expect(result.message).toBe('t\n\n@"my dir/a.md"#L1\n````\nuse ```js``` here\n````\n\n@/elsewhere/x.ts');

@@ -271,7 +271,9 @@ describe("hidden characters in a shell command (2026-12-03 audit A-1, C-1)", () 
 });
 
 describe("recursive searches that reach a secret (2026-12-03 audit A-7)", () => {
-  it("ask, and the card says the search reaches secret files", async () => {
+  // The harness's session folder is the POSIX path /work/app, which the policy cannot relate to a Windows temp folder
+  // (C:\...): this one needs real files, so it runs on POSIX only.
+  it.skipIf(process.platform === "win32")("ask, and the card says the search reaches secret files", async () => {
     const fs = await import("node:fs");
     const os = await import("node:os");
     const path = await import("node:path");
