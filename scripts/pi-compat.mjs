@@ -7,9 +7,10 @@
 //   npm run test:pi-compat -- 1.2.0 1.5.0 latest    these versions (exact versions, ranges or dist-tags)
 //   npm run test:pi-compat -- latest -- test/e2e/bridge.test.ts    arguments after a second `--` go to Vitest
 //
-// Versions other than the pinned one are installed once into `.cache/pi-<version>/` (gitignored) with npm; the
-// user's global Pi and ~/.pi/agent are never touched. Each run sets PIA_TEST_PI_BIN, which test/mocks/pi-harness.ts
-// and scripts/integration-setup.mjs honor, so the same variable also runs a single suite by hand:
+// Versions other than the pinned one are installed once into `.cache/pi-<version>/` (gitignored) with npm, without
+// install scripts; the user's global Pi and ~/.pi/agent are never touched. Each run sets PIA_TEST_PI_BIN, which
+// test/mocks/pi-harness.ts and scripts/integration-setup.mjs honor, so the same variable also runs a single suite by
+// hand:
 //
 //   PIA_TEST_PI_BIN=.cache/pi-1.7.0/node_modules/.bin/pi npm run test:e2e
 //   PIA_TEST_PI_BIN=.cache/pi-1.7.0/node_modules/.bin/pi npm run test:integration
@@ -102,9 +103,11 @@ function cached(version, install) {
       path.join(prefix, "package.json"),
       `${JSON.stringify({ name: `pi-compat-${version}`, private: true, dependencies: { [PI_PACKAGE]: version } }, null, 2)}\n`,
     );
-    const result = npm(["install", "--prefix", prefix, "--no-audit", "--no-fund", "--loglevel=error"], {
-      stdio: "inherit",
-    });
+    // No install scripts, like the README's `npm install -g --ignore-scripts`: an unlocked tree must not run code here.
+    const result = npm(
+      ["install", "--prefix", prefix, "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"],
+      { stdio: "inherit" },
+    );
     if (result.status !== 0 || installed() !== version) throw new Error(`npm could not install Pi ${version}`);
   }
   return { version, bin, source: path.relative(REPO_ROOT, prefix) };

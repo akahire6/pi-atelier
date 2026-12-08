@@ -30,27 +30,35 @@ jobs:
         with:
           persist-credentials: false
 
+      # No npm cache: this job installs unlocked Pi releases, which must not share a cache with other workflows.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-          cache: npm
 
       - run: npm ci
 
       - name: Build
         run: npm run build
 
-      # Installs each version into .cache/pi-<version>/ and runs test/e2e once per version.
+      # Installs each version into .cache/pi-<version>/ (npm install --ignore-scripts, as the README tells users) and
+      # runs test/e2e once per version.
       - name: End-to-end suite per Pi version
         env:
           PIA_PI_COMPAT_VERSIONS: ${{ inputs.versions || 'pinned latest' }}
         run: npm run test:pi-compat -- --no-build
 
-      # `--list` does not install: the step above already put the latest Pi into .cache/.
+      # `--list` does not install: the step above already put the latest Pi into .cache/. A manual run without
+      # `latest` among its versions installed no latest Pi, so there is nothing to run here.
       - name: Integration tests against the latest Pi
         if: success() || failure()
         shell: bash
+        env:
+          PIA_PI_COMPAT_VERSIONS: ${{ inputs.versions || 'pinned latest' }}
         run: |
+          if ! tr ', \t' '\n\n\n' <<< "$PIA_PI_COMPAT_VERSIONS" | grep -qx latest; then
+            echo "The Pi versions ($PIA_PI_COMPAT_VERSIONS) do not include latest: nothing to run."
+            exit 0
+          fi
           PIA_TEST_PI_BIN="$(node scripts/pi-compat.mjs --list latest | cut -f3)"
           test -n "$PIA_TEST_PI_BIN"
           echo "Pi under test: $PIA_TEST_PI_BIN"
