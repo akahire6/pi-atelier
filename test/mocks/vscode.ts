@@ -32,6 +32,12 @@ export class Disposable {
 export const Uri = {
   file: (fsPath: string) => ({ scheme: "file", fsPath, path: fsPath, toString: () => `file://${fsPath}` }),
   parse: (value: string) => ({ scheme: value.split(":")[0] ?? "", path: value, fsPath: value, toString: () => value }),
+  from: (parts: { scheme: string; path?: string }) => ({
+    scheme: parts.scheme,
+    path: parts.path ?? "",
+    fsPath: parts.path ?? "",
+    toString: () => `${parts.scheme}:${parts.path ?? ""}`,
+  }),
 };
 
 export const l10n = {
