@@ -609,6 +609,11 @@ or the batch ends.
 - Nothing is written into Pi's session file. Types are in `src/shared/checkpoint.ts`.
 - Not tracked: files over 5 MB, binary files. Default budget 200 MB and 30 days. Garbage-collect records
   whose session file no longer exists.
+- **Checked when the call ends**: the file must hold what the approved call writes (the proposal, or the user's
+  version of it, 6.4). Anything else means the file changed between the approval and the execution (the user saved
+  it while a later gate of the batch waited, or an earlier call of the batch to the same file failed). The saved
+  content is then not what the call replaced, so the change is recorded as `untracked` for that file: a rewind
+  leaves it alone and says that it may be incomplete, instead of dropping the other change without asking.
 
 ### 7.2 Joining to the session tree
 

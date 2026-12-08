@@ -105,6 +105,8 @@ export class SessionHistory {
   /** The session has (or may have) sibling branches: keep the branch pagers of new rows up to date. */
   private branchy = false;
   private readonly openDiffs = new Map<ApprovalId, { key: string; rev: number }>();
+  /** The user's version of a proposal being allowed right now, by tool call: its checkpoint expects that text. */
+  private readonly allowing = new Map<ToolCallId, { rev: number; content: string }>();
   private readonly unsubscribe: Unsubscribe | undefined;
   private refreshTimer: unknown;
   private disposed = false;
@@ -168,7 +170,9 @@ export class SessionHistory {
       return undefined;
     }
     // Stop or an abort while the file is being saved: the allow is never delivered, so nothing may be kept.
-    return recorder.beforeAllow(request, () => gate.pending);
+    const edited = this.allowing.get(request.toolCallId);
+    const content = edited !== undefined && edited.rev === request.rev ? edited.content : undefined;
+    return recorder.beforeAllow(request, () => gate.pending, content !== undefined ? { content } : {});
   }
 
   onPiEvent(event: { type: string }): void {
@@ -729,6 +733,27 @@ export class SessionHistory {
     return refreshed;
   }
 
+  /**
+   * Allows a pending approval. With `content` (the user's version of the proposal), the checkpoint taken before the
+   * allow expects that text in the file after the call, not the agent's proposal.
+   */
+  private allow(
+    id: ApprovalId,
+    decision: "allow" | "allowRule",
+    options: Parameters<Approvals["resolve"]>[2],
+  ): ResolveResult {
+    const gate = this.host.approvals.pendingGate(id);
+    const toolCallId = gate?.request.toolCallId;
+    if (toolCallId !== undefined && options.content !== undefined) {
+      this.allowing.set(toolCallId, { rev: gate?.request.rev ?? 0, content: options.content });
+    }
+    try {
+      return this.host.approvals.resolve(id, decision, options);
+    } finally {
+      if (toolCallId !== undefined) this.allowing.delete(toolCallId);
+    }
+  }
+
   /** Accept / Reject in the diff editor: the same approval the dock shows. */
   private decideFromEditor(id: ApprovalId, rev: number, decision: DiffDecision): void {
     const vm: ApprovalVM | undefined = this.host.approvals.pendingVM(id);
@@ -737,7 +762,7 @@ export class SessionHistory {
       return;
     }
     const result: ResolveResult = decision.accept
-      ? this.host.approvals.resolve(id, "allow", decision.content !== undefined ? { content: decision.content } : {})
+      ? this.allow(id, "allow", decision.content !== undefined ? { content: decision.content } : {})
       : this.host.approvals.resolve(id, "deny", {});
     if (!result.ok) this.host.deps.logger.warn(`resolving ${id} from the diff editor failed: ${result.error.message}`);
   }

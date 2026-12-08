@@ -282,3 +282,75 @@ describe("CheckpointRecorder: only calls that really ran are recorded (F1)", () 
     });
   });
 });
+
+describe("CheckpointRecorder: a file changed between the approval and the execution", () => {
+  const gate = (id: string, file: string, before: string | null, after: string) => ({
+    toolCallId: id,
+    tool: "edit",
+    input: {},
+    preview: preview(file, before, after),
+  });
+
+  it("records the call as untracked when the user saved the file before it ran", async () => {
+    const file = path.join(work, "a.txt");
+    fs.writeFileSync(file, "line1\nline2\n");
+    await recorder.beforeAllow(gate("t1", file, "line1\nline2\n", "line1\nAGENT\n"));
+    fs.writeFileSync(file, "USER\nline2\n"); // the user saves while the next gate of the batch waits
+    fs.writeFileSync(file, "USER\nAGENT\n"); // Pi applies the edit on top of it
+    recorder.onEvent(end("t1", "edit"));
+    expect(await records()).toEqual([
+      {
+        seq: 0,
+        ts: 1_000,
+        sessionId: "s1",
+        toolCallId: "t1",
+        kind: "untracked",
+        cause: "tool",
+        tool: "edit",
+        path: journalPath(file),
+      },
+    ]);
+  });
+
+  it("records the second of two edits to one file as untracked when the first failed", async () => {
+    const file = path.join(work, "b.txt");
+    fs.writeFileSync(file, "a\nb\n");
+    // The second preview starts from the first call's result (the bridge's overlay).
+    await recorder.beforeAllow(gate("t1", file, "a\nb\n", "A\nb\n"));
+    await recorder.beforeAllow(gate("t2", file, "A\nb\n", "A\nB\n"));
+    recorder.onEvent(end("t1", "edit", true)); // failed: the file still holds "a\nb\n"
+    fs.writeFileSync(file, "a\nB\n"); // the second edit still applies
+    recorder.onEvent(end("t2", "edit"));
+    const list = await records();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ kind: "untracked", toolCallId: "t2", path: journalPath(file) });
+  });
+
+  it("expects the user's version when the allow carried one", async () => {
+    const bom = String.fromCharCode(0xfeff);
+    const file = path.join(work, "c.txt");
+    const before = `${bom}one\r\ntwo\r\n`;
+    fs.writeFileSync(file, before);
+    // The editor shows the text without the byte order mark and gives it back as typed.
+    await recorder.beforeAllow(gate("t1", file, before, `${bom}ONE\r\ntwo\r\n`), undefined, { content: "mine\ntwo\n" });
+    fs.writeFileSync(file, `${bom}mine\r\ntwo\r\n`); // what Pi's edit tool writes for one whole-text replacement
+    recorder.onEvent(end("t1", "edit"));
+    const written = path.join(work, "d.txt");
+    await recorder.beforeAllow(
+      { toolCallId: "w1", tool: "write", input: {}, preview: preview(written, null, "agent") },
+      undefined,
+      { content: "user" },
+    );
+    fs.writeFileSync(written, "user");
+    recorder.onEvent(end("w1", "write"));
+    const list = await records();
+    expect(list.map((r) => [r.kind, r.toolCallId])).toEqual([
+      ["edit", "t1"],
+      ["write", "w1"],
+    ]);
+    expect(list[0]).toMatchObject({
+      pre: sha256(Buffer.from(before)),
+      postHash: sha256(Buffer.from(`${bom}mine\r\ntwo\r\n`)),
+    });
+  });
+});

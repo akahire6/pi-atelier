@@ -3,6 +3,9 @@
 //   beforeAllow(gate)   an edit / write is about to be allowed: store the content it will replace as a blob.
 //                       The host answers `allow` only after this resolves, so the snapshot always precedes the write.
 //   tool_execution_end  the call really ran: hash (and store) what the file holds now, and append the journal record.
+//                       When the file does not hold what the approved call writes, someone else changed it between
+//                       the approval and the execution (the user, or an earlier call of the batch that failed): the
+//                       saved content is then not what the call replaced, and the change is recorded as untracked.
 //   bash tool, `!cmd`   an `untracked` marker: shell commands can change files we cannot restore. One marker per
 //                       user turn is enough, since rewinds start at user messages.
 //
@@ -50,7 +53,10 @@ type Pending =
       path: string;
       pre: BlobHash | null;
       ts: number;
-      /** Hash of what the call writes, when the preview had it (checks calls that failed after running). */
+      /**
+       * Hash of what the call writes, when the preview had it (or the user's version, when the user changed the
+       * proposal). A finished call whose file holds anything else is not recorded as a change.
+       */
       afterHash?: BlobHash;
       /** Folders the write creates for a new file (journal paths). */
       createdDirs?: string[];
@@ -59,6 +65,35 @@ type Pending =
 
 /** How a call ended, from its `tool_execution_end`. */
 type Outcome = "succeeded" | "failedAfterRunning";
+
+/** Text with a byte order mark at its start (built from its code: no invisible character in the source). */
+const BOM = String.fromCharCode(0xfeff);
+
+/**
+ * What the approved call writes: the proposal, or the user's own version of it. The bridge sends the user's version
+ * as `content` for a write, and as one replacement of the whole text for an edit, which Pi's edit tool applies the
+ * way it applies every edit: line endings as the file has them, its byte order mark kept.
+ */
+function writtenText(
+  tool: "edit" | "write",
+  preview: { before?: string | null; after?: string },
+  content: string | undefined,
+): string | undefined {
+  if (content === undefined) return typeof preview.after === "string" ? preview.after : undefined;
+  if (tool === "write") return content;
+  if (typeof preview.before !== "string") return undefined;
+  const bom = preview.before.startsWith(BOM) ? BOM : "";
+  const text = bom === "" ? preview.before : preview.before.slice(1);
+  const lf = content.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  return bom + (lineEnding(text) === "\r\n" ? lf.replace(/\n/g, "\r\n") : lf);
+}
+
+/** The line ending Pi's edit tool keeps for a file: the one its first line break uses. */
+function lineEnding(text: string): "\n" | "\r\n" {
+  const lf = text.indexOf("\n");
+  const crlf = text.indexOf("\r\n");
+  return lf !== -1 && crlf !== -1 && crlf < lf ? "\r\n" : "\n";
+}
 
 export class CheckpointRecorder {
   private readonly pending = new Map<ToolCallId, Pending>();
@@ -95,6 +130,8 @@ export class CheckpointRecorder {
   async beforeAllow(
     gate: Pick<GateRequest, "toolCallId" | "tool" | "input" | "preview">,
     live?: () => boolean,
+    /** `content`: the user's own version of the proposal, which the allow carries (core.md §6.4). */
+    options: { content?: string } = {},
   ): Promise<void> {
     this.pending.delete(gate.toolCallId);
     if (gate.tool !== "edit" && gate.tool !== "write") return;
@@ -104,7 +141,7 @@ export class CheckpointRecorder {
     const ts = this.deps.now();
     let entry: Pending;
     try {
-      entry = await this.snapshotBefore(gate, gate.tool, sessionId, ts);
+      entry = await this.snapshotBefore(gate, gate.tool, sessionId, ts, options.content);
     } catch (error) {
       this.deps.logger.warn(`could not save ${gate.preview?.path ?? gate.tool} before the change`, error);
       const path = gate.preview?.path;
@@ -146,6 +183,7 @@ export class CheckpointRecorder {
     tool: "edit" | "write",
     sessionId: string,
     ts: number,
+    content: string | undefined,
   ): Promise<Pending> {
     const preview = gate.preview;
     if (!preview) {
@@ -153,10 +191,8 @@ export class CheckpointRecorder {
       return { kind: "untracked", tool, sessionId, cause: "tool", ts };
     }
     const path = journalPath(preview.path);
-    const after =
-      typeof preview.after === "string" && preview.omitted === undefined
-        ? { afterHash: sha256(Buffer.from(preview.after, "utf8")) }
-        : {};
+    const written = preview.omitted === undefined ? writtenText(tool, preview, content) : undefined;
+    const after = written === undefined ? {} : { afterHash: sha256(Buffer.from(written, "utf8")) };
     if (preview.beforeHash === HASH_ABSENT) {
       const created = (await missingParents(this.deps.fs, preview.path)).map(journalPath);
       return {
@@ -263,7 +299,12 @@ export class CheckpointRecorder {
       // A call that failed after running (for example aborted right after writing) counts only when the file holds
       // exactly what it was going to write; any other content may be someone else's.
       if (outcome === "failedAfterRunning" && (post === undefined || post !== pending.afterHash)) return;
-      if (post === undefined) {
+      // The call ran, but the file holds something else than what was approved: it changed between the approval
+      // (when `pre` was saved) and the execution. The user may have saved it meanwhile, or an earlier call of the
+      // batch to the same file failed, so `pre` is a state the call did not start from. Rewinding to it would drop
+      // that other change without asking: the change is recorded as one that cannot be undone.
+      const unexpected = post !== undefined && pending.afterHash !== undefined && post !== pending.afterHash;
+      if (post === undefined || unexpected) {
         await this.append({
           kind: "untracked",
           cause: "tool",
