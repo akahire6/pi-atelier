@@ -607,6 +607,9 @@ or the batch ends.
   - `journal.jsonl`, append-only, one record per write:
     `{ seq, ts, sessionId, toolCallId, path, pre: <hash | "absent">, postHash, userEntryId? }`
 - Nothing is written into Pi's session file. Types are in `src/shared/checkpoint.ts`.
+- Several VS Code windows can open one folder and share its store. Appends and garbage collection hold a lock file
+  (`journal.lock`, taken over when its holder stops refreshing it), so no two records get the same `seq` and a
+  collection never rewrites the journal over a record another window just appended.
 - Not tracked: files over 5 MB, binary files. Default budget 200 MB and 30 days. Garbage-collect records
   whose session file no longer exists.
 - **Checked when the call ends**: the file must hold what the approved call writes (the proposal, or the user's

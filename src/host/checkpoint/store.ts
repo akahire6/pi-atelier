@@ -1,5 +1,6 @@
 // The checkpoint store of one working directory: blobs plus the journal, with an in-memory copy of the records.
-// Appends and garbage collection are serialized; reads pick up what other chats and windows appended.
+// Appends and garbage collection are serialized within the window, and run under a lock file shared with the other
+// windows on the same folder (./lock); reads pick up what other chats and windows appended.
 
 import path from "node:path";
 import {
@@ -16,6 +17,10 @@ import type { CheckpointStore, Logger, Unsubscribe } from "../ports";
 import { BlobStore } from "./blobs";
 import { makePrivate } from "./files";
 import { JournalFile } from "./journal";
+import { type FileLockOptions, withFileLock } from "./lock";
+
+/** The lock file next to the journal. */
+const LOCK_FILE = "journal.lock";
 
 /** Blobs younger than this are never collected: a chat may have saved one for a record it has not written yet. */
 const BLOB_GRACE_MS = 60 * 60 * 1000;
@@ -25,6 +30,8 @@ export interface StoreOptions {
   dir: string;
   logger: Logger;
   now?(): number;
+  /** Timings of the lock shared with other windows (tests). */
+  lock?: FileLockOptions;
 }
 
 export interface GcResult {
@@ -42,9 +49,14 @@ export class DiskCheckpointStore implements CheckpointStore {
   private records_: JournalRecord[] = [];
   private chain: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<() => void>();
+  private readonly lockOptions: FileLockOptions;
 
   constructor(options: StoreOptions) {
     this.dir = options.dir;
+    this.lockOptions = {
+      ...options.lock,
+      onTimeout: () => options.logger.warn("the checkpoint journal stayed locked by another window; going ahead"),
+    };
     this.blobs = new BlobStore(options.dir);
     this.journal = new JournalFile(path.join(options.dir, CHECKPOINT_LAYOUT.journalFile));
     this.logger = options.logger;
@@ -66,6 +78,11 @@ export class DiskCheckpointStore implements CheckpointStore {
     const run = this.chain.then(task, task);
     this.chain = run.catch(() => {});
     return run;
+  }
+
+  /** Like `serial`, and holding the lock other windows on this folder respect. */
+  private exclusive<T>(task: () => Promise<T>): Promise<T> {
+    return this.serial(() => withFileLock(path.join(this.dir, LOCK_FILE), task, this.lockOptions));
   }
 
   cachedRecords(): readonly JournalRecord[] {
@@ -105,7 +122,7 @@ export class DiskCheckpointStore implements CheckpointStore {
   }
 
   append(build: (startSeq: number) => JournalRecord[]): Promise<JournalRecord[]> {
-    return this.serial(async () => {
+    return this.exclusive(async () => {
       await this.refresh();
       const records = build(nextSeq(this.records_));
       for (const record of records) {
@@ -139,7 +156,7 @@ export class DiskCheckpointStore implements CheckpointStore {
    * can still be shown as diffs.
    */
   gc(options: Omit<GcOptions, "now" | "blobSizes"> = {}): Promise<GcResult> {
-    return this.serial(async () => {
+    return this.exclusive(async () => {
       await this.refresh();
       const now = this.now();
       const stored = await this.blobs.list(now);
