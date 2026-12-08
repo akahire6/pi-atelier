@@ -3,17 +3,21 @@
 #   verify               the tag is on main and matches package.json; generated files, notices, bundled-package
 #                        advisories, type check, lint, unit and end-to-end tests
 #   package              in a fresh job that runs only the build: package the VSIX once, check it, record its SHA-256
+#   attest               a signed build provenance attestation for the VSIX (Sigstore, `gh attestation verify`)
 #   publish-marketplace  the same VSIX to the Visual Studio Marketplace (Trusted Publishing, OIDC; no token stored)
 #   publish-open-vsx     the same VSIX to Open VSX (token in the OVSX_PAT secret of the open-vsx environment)
-#   github-release       a GitHub Release with the VSIX, its checksum and the CHANGELOG section
+#   github-release       a GitHub Release with the VSIX, its checksum and the CHANGELOG section, created in one step
 #
 # The two registries are off for now (maintainer's decision, 2026-12-08): each publish job runs only when its
 # repository variable is "true" (PUBLISH_MARKETPLACE, PUBLISH_OPEN_VSX; Settings › Secrets and variables › Actions ›
 # Variables). The GitHub Release is made either way, but not when an enabled publish job failed or was cancelled.
 #
+# Releases are immutable (Settings › General › Releases): the release is created with its assets and notes at once
+# and never changed afterwards. A re-run finds the release and succeeds only if it holds this very VSIX.
+#
 # Odd minor versions (0.1.x, 0.3.x, …) are pre-releases: packaged with --pre-release, which both registries read
-# from the VSIX, and marked as a pre-release on GitHub. Re-running failed jobs is safe: they reuse this run's VSIX,
-# and both publish steps skip a version that is already there.
+# from the VSIX, and marked as a pre-release on GitHub. Re-run failed jobs only ("Re-run failed jobs"): they reuse
+# this run's VSIX. Both publish steps skip a version that is already there.
 #
 # Values from step and job outputs reach `run:` scripts through `env:`, never by expanding `${{ }}` inside a script.
 name: Release
@@ -159,9 +163,34 @@ jobs:
             ${{ needs.verify.outputs.vsix }}.sha256
           if-no-files-found: error
 
+  # Signed SLSA build provenance for the VSIX, stored with GitHub's attestations: anyone can check that a VSIX was
+  # built by this workflow from this repository and tag (`gh attestation verify <vsix> -R <owner>/<repo>`).
+  attest:
+    name: Build provenance
+    needs: [verify, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-vsix
+
+      - name: Verify checksum
+        env:
+          VSIX: ${{ needs.verify.outputs.vsix }}
+        run: sha256sum --check "$VSIX.sha256"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ needs.verify.outputs.vsix }}
+
   publish-marketplace:
     name: Publish to the Visual Studio Marketplace
-    needs: [verify, package]
+    needs: [verify, package, attest]
     if: vars.PUBLISH_MARKETPLACE == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -205,7 +234,7 @@ jobs:
 
   publish-open-vsx:
     name: Publish to Open VSX
-    needs: [verify, package]
+    needs: [verify, package, attest]
     if: vars.PUBLISH_OPEN_VSX == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -242,12 +271,13 @@ jobs:
 
   github-release:
     name: GitHub Release
-    needs: [verify, package, publish-marketplace, publish-open-vsx]
+    needs: [verify, package, attest, publish-marketplace, publish-open-vsx]
     # A publish job that is turned off is "skipped" and does not hold the release back; one that failed or was
     # cancelled does, and so does a cancelled run.
     if: >-
       ${{ !cancelled()
       && needs.package.result == 'success'
+      && needs.attest.result == 'success'
       && contains(fromJSON('["success", "skipped"]'), needs.publish-marketplace.result)
       && contains(fromJSON('["success", "skipped"]'), needs.publish-open-vsx.result) }}
     runs-on: ubuntu-latest
@@ -279,6 +309,20 @@ jobs:
           OPEN_VSX: ${{ needs.publish-open-vsx.result }}
         run: |
           sha256sum --check "$VSIX.sha256"
+          digest="sha256:$(cut -d' ' -f1 "$VSIX.sha256")"
+
+          # A release is created once and never changed (immutable releases). If this tag already has one (a re-run),
+          # it must hold this very VSIX; a different one means another build, which must not replace the published one.
+          if release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" 2> /dev/null)"; then
+            have="$(jq -r --arg name "$VSIX" '.assets[] | select(.name == $name) | .digest' <<< "$release")"
+            if [ "$have" = "$digest" ]; then
+              echo "Release $GITHUB_REF_NAME already exists with this VSIX ($digest); nothing to do."
+              exit 0
+            fi
+            echo "::error::Release $GITHUB_REF_NAME already exists, and its $VSIX (${have:-missing}) is not this run's ($digest). Releases are not changed after publishing: release a new version."
+            exit 1
+          fi
+
           # The CHANGELOG section, with relative links and images pointing at this tag's files.
           node scripts/release-notes.mjs "$VERSION" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" > notes.md
           {
@@ -293,13 +337,13 @@ jobs:
               echo "Install it with \`code --install-extension $VSIX\` (or Extensions › … › Install from VSIX…)."
             fi
             echo
-            echo "SHA-256: \`$(cut -d' ' -f1 "$VSIX.sha256")\`"
+            echo "SHA-256: \`${digest#sha256:}\`"
+            echo
+            echo "Check the download before installing it: \`sha256sum --check $VSIX.sha256\` compares it with the checksum,"
+            echo "and \`gh attestation verify $VSIX -R $GITHUB_REPOSITORY\` checks that this repository's release workflow built it."
           } >> notes.md
 
           flags=(--verify-tag --title "Pi Atelier $VERSION" --notes-file notes.md)
           if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$VSIX" "$VSIX.sha256" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" "${flags[@]}" "$VSIX" "$VSIX.sha256"
-          fi
+          # Assets and notes in one call: gh creates a draft, uploads both files, then publishes it.
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" "$VSIX" "$VSIX.sha256"

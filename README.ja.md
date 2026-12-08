@@ -166,9 +166,20 @@ Pi Atelier は Pi を RPC モードで起動し、標準入出力で通信しま
 
 2. **Pi Atelier** を `.vsix` ファイルからインストールします。Visual Studio Marketplace と Open VSX では公開して
    いません。
-   - [GitHub のリリース](../../releases)から `pi-atelier-<バージョン>.vsix` とその SHA-256 チェックサムを
-     ダウンロードし、`code --install-extension pi-atelier-<バージョン>.vsix` を実行します(拡張機能ビューの
-     `…` › **VSIX からのインストール…** でも可)。
+   - [GitHub のリリース](../../releases)から `pi-atelier-<バージョン>.vsix` と
+     `pi-atelier-<バージョン>.vsix.sha256` をダウンロードし、確かめます。
+
+     ```sh
+     sha256sum --check pi-atelier-<バージョン>.vsix.sha256   # macOS: shasum -a 256 --check …
+     gh attestation verify pi-atelier-<バージョン>.vsix -R akahire6/pi-atelier
+     ```
+
+     チェックサムでダウンロードの破損が分かります。アテステーションは [GitHub CLI](https://cli.github.com) で確かめ、
+     このリポジトリのリリース ワークフローがリリースのタグからビルドしたファイルであることを示します(0.1.1 以降の
+     リリース)。Windows では `(Get-FileHash pi-atelier-<バージョン>.vsix).Hash` と `.sha256` ファイルの値を比べます。
+
+     そのうえで `code --install-extension pi-atelier-<バージョン>.vsix` を実行します(拡張機能ビューの `…` ›
+     **VSIX からのインストール…** でも可)。
    - 最初のリリースの前や、最新の `main` を使いたい場合は、このリポジトリを clone してビルドします。
      `npm ci && npm run package` で `pi-atelier-<バージョン>.vsix` ができます。
 

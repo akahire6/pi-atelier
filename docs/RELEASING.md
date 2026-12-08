@@ -1,8 +1,8 @@
 # Releasing Pi Atelier
 
-A release is one VSIX, built once by `.github/workflows/release.yml` when a tag `v<version>` is pushed, and attached
-to a GitHub Release together with its SHA-256 checksum. The workflow can also publish the same VSIX unchanged to the
-Visual Studio Marketplace and Open VSX.
+A release is one VSIX, built once by `.github/workflows/release.yml` when a tag `v<version>` is pushed, attested with
+signed build provenance, and attached to a GitHub Release together with its SHA-256 checksum. The workflow can also
+publish the same VSIX unchanged to the Visual Studio Marketplace and Open VSX.
 
 > **For now, Pi Atelier is released on GitHub only** (maintainer's decision, 2026-12-08). The two publish jobs run
 > only when the repository variables `PUBLISH_MARKETPLACE` and `PUBLISH_OPEN_VSX` are `true` (Settings › Secrets and
@@ -12,9 +12,10 @@ Visual Studio Marketplace and Open VSX.
 ```
 tag v0.1.0 ─► verify: tag on main, version x.y.z, generated files, notices:audit, verify, e2e
   └─► package (fresh runner, build only): package once → check:vsix → sha256
-        ├─► publish-marketplace  vsce publish --oidc --packagePath <vsix>   (environment: marketplace)
-        ├─► publish-open-vsx     ovsx publish <vsix>, token from $OVSX_PAT  (environment: open-vsx)
-        └─► github-release       VSIX + .sha256 + the CHANGELOG section
+        └─► attest: build provenance for the VSIX (Sigstore)
+              ├─► publish-marketplace  vsce publish --oidc --packagePath <vsix>   (environment: marketplace)
+              ├─► publish-open-vsx     ovsx publish <vsix>, token from $OVSX_PAT  (environment: open-vsx)
+              └─► github-release       VSIX + .sha256 + the CHANGELOG section, created in one step
 ```
 
 `github-release` waits for both publish jobs and runs when each of them succeeded or was skipped (turned off); a
@@ -29,7 +30,8 @@ repository (`akahire6/pi-atelier`) and the copyright holder (`akahire6`) are set
 first release that reaches a registry.
 
 The publisher is named nowhere else. Besides `package.json`, the repository is named only in the reporting links of
-`SECURITY.md` and the maintainer link of the READMEs:
+`SECURITY.md` and `.github/ISSUE_TEMPLATE/config.yml`, and in the READMEs' CI badge, maintainer link and
+`gh attestation verify` command:
 
 - `vsce` derives the Marketplace's Repository, Issues (`bugs`) and Homepage links from `repository`, so
   `package.json` has no `bugs` or `homepage` field.
@@ -86,9 +88,21 @@ Tokens expire: renew `OVSX_PAT` before a release if needed.
 
 ### GitHub
 
-- The `github-release` job needs `contents: write`. If your organization limits the `GITHUB_TOKEN`, allow it for
-  this repository (Settings › Actions › General › Workflow permissions).
-- Protect the `v*` tags (Settings › Rules) so that only maintainers can start a release.
+These are repository settings; the workflow cannot check them, so check them before a release.
+
+- The `github-release` job needs `contents: write`, and `attest` needs `id-token: write` and `attestations: write`
+  (both declared in the workflow). If your organization limits the `GITHUB_TOKEN`, allow them for this repository
+  (Settings › Actions › General › Workflow permissions).
+- **Immutable releases** (Settings › General › Releases): once published, a release's assets and tag cannot change,
+  and GitHub adds a release attestation. The workflow creates each release in one step (`gh release create` with the
+  VSIX, the checksum and the notes) and never edits it afterwards.
+- **Rulesets** (Settings › Rules › Rulesets), so that no tag moves under a published release and `main` stays
+  intact: `main` cannot be deleted or force-pushed; `v*` tags cannot be updated or deleted (no bypass); only
+  maintainers can create `v*` tags; and the CI checks are required on `main`. The release workflow itself refuses a
+  tag whose commit is not on `main`.
+- **Environments before variables.** Create the `marketplace` and `open-vsx` environments (section 2, with
+  deployment tags limited to `v*` and required reviewers) *before* setting `PUBLISH_MARKETPLACE` or `PUBLISH_OPEN_VSX`
+  to `true`: a job that names an environment that does not exist creates it, without any protection.
 
 ## 3. Versions and pre-releases
 
@@ -127,8 +141,19 @@ Tokens expire: renew `OVSX_PAT` before a release if needed.
 7. Commit and push to `main`. The screenshots must be on the default branch before the release (see below).
 8. Tag and push: `git tag v<x.y.z> && git push origin v<x.y.z>`.
 9. Watch the **Release** workflow and approve the environment deployments if reviewers are required.
-10. Check the result: the GitHub Release with the VSIX and `.vsix.sha256`. With the registries turned on, also the
-    version on both registries, and that the Open VSX copy has the same checksum:
+10. Check the result: the GitHub Release with the VSIX and `.vsix.sha256`, marked immutable, and that the VSIX
+    downloaded from it passes the same checks users run (README, "Install"):
+
+    ```sh
+    gh release download v<x.y.z> -R akahire6/pi-atelier
+    sha256sum --check pi-atelier-<x.y.z>.vsix.sha256
+    gh attestation verify pi-atelier-<x.y.z>.vsix -R akahire6/pi-atelier
+    gh release verify-asset v<x.y.z> pi-atelier-<x.y.z>.vsix -R akahire6/pi-atelier   # the immutable release
+    npm run check:vsix -- pi-atelier-<x.y.z>.vsix
+    ```
+
+    With the registries turned on, also the version on both registries, and that the Open VSX copy has the same
+    checksum:
 
     ```sh
     npx ovsx get <publisher>.pi-atelier --versionRange <x.y.z> -o openvsx.vsix
@@ -137,8 +162,15 @@ Tokens expire: renew `OVSX_PAT` before a release if needed.
 
 ### If a job fails
 
-- **Re-run the failed jobs.** Both publish steps use `--skip-duplicate`, so a registry that already has the version
-  is skipped, and the GitHub Release step uploads with `--clobber` when the release exists.
+- **Re-run the failed jobs** ("Re-run failed jobs", not "Re-run all jobs"). The re-run reuses this run's VSIX and
+  its checksum. Both publish steps use `--skip-duplicate`, so a registry that already has the version
+  is skipped, and the GitHub Release step finds an existing release and succeeds when it holds this very VSIX (same
+  SHA-256 digest).
+- "Re-run all jobs" packages again, and a new VSIX differs from the first one (the zip records the build time). The
+  GitHub Release step then fails instead of replacing the published VSIX: a release is never changed. Fix forward
+  with a new patch version.
+- If a run stopped while it was creating the release, GitHub may hold a draft release for the tag. Delete the draft
+  (Releases › the draft › Delete) and re-run the failed jobs.
 - `GitHub Actions did not provide an OIDC token request URL and token`: the job lacks `id-token: write`.
 - `Marketplace OIDC token exchange` errors: the Trusted Publishing policy does not match the owner, repository,
   workflow file or environment.

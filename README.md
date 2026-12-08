@@ -163,8 +163,20 @@ Expect rough edges there, and please report them.
    ```
 
 2. Install **Pi Atelier** from a `.vsix` file. It is not on the Visual Studio Marketplace or Open VSX.
-   - Download `pi-atelier-<version>.vsix` and its SHA-256 checksum from a [GitHub release](../../releases), then run
-     `code --install-extension pi-atelier-<version>.vsix` (or Extensions view › `…` › **Install from VSIX…**).
+   - Download `pi-atelier-<version>.vsix` and `pi-atelier-<version>.vsix.sha256` from a
+     [GitHub release](../../releases) and check them:
+
+     ```sh
+     sha256sum --check pi-atelier-<version>.vsix.sha256   # macOS: shasum -a 256 --check …
+     gh attestation verify pi-atelier-<version>.vsix -R akahire6/pi-atelier
+     ```
+
+     The checksum catches a damaged download. The attestation, checked with the [GitHub CLI](https://cli.github.com),
+     shows that the file was built by this repository's release workflow from the release's tag (releases from 0.1.1
+     on). On Windows, compare `(Get-FileHash pi-atelier-<version>.vsix).Hash` with the `.sha256` file.
+
+     Then run `code --install-extension pi-atelier-<version>.vsix` (or Extensions view › `…` ›
+     **Install from VSIX…**).
    - Before the first release, or to run the latest `main`, build it from a clone of this repository:
      `npm ci && npm run package` writes `pi-atelier-<version>.vsix`.
 
