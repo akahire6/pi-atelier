@@ -35,11 +35,13 @@ import {
   type NewServer,
   type ProposalOutcome,
   proposeAddServers,
+  proposeHomeCwd as proposeHomeCwdEdit,
   proposeRemoveServer,
   proposeServerSettings,
   proposeUpdateServer,
   type ServerSettingsPatch,
   serverNames,
+  withHomeCwd,
 } from "./edits";
 import {
   findEquivalentServer,
@@ -412,7 +414,11 @@ export class McpService {
     const view = await this.load();
     const file = this.writable(view, draft.scope);
     if (!("snapshot" in file)) return { ok: false, error: file };
-    const entry = draftToEntry(draft, undefined, { defaultExposure: NEW_ENTRY_EXPOSURE });
+    const entry = withHomeCwd(
+      draft.name,
+      draftToEntry(draft, undefined, { defaultExposure: NEW_ENTRY_EXPOSURE }),
+      draft.scope,
+    );
     return guard(() =>
       proposeAddServers(
         file,
@@ -430,7 +436,11 @@ export class McpService {
     if (!("snapshot" in file)) return { ok: false, error: file };
     const entries = servers.map(({ name, entry }) => ({
       name,
-      entry: entry.exposure === undefined ? { ...entry, exposure: NEW_ENTRY_EXPOSURE } : entry,
+      entry: withHomeCwd(
+        name,
+        entry.exposure === undefined ? { ...entry, exposure: NEW_ENTRY_EXPOSURE } : entry,
+        scope,
+      ),
     }));
     return guard(() =>
       proposeAddServers(
@@ -484,6 +494,17 @@ export class McpService {
         this.editContext(),
       ),
     );
+  }
+
+  /**
+   * `cwd: "~"` for a user-level server that a package runner would start in each session's folder (the MCP tab flags
+   * those: `McpServerVM.packageRunner`).
+   */
+  async proposeHomeCwd(name: string): Promise<ProposalOutcome> {
+    const view = await this.load();
+    const file = this.writable(view, "global");
+    if (!("snapshot" in file)) return { ok: false, error: file };
+    return guard(() => proposeHomeCwdEdit(file, name, this.editContext()));
   }
 
   /** The Brave Search preset (or another) with the user's key choices. Secrets are stored only when applied. */
@@ -579,7 +600,7 @@ export class McpService {
         secrets,
       );
       if (entry.exposure === undefined) entry.exposure = defaultExposureFor(undefined, contextWindow).exposure;
-      servers.push({ name, entry });
+      servers.push({ name, entry: withHomeCwd(name, entry, request.scope) });
     }
     if (servers.length === 0) return { errors, renamed };
     const outcome = guard(() =>

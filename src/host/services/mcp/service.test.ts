@@ -366,9 +366,104 @@ describe("import", () => {
       args: ["-y", "gh"],
       env: { GITHUB_TOKEN: "${GITHUB_TOKEN}" },
       exposure: "hidden",
+      // A package runner in the user-level file runs from the home folder (audit S-1).
+      cwd: "~",
     });
     // The literal was unescaped before it was stored.
     expect(h.secrets.get("GITHUB_TOKEN")).toBe("ghp_literal$1");
+  });
+});
+
+describe("servers started by a package runner (audit S-1)", () => {
+  it("run from the home folder when added to the user-level file, unless their paths are relative", async () => {
+    const h = harness();
+    const added = await h.service.proposeAddEntries(
+      [
+        { name: "search", entry: { command: "npx", args: ["-y", "search-server"] } },
+        { name: "files", entry: { command: "npx", args: ["-y", "server-filesystem", "."] } },
+        { name: "local", entry: { command: "node", args: ["/opt/server.js"] } },
+        { name: "pinned", entry: { command: "uvx", args: ["fetch"], cwd: "/opt/mcp" } },
+      ],
+      "global",
+    );
+    if (!added.ok) throw new Error(JSON.stringify(added.error));
+    const servers = JSON.parse(added.proposal.after).mcpServers;
+    expect(servers.search.cwd).toBe("~");
+    expect(servers.files.cwd).toBeUndefined();
+    expect(servers.local.cwd).toBeUndefined();
+    expect(servers.pinned.cwd).toBe("/opt/mcp");
+
+    const draft = await h.service.proposeAdd({
+      name: "fetch",
+      scope: "global",
+      transport: "stdio",
+      command: "uvx",
+      args: ["mcp-server-fetch"],
+    });
+    if (!draft.ok) throw new Error(JSON.stringify(draft.error));
+    expect(JSON.parse(draft.proposal.after).mcpServers.fetch.cwd).toBe("~");
+
+    // A project's own file is the project's: its servers run there by design.
+    const project = await h.service.proposeAddEntries(
+      [{ name: "search", entry: { command: "npx", args: ["-y", "search-server"] } }],
+      "project",
+    );
+    if (!project.ok) throw new Error(JSON.stringify(project.error));
+    expect(JSON.parse(project.proposal.after).mcpServers.search.cwd).toBeUndefined();
+  });
+
+  it("are flagged in the MCP tab, and the fix is a normal proposal", async () => {
+    fs.writeFileSync(
+      userFile(),
+      JSON.stringify(
+        {
+          mcpServers: {
+            "brave-search": { command: "npx", args: ["-y", "@brave/brave-search-mcp-server", "--transport", "stdio"] },
+            files: { command: "npx", args: ["-y", "server-filesystem", "."] },
+            fixed: { command: "npx", args: ["-y", "x"], cwd: "~" },
+          },
+        },
+        null,
+        2,
+      ),
+    );
+    const h = harness();
+    const tab = await h.service.tab();
+    expect(Object.fromEntries(tab.servers.map((s) => [s.name, s.packageRunner]))).toEqual({
+      "brave-search": "fixable",
+      files: "relative-paths",
+      fixed: undefined,
+    });
+    expect(await h.service.proposeHomeCwd("files")).toEqual({ ok: false, error: { kind: "no-change" } });
+    expect(await h.service.proposeHomeCwd("missing")).toEqual({
+      ok: false,
+      error: { kind: "not-found", name: "missing" },
+    });
+    const outcome = await h.service.proposeHomeCwd("brave-search");
+    if (!outcome.ok) throw new Error(JSON.stringify(outcome.error));
+    expect(outcome.proposal).toMatchObject({ kind: "update-mcp-server", target: { scope: "user" } });
+    await h.service.apply(outcome.proposal, { skipVerify: true });
+    expect(h.consented).toHaveLength(1);
+    expect(readUser().mcpServers["brave-search"]).toEqual({
+      command: "npx",
+      args: ["-y", "@brave/brave-search-mcp-server", "--transport", "stdio"],
+      cwd: "~",
+    });
+    expect((await h.service.tab()).servers.find((s) => s.name === "brave-search")?.packageRunner).toBeUndefined();
+  });
+
+  it("the settings intent checks the name", async () => {
+    const h = harness();
+    const reply = await handleMcpIntent(
+      h.service,
+      "mcp.proposeHomeCwd",
+      { name: "__proto__" },
+      {
+        remote: false,
+        openExternal: async () => undefined,
+      },
+    );
+    expect(reply).toMatchObject({ ok: false, error: { code: "invalid-input" } });
   });
 });
 

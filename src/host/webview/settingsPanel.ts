@@ -62,6 +62,7 @@ const INTENT_NAMES: Record<SettingsIntentName, true> = {
   "mcp.proposeAdd": true,
   "mcp.proposeUpdate": true,
   "mcp.proposeRemove": true,
+  "mcp.proposeHomeCwd": true,
   "mcp.proposeExposure": true,
   "mcp.scanImports": true,
   "mcp.proposeImport": true,

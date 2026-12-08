@@ -77,7 +77,14 @@ function proposalOnly(
 /** Why an MCP intent's payload is refused, or undefined when it may be handled. */
 function invalidMcpPayload(name: McpIntentName, payload: Record<string, unknown>): string | undefined {
   if (hasUnsafeKey(payload)) return "the request uses a reserved key";
-  const named = ["mcp.proposeUpdate", "mcp.proposeRemove", "mcp.proposeExposure", "mcp.login", "mcp.logout"];
+  const named = [
+    "mcp.proposeUpdate",
+    "mcp.proposeRemove",
+    "mcp.proposeHomeCwd",
+    "mcp.proposeExposure",
+    "mcp.login",
+    "mcp.logout",
+  ];
   if (named.includes(name) && !isSafeMcpName(payload.name)) return "not a valid server name";
   // Other invalid draft names come back as a validation error the form can show.
   const draftName = (payload.draft as { name?: unknown } | undefined)?.name;
@@ -120,6 +127,10 @@ export async function handleMcpIntent<K extends McpIntentName>(
       case "mcp.proposeRemove": {
         const req = payload as SettingsIntentRequest<"mcp.proposeRemove">;
         return proposalOnly(await service.proposeRemove(req.name, req.scope));
+      }
+      case "mcp.proposeHomeCwd": {
+        const req = payload as SettingsIntentRequest<"mcp.proposeHomeCwd">;
+        return proposalOnly(await service.proposeHomeCwd(req.name));
       }
       case "mcp.proposeExposure": {
         const req = payload as SettingsIntentRequest<"mcp.proposeExposure">;

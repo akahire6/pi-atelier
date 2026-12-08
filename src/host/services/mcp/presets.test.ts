@@ -10,7 +10,8 @@ describe("Brave Search preset", () => {
     const { entry, store, literalWarning } = presetEntry(BRAVE_SEARCH_MCP_PRESET, {});
     expect(entry).toEqual({
       command: "npx",
-      args: ["-y", "@brave/brave-search-mcp-server", "--transport", "stdio"],
+      args: ["-y", "@brave/brave-search-mcp-server@2.2.0", "--transport", "stdio"],
+      cwd: "~",
       env: { BRAVE_API_KEY: "${BRAVE_API_KEY}", BRAVE_MCP_ENABLED_TOOLS: "brave_web_search brave_llm_context" },
       exposure: "direct",
       timeout: 30,

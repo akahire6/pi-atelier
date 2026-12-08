@@ -9,6 +9,7 @@ import {
   type McpListServer,
   type McpServerConfig,
   type McpValueInfo,
+  packageRunnerRisk,
 } from "@shared/mcp";
 import type { ConfigFileInfo, McpImportCandidate, McpServerVM, McpTab, McpToolVM } from "@shared/protocol/settings";
 import { starPatternMatcher } from "@shared/wildcard";
@@ -80,6 +81,9 @@ export function serverVM(
     vm.command = config.command;
     if (config.args) vm.args = [...config.args];
     if (config.cwd) vm.cwd = config.cwd;
+    // A user-level server runs in every project: flag one that a project's own packages could replace (audit S-1).
+    const risk = entry.scope === "global" ? packageRunnerRisk(config) : undefined;
+    if (risk) vm.packageRunner = risk;
     const env = describeMap(config.env);
     if (env) vm.env = env;
   }

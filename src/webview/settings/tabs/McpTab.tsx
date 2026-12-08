@@ -262,6 +262,36 @@ function ServerCard({ server }: { server: McpServerVM }) {
         </p>
       )}
       {server.missingEnv.length > 0 && <MissingEnv names={server.missingEnv} />}
+      {server.packageRunner && (
+        <div className="pia-settings__field">
+          <p className="pia-settings__warning pia-prose">
+            <Codicon name="warning" />{" "}
+            {server.packageRunner === "fixable"
+              ? l10n.t(
+                  "{0} starts a package by name in the folder of each chat's project, so a project's own copy of the package or its registry settings could run instead.",
+                  server.name,
+                )
+              : l10n.t(
+                  "{0} starts a package by name in the folder of each chat's project, so a project's own copy of the package or its registry settings could run instead. Its arguments or folder refer to that project folder: give it an absolute folder (cwd), or move it to a project's .pi/mcp.json.",
+                  server.name,
+                )}
+          </p>
+          {server.packageRunner === "fixable" && (
+            <Button
+              size="sm"
+              icon="home"
+              disabled={!editable}
+              onClick={() =>
+                void proposeAndReview(`home-cwd:${key}`, () =>
+                  client.request("mcp.proposeHomeCwd", { name: server.name }),
+                )
+              }
+            >
+              {l10n.t("Run it from the home folder")}
+            </Button>
+          )}
+        </div>
+      )}
       <div className="pia-settings__row">
         <Checkbox
           checked={enabled}

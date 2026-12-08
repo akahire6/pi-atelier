@@ -191,6 +191,7 @@ const PROPOSE_INTENTS = [
   "mcp.proposeAdd",
   "mcp.proposeUpdate",
   "mcp.proposeRemove",
+  "mcp.proposeHomeCwd",
   "mcp.proposeExposure",
   "mcp.proposeImport",
   "mcp.proposePreset",

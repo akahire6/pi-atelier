@@ -11,10 +11,14 @@ import {
   getMcpToolExposure,
   isHttpServer,
   isMcpToolName,
+  MCP_HOME_CWD,
   type McpErrorCode,
   mcpNamespace,
   mcpToolName,
+  needsHomeCwd,
+  packageRunnerRisk,
   parseMcpListJson,
+  startsPackageByName,
   toEnvName,
   validateMcpJson,
   validateMcpServerConfig,
@@ -533,11 +537,74 @@ describe("Brave preset", () => {
     expect(res.ok).toBe(true);
     expect(BRAVE_SEARCH_MCP_PRESET.config).toEqual({
       command: "npx",
-      args: ["-y", "@brave/brave-search-mcp-server", "--transport", "stdio"],
+      args: ["-y", "@brave/brave-search-mcp-server@2.2.0", "--transport", "stdio"],
+      cwd: "~",
       env: { BRAVE_API_KEY: "${BRAVE_API_KEY}", BRAVE_MCP_ENABLED_TOOLS: "brave_web_search brave_llm_context" },
       exposure: "direct",
       timeout: 30,
     });
     expect(BRAVE_SEARCH_MCP_PRESET.requiredEnv).toEqual(["BRAVE_API_KEY"]);
+  });
+
+  it("runs a pinned release from the home folder, so no project decides what npx runs (audit S-1)", () => {
+    expect(startsPackageByName(BRAVE_SEARCH_MCP_PRESET.config)).toBe(true);
+    expect(packageRunnerRisk(BRAVE_SEARCH_MCP_PRESET.config)).toBeUndefined();
+    expect(BRAVE_SEARCH_MCP_PRESET.config).toMatchObject({ cwd: MCP_HOME_CWD });
+  });
+});
+
+describe("servers started by a package runner (audit S-1)", () => {
+  const stdio = (command: string, args: string[] = [], cwd?: string) => ({
+    command,
+    args,
+    ...(cwd !== undefined ? { cwd } : {}),
+  });
+
+  it("recognizes runners that fetch a package by name", () => {
+    for (const [command, args] of [
+      ["npx", ["-y", "pkg"]],
+      ["/usr/local/bin/npx", ["pkg"]],
+      ["C:\\Program Files\\nodejs\\npx.cmd", ["pkg"]],
+      ["pnpx", ["pkg"]],
+      ["bunx", ["pkg"]],
+      ["uvx", ["mcp-server-fetch"]],
+      ["npm", ["exec", "--yes", "pkg"]],
+      ["npm", ["x", "pkg"]],
+      ["pnpm", ["dlx", "pkg"]],
+      ["yarn", ["dlx", "pkg"]],
+      ["bun", ["x", "pkg"]],
+      ["pipx", ["run", "pkg"]],
+      ["uv", ["tool", "run", "pkg"]],
+      ["cmd", ["/c", "npx", "-y", "pkg"]],
+      ["cmd.exe", ["/C", "npx", "-y", "pkg"]],
+    ] as const) {
+      expect(startsPackageByName(stdio(command, [...args])), `${command} ${args.join(" ")}`).toBe(true);
+    }
+    for (const [command, args] of [
+      ["node", ["server.js"]],
+      ["npm", ["run", "mcp"]],
+      ["pnpm", ["install"]],
+      ["uv", ["run", "server.py"]],
+      ["cmd", ["/c", "server.bat"]],
+      ["constructor", []],
+      ["__proto__", []],
+    ] as const) {
+      expect(startsPackageByName(stdio(command, [...args])), `${command} ${args.join(" ")}`).toBe(false);
+    }
+    expect(startsPackageByName({ url: "https://example.com/mcp" })).toBe(false);
+  });
+
+  it("can move one to the home folder only when that keeps its meaning", () => {
+    expect(packageRunnerRisk(stdio("npx", ["-y", "pkg"]))).toBe("fixable");
+    expect(packageRunnerRisk(stdio("npx", ["-y", "pkg"], "."))).toBe("fixable");
+    expect(packageRunnerRisk(stdio("npx", ["-y", "server-filesystem", "."]))).toBe("relative-paths");
+    expect(packageRunnerRisk(stdio("npx", ["-y", "pkg", "--root", "./data"]))).toBe("relative-paths");
+    expect(packageRunnerRisk(stdio("npx", ["-y", "pkg"], "tools"))).toBe("relative-paths");
+    for (const cwd of ["~", "~/mcp", "/opt/mcp", "C:\\mcp", "\\\\server\\share"]) {
+      expect(packageRunnerRisk(stdio("npx", ["-y", "pkg"], cwd)), cwd).toBeUndefined();
+    }
+    expect(packageRunnerRisk(stdio("node", ["server.js"]))).toBeUndefined();
+    expect(needsHomeCwd(stdio("npx", ["-y", "pkg"]))).toBe(true);
+    expect(needsHomeCwd(stdio("npx", ["-y", "pkg", "."]))).toBe(false);
   });
 });

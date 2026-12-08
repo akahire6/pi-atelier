@@ -946,6 +946,92 @@ export function defaultExposureFor(
 }
 
 // ---------------------------------------------------------------------------------------------
+// Servers started by a package runner
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The folder (`cwd`) given to user-level servers that a package runner starts. Pi starts stdio servers in the
+ * session's folder when they set none, and Pi expands `~` (dist/extensions/mcp/runtime.js, `expandHome`).
+ */
+export const MCP_HOME_CWD = "~";
+
+/** Runners that fetch and start a package by name: `<command>` alone, or `<command> <subcommand>`. */
+const PACKAGE_RUNNERS: Record<string, readonly string[] | true> = {
+  npx: true,
+  pnpx: true,
+  bunx: true,
+  uvx: true,
+  npm: ["exec", "x"],
+  pnpm: ["dlx"],
+  yarn: ["dlx"],
+  bun: ["x"],
+  pipx: ["run"],
+  uv: ["tool run"],
+};
+
+/** `C:\tools\npx.cmd` → `npx`. */
+function commandName(command: string): string {
+  const base = command.split(/[\\/]/).pop() ?? command;
+  return base.toLowerCase().replace(/\.(cmd|exe|bat|ps1)$/, "");
+}
+
+/**
+ * Whether a stdio server starts a package by name through a package runner (`npx -y pkg`, `pnpm dlx`, `yarn dlx`,
+ * `bunx`, `uvx`, `pipx run`, `npm exec`, also behind `cmd /c`). Such a runner looks in the folder it runs in first: a
+ * project's own `node_modules`, `.npmrc` or `pyproject.toml` decide what runs. A user-level server without a `cwd`
+ * runs in whatever project a session opens, so a repository could replace it (security audit 2026-12-08, S-1).
+ */
+export function startsPackageByName(config: McpServerConfig): boolean {
+  if (isHttpServer(config) || typeof config.command !== "string") return false;
+  let words = [config.command, ...(config.args ?? [])];
+  const shell = commandName(words[0] ?? "");
+  if (shell === "cmd" && /^\/c$/i.test(words[1] ?? "")) words = words.slice(2);
+  const name = commandName(words[0] ?? "");
+  const runner = Object.hasOwn(PACKAGE_RUNNERS, name) ? PACKAGE_RUNNERS[name] : undefined;
+  if (runner === true) return true;
+  if (!runner) return false;
+  const rest = words.slice(1).filter((word) => !word.startsWith("-"));
+  return runner.some((sub) => sub.split(" ").every((part, i) => rest[i] === part));
+}
+
+/** An argument that names a path relative to the server's folder (`.`, `./data`, `..\x`). */
+function isRelativePathArgument(arg: string): boolean {
+  return arg === "." || arg === ".." || /^\.\.?[\\/]/.test(arg);
+}
+
+/** A `cwd` Pi resolves against the session's folder: none, or a relative path (`~` is the home folder). */
+function isSessionRelativeCwd(cwd: string | undefined): boolean {
+  if (cwd === undefined) return true;
+  return !(
+    cwd === "~" ||
+    /^~[\\/]/.test(cwd) ||
+    cwd.startsWith("/") ||
+    /^[A-Za-z]:[\\/]/.test(cwd) ||
+    /^[\\/]{2}/.test(cwd)
+  );
+}
+
+/**
+ * Whether `cwd: "~"` can be added without changing what the server does: a package runner, no folder set, and no
+ * relative path among its arguments (those would then point into the home folder instead of the project).
+ */
+export function needsHomeCwd(config: McpServerConfig): boolean {
+  return packageRunnerRisk(config) === "fixable";
+}
+
+/**
+ * A server that a package runner starts in the session's folder (`startsPackageByName`, no `cwd` or a relative one).
+ * In the user-level file it runs in every project. `"fixable"`: `cwd: "~"` keeps its meaning (no folder, or `.`, and
+ * no relative path among its arguments). `"relative-paths"`: its folder or arguments refer to the project's folder.
+ * Undefined for every other server.
+ */
+export function packageRunnerRisk(config: McpServerConfig): "fixable" | "relative-paths" | undefined {
+  if (isHttpServer(config) || !startsPackageByName(config) || !isSessionRelativeCwd(config.cwd)) return undefined;
+  const noFolder = config.cwd === undefined || config.cwd === "" || config.cwd === ".";
+  return noFolder && !(config.args ?? []).some(isRelativePathArgument) ? "fixable" : "relative-paths";
+}
+
+// ---------------------------------------------------------------------------------------------
 // Presets
 // ---------------------------------------------------------------------------------------------
 
@@ -958,13 +1044,21 @@ export interface McpPreset {
   requiredEnv: string[];
 }
 
-/** Brave Search as an MCP server, limited to two tools and declared directly. Shared with other MCP clients. */
+/** The Brave Search MCP server release the preset runs (pinned: `npx -y` would otherwise run whatever is latest). */
+export const BRAVE_SEARCH_MCP_VERSION = "2.2.0";
+
+/**
+ * Brave Search as an MCP server, limited to two tools and declared directly. Shared with other MCP clients. It runs
+ * from the home folder (`cwd: "~"`): in a project's folder, npx would prefer that project's own copy of the package
+ * or its registry settings.
+ */
 export const BRAVE_SEARCH_MCP_PRESET: McpPreset = {
   id: "brave-search",
   name: "brave-search",
   config: {
     command: "npx",
-    args: ["-y", "@brave/brave-search-mcp-server", "--transport", "stdio"],
+    args: ["-y", `@brave/brave-search-mcp-server@${BRAVE_SEARCH_MCP_VERSION}`, "--transport", "stdio"],
+    cwd: MCP_HOME_CWD,
     env: {
       BRAVE_API_KEY: envReference("BRAVE_API_KEY"),
       BRAVE_MCP_ENABLED_TOOLS: "brave_web_search brave_llm_context",

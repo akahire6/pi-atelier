@@ -439,7 +439,11 @@ a trusted project) and shows Pi's status. Open it with **Pi Atelier: Manage MCP 
   offers none of the workspace's own files, and a server that runs files of the workspace can only be added to the
   project's `.pi/mcp.json`, never to every project. **Check status** and the other MCP commands run Pi outside an untrusted
   workspace, so its project servers never start.
-- **Add Brave Search MCP Server…** adds the Brave Search MCP server.
+- **Add Brave Search MCP Server…** adds the Brave Search MCP server, pinned to one release and run from your home
+  folder (`"cwd": "~"`). A user-level server that a package runner (`npx`, `uvx`, `pnpm dlx`, …) starts without a
+  folder would run in each chat's project folder, where the project's own packages or registry settings decide what
+  runs. Added and imported servers of that kind get `"cwd": "~"`, and the MCP tab flags existing ones and offers the
+  same change as a diff.
 - Secrets for a server can stay in VS Code's secret storage. They reach Pi as **environment variables**, because Pi
   reads `${VAR}` references from its environment when it connects. Unlike the web search key, they are therefore
   readable by every command the agent runs. For sensitive credentials, use a command reference in `mcp.json` that

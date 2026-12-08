@@ -366,5 +366,8 @@
   "{0}: {1}": "{0}: {1}",
   "Pi cannot get the API key: {0} is not set in Pi's environment.": "Pi が API キーを取得できません: Pi の環境変数に {0} が設定されていません。",
   "Pi cannot get the API key: the apiKey command in models.json failed.": "Pi が API キーを取得できません: models.json の apiKey のコマンドが失敗しました。",
-  "Enter how Pi gets the API key ($NAME or !command).": "Pi が API キーを取得する方法($NAME か !command)を入力してください。"
+  "Enter how Pi gets the API key ($NAME or !command).": "Pi が API キーを取得する方法($NAME か !command)を入力してください。",
+  "{0} starts a package by name in the folder of each chat's project, so a project's own copy of the package or its registry settings could run instead.": "{0} はパッケージを名前で指定し、チャットごとにそのプロジェクトのフォルダで起動します。そのため、プロジェクトにあるパッケージのコピーやレジストリの設定が代わりに実行されるおそれがあります。",
+  "{0} starts a package by name in the folder of each chat's project, so a project's own copy of the package or its registry settings could run instead. Its arguments or folder refer to that project folder: give it an absolute folder (cwd), or move it to a project's .pi/mcp.json.": "{0} はパッケージを名前で指定し、チャットごとにそのプロジェクトのフォルダで起動します。そのため、プロジェクトにあるパッケージのコピーやレジストリの設定が代わりに実行されるおそれがあります。引数かフォルダがそのプロジェクトのフォルダを指しているので、絶対パスのフォルダ（cwd）を指定するか、プロジェクトの .pi/mcp.json に移してください。",
+  "Run it from the home folder": "ホームフォルダから起動する"
 }

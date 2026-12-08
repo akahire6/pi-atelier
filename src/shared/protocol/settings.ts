@@ -146,6 +146,12 @@ export interface McpServerVM extends McpServerCommon {
   error?: string;
   /** Estimated tokens added to every request by directly declared tools. */
   directToolTokens?: number;
+  /**
+   * A user-level server that a package runner (npx, uvx, …) starts in each session's folder, where a project's own
+   * packages or registry settings decide what runs. `fixable`: `mcp.proposeHomeCwd` runs it from the home folder.
+   * `relative-paths`: its folder or arguments refer to the project's folder, so the user has to decide.
+   */
+  packageRunner?: "fixable" | "relative-paths";
 }
 
 export interface McpImportCandidate {
@@ -364,6 +370,8 @@ export interface SettingsIntentMap {
     res: { proposal?: ConfigProposal; error?: McpValidationError };
   };
   "mcp.proposeRemove": { req: { name: string; scope: McpScope }; res: { proposal: ConfigProposal } };
+  /** `cwd: "~"` for a user-level server whose `packageRunner` is `fixable`. */
+  "mcp.proposeHomeCwd": { req: { name: string }; res: { proposal: ConfigProposal } };
   "mcp.proposeExposure": {
     req: {
       name: string;

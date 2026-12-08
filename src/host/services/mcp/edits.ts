@@ -14,10 +14,13 @@
 import {
   findNamespaceClash,
   isMcpOverrideEntry,
+  MCP_HOME_CWD,
   type McpExposure,
   type McpScope,
   type McpServerConfig,
   type McpValidationError,
+  needsHomeCwd,
+  packageRunnerRisk,
   validateMcpServerConfig,
 } from "@shared/mcp";
 import { ownValue, setOwn } from "@shared/objectKeys";
@@ -353,6 +356,32 @@ export function proposeServerSettings(
     ? ctx.edit(file.snapshot.text, ["mcpServers", name], next)
     : diffEdits(file.snapshot.text, ctx.edit, ["mcpServers", name], before, next);
   return makeProposal(file, "update-mcp-server", text, summary, ctx);
+}
+
+/**
+ * Runs a user-level server that a package runner starts from the home folder (`cwd: "~"`), so a project's own copy
+ * of the package or its registry settings cannot replace it (`packageRunnerRisk` is `"fixable"`).
+ */
+export function proposeHomeCwd(file: McpFileView, name: string, ctx: EditContext): ProposalOutcome {
+  const blocked = editable(file);
+  if (blocked) return { ok: false, error: blocked };
+  const before = ownValue(rawServers(file), name);
+  if (!isRecord(before)) return { ok: false, error: { kind: "not-found", name } };
+  const validated = validateMcpServerConfig(name, before, { scope: scopeOf(file) });
+  if (!validated.ok) return { ok: false, error: { kind: "validation", error: validated.error } };
+  if (packageRunnerRisk(validated.config) !== "fixable") return { ok: false, error: { kind: "no-change" } };
+  const text = ctx.edit(file.snapshot.text, ["mcpServers", name, "cwd"], MCP_HOME_CWD);
+  return makeProposal(file, "update-mcp-server", text, [{ code: "mcp-server-updated", params: { name } }], ctx);
+}
+
+/**
+ * A new user-level entry that a package runner starts gets `cwd: "~"` (`needsHomeCwd`): without a folder it would run
+ * in each session's folder, where a project decides which package runs. Project entries are the project's own.
+ */
+export function withHomeCwd(name: string, entry: Record<string, unknown>, scope: McpScope): Record<string, unknown> {
+  if (scope !== "global") return entry;
+  const validated = validateMcpServerConfig(name, entry, { scope });
+  return validated.ok && needsHomeCwd(validated.config) ? { ...entry, cwd: MCP_HOME_CWD } : entry;
 }
 
 /** Every server name defined in a file (for the namespace rule across files). */

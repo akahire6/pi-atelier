@@ -89,6 +89,32 @@ describe("servers", () => {
     expect(view.host.lastIntent("proposal.apply")?.payload).toEqual({ proposalId: "p1" });
   });
 
+  it("flags a user server that a package runner starts in the project folder, and offers the fix", async () => {
+    const snapshot = fullSnapshot();
+    const server = snapshot.mcp.servers.find((s) => s.name === "filesystem");
+    if (!server) throw new Error("no filesystem server in the fixture");
+    server.packageRunner = "fixable";
+    const view = mount(snapshot);
+    expect(view.text()).toContain(
+      "filesystem starts a package by name in the folder of each chat's project, so a project's own copy of the package or its registry settings could run instead.",
+    );
+    click(view.button("Run it from the home folder"));
+    await view.settle();
+    expect(view.host.lastIntent("mcp.proposeHomeCwd")?.payload).toEqual({ name: "filesystem" });
+    await view.reply("mcp.proposeHomeCwd", { proposal: proposal("p2") });
+    expect(view.host.lastIntent("proposal.apply")?.payload).toEqual({ proposalId: "p2" });
+  });
+
+  it("only explains the risk when moving the server would change what its paths mean", () => {
+    const snapshot = fullSnapshot();
+    const server = snapshot.mcp.servers.find((s) => s.name === "filesystem");
+    if (!server) throw new Error("no filesystem server in the fixture");
+    server.packageRunner = "relative-paths";
+    const view = mount(snapshot);
+    expect(view.text()).toContain("give it an absolute folder (cwd), or move it to a project's .pi/mcp.json.");
+    expect(() => view.button("Run it from the home folder")).toThrow();
+  });
+
   it("stores a missing variable without showing it", async () => {
     const view = mount();
     const field = view.container.querySelector<HTMLInputElement>('input[aria-label="Value of BRAVE_API_KEY"]');

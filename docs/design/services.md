@@ -601,15 +601,29 @@ status check tells us how many tools it has. The UI shows what directly declared
 ```json
 {
   "command": "npx",
-  "args": ["-y", "@brave/brave-search-mcp-server", "--transport", "stdio"],
+  "args": ["-y", "@brave/brave-search-mcp-server@2.2.0", "--transport", "stdio"],
+  "cwd": "~",
   "env": { "BRAVE_API_KEY": "${BRAVE_API_KEY}", "BRAVE_MCP_ENABLED_TOOLS": "brave_web_search brave_llm_context" },
   "exposure": "direct",
   "timeout": 30
 }
 ```
 
-Whether `BRAVE_MCP_ENABLED_TOOLS` is separated by spaces or commas differs between sources
-**(unverified)**; check against the server's README when implementing.
+`BRAVE_MCP_ENABLED_TOOLS` is space-separated (the server's README, 2.2.0). The release is pinned
+(`BRAVE_SEARCH_MCP_VERSION`): `npx -y` would otherwise run whatever is latest.
+
+**Package runners and `cwd`.** Pi starts a stdio server in the session's folder when it sets no `cwd`
+(`dist/extensions/mcp/runtime.js`), and expands `~` in `cwd`. A package runner (`npx`, `pnpx`, `bunx`, `uvx`,
+`npm exec`/`x`, `pnpm dlx`, `yarn dlx`, `bun x`, `pipx run`, `uv tool run`, also behind `cmd /c`) looks in that folder
+first: the project's `node_modules`, `.npmrc` or `pyproject.toml` decide what runs. A user-level server runs in every
+project, Restricted Mode included, so (`startsPackageByName`, `packageRunnerRisk` in `src/shared/mcp.ts`):
+
+- the preset has `"cwd": "~"`;
+- a user-level server that is added, pasted or imported gets `"cwd": "~"` when it has no folder and no relative
+  path among its arguments (`needsHomeCwd`); project entries are left alone;
+- the MCP tab flags existing user-level ones (`McpServerVM.packageRunner`). `fixable` ones get a button that
+  proposes `"cwd": "~"` through the usual diff and consent (`mcp.proposeHomeCwd`); for `relative-paths` ones, whose
+  arguments or relative folder mean the project's folder, the tab explains the choice instead.
 
 ### 6.10 Project trust
 
