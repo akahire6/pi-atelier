@@ -51,7 +51,8 @@ Treat those as the source of truth for Pi's behavior. When a design doc and Pi d
 
 ## Layering (enforced by `node scripts/check-boundaries.mjs`)
 
-- `shared` imports nothing outside `src/shared` (no `vscode`, no `node:` modules).
+- `shared` imports nothing outside `src/shared` except three pure packages (`diff`, `partial-json`, `jsonc-parser`):
+  no `vscode`, no `node:` modules.
 - `host` may import `shared`. Never `webview` or `pi-extensions`.
 - `pi-extensions` may import `shared`. Never `vscode`, `host` or `webview`.
 - `webview` may import `shared`. Never `vscode`, `node:` modules, `host` or `pi-extensions`.
