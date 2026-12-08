@@ -154,6 +154,8 @@ describe("policy", () => {
     const realWs = realpathSync(ws);
     expect(realPathOf(join(ws, "link", "secret.txt"))).toBe(join(realpathSync(outside), "secret.txt"));
     expect(realPathOf(join(ws, "link", "new", "file.txt"))).toBe(join(realpathSync(outside), "new", "file.txt"));
+    // Only the root exists: kept as written (on Windows too, without a drive letter).
+    expect(realPathOf("/pia-no-such-folder/a.txt")).toBe("/pia-no-such-folder/a.txt");
     const scope = readScope({ ...DEFAULT_BRIDGE_CONFIG, roots: [ws] }, ws);
     const read = builtin("read");
     expect(autoAllows("readOnly", "read", read, { path: "a.txt" }, scope)).toBe(true);

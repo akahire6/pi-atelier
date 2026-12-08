@@ -143,7 +143,11 @@ export function realPathOf(absolute: string): string | undefined {
   for (let depth = 0; depth < 1024; depth++) {
     try {
       const real = fs.realpathSync.native(current);
-      return rest.length === 0 ? real : path.join(real, ...[...rest].reverse());
+      if (rest.length === 0) return real;
+      // Only the root exists: no link can redirect the path, so it is its own real path. Kept as written, so a
+      // drive-less /w/a.ts does not become C:\w\a.ts on Windows (the policy compares it with the text).
+      if (path.dirname(current) === current) return absolute;
+      return path.join(real, ...[...rest].reverse());
     } catch (error) {
       const code = (error as NodeJS.ErrnoException | undefined)?.code;
       if ((code !== "ENOENT" && code !== "ENOTDIR") || isLink(current)) return undefined;
