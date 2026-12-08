@@ -286,6 +286,8 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
       user: deps.userStorage,
       workspaceTrusted: () => this.chatTrusted(),
       logger: this.logger,
+      // Incognito: no rule's command or path is written to VS Code's state (core.md §9.6).
+      sessionOnly: this.incognito,
     });
     this.approvals = new Approvals({
       clock: this.clock,

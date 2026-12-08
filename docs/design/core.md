@@ -752,7 +752,13 @@ Consequences:
   start shows `incognitoRestarted`.
 - Not offered: `/export` (Pi refuses to export an in-memory session anyway), `/tree` and the Session tree view (it
   reads the file; the view says "An incognito chat has no session tree"), **Continue in Pi's terminal** (`pi` there
-  would start a saved session). Approval cards only add session rules, as in any chat.
+  would start a saved session). Approval cards only add session rules, as in any chat, and the chat's rule store
+  keeps any rule it is given for the session only (`RuleStoreDeps.sessionOnly`), so no command or path reaches
+  VS Code's state database.
+- An extension's `editor` dialog opened in an editor tab uses a virtual document (scheme `pia-dialog`, held in
+  memory), not an untitled one: hot exit would back an untitled document up and bring it back in a later window.
+  While the tab has unsaved changes VS Code may still keep its own backup of them, as for any editor, until the
+  tab is closed.
 - Still written, outside Pi Atelier's control: the model and thinking level Pi saves as its defaults
   (`settings.json`), `mcp.log` (MCP servers' own log lines), `trust.json` when the user picks "remember" for a
   project, VS Code's editor history for files opened from the chat, the clipboard. The model server receives the

@@ -5,6 +5,10 @@
 //   user       `userStorage` (VS Code `globalState`)
 // Both stores use the one key `APPROVAL_RULES_KEY` (`approval.rules.v1`) holding an `ApprovalRule[]`. Stored
 // values are written by other code too (the settings view), so they are validated on every read.
+//
+// An incognito chat (core.md §9.6) keeps every rule it adds for the session only: a workspace or user rule would
+// write its command or path into VS Code's state database, which outlives the chat. It still applies the rules
+// stored by others.
 
 import type { ApprovalRule, RuleScope } from "@shared/approval";
 import { APPROVAL_RULES_KEY, type KeyValueStore, type Logger } from "../ports";
@@ -16,6 +20,8 @@ export interface RuleStoreDeps {
   user: KeyValueStore;
   workspaceTrusted(): boolean;
   logger: Logger;
+  /** An incognito chat: rules added here are kept for the session only, never stored. */
+  sessionOnly?: boolean;
 }
 
 export type AddRuleResult = { ok: true } | { ok: false; reason: "untrusted" | "failed" };
@@ -56,10 +62,13 @@ export class RuleStore {
     return [...this.session, ...this.read("workspace"), ...this.read("user")];
   }
 
-  /** Adds a rule to its scope. Workspace rules are refused while the workspace is not trusted. */
+  /**
+   * Adds a rule to its scope. Workspace rules are refused while the workspace is not trusted. In an incognito chat
+   * every rule is kept for the session only.
+   */
   async add(rule: ApprovalRule): Promise<AddRuleResult> {
-    if (rule.scope === "session") {
-      this.session.push(rule);
+    if (rule.scope === "session" || this.deps.sessionOnly) {
+      this.session.push(rule.scope === "session" ? rule : { ...rule, scope: "session" });
       return { ok: true };
     }
     if (rule.scope === "workspace" && !this.deps.workspaceTrusted()) return { ok: false, reason: "untrusted" };

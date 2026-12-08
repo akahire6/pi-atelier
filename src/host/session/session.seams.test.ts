@@ -171,6 +171,28 @@ describe("approval rules by scope", () => {
     expect(store.all().map((r) => r.id)).toEqual(["w", "u"]);
     expect(parseStoredRules([{ ...rule("m", "user", "x"), match: { kind: "nope" } }, null, 3], "user")).toEqual([]);
   });
+
+  it("keeps every rule of an incognito chat for the session only, and still applies the stored ones", async () => {
+    const workspace = new MemoryStore();
+    const user = new MemoryStore();
+    await user.set(APPROVAL_RULES_KEY, [rule("u0", "user", "stored")]);
+    const store = new RuleStore({
+      workspace,
+      user,
+      workspaceTrusted: () => true,
+      logger: quietLogger,
+      sessionOnly: true,
+    });
+    expect(await store.add(rule("w", "workspace", "b"))).toEqual({ ok: true });
+    expect(await store.add(rule("u", "user", "c"))).toEqual({ ok: true });
+    expect(workspace.data.get(APPROVAL_RULES_KEY)).toBeUndefined();
+    expect(user.data.get(APPROVAL_RULES_KEY)).toEqual([rule("u0", "user", "stored")]);
+    expect(store.sessionRules().map((r) => [r.id, r.scope])).toEqual([
+      ["w", "session"],
+      ["u", "session"],
+    ]);
+    expect(store.all().map((r) => r.id)).toEqual(["w", "u", "u0"]);
+  });
 });
 
 describe("workspace folders and protected paths", () => {
