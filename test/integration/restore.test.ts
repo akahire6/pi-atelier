@@ -183,6 +183,15 @@ async function sendFromComposer(frame: Frame, prompt: string): Promise<void> {
   await composer.focus();
   await composer.fill(prompt);
   await composer.press("Enter");
+  // A window that is still starting can miss the first Enter (the text stays in the composer, as seen once in CI on
+  // VS Code stable): press it once more before waiting for the answer.
+  const sent = async () => (await composer.inputValue()) === "";
+  try {
+    await until("the composer to send", sent, { timeoutMs: 15_000 });
+  } catch {
+    await composer.press("Enter");
+    await until("the composer to send after a second Enter", sent, { timeoutMs: 30_000 });
+  }
 }
 
 export function restoreSuite(): void {

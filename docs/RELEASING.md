@@ -16,14 +16,13 @@ tag v0.1.0 ─► build: generated files up to date → verify → e2e → packa
                          └─► github-release  VSIX + .sha256 + the CHANGELOG section
 ```
 
-## 1. Placeholders to replace before the first release
+## 1. Names: publisher, repository, copyright
 
-The GitHub repository (`akahire6/pi-atelier`) and the copyright holder (`akahire6`) are set. One placeholder is
-left, in exactly one place:
-
-| Placeholder      | Where                        | Replace with                                                               |
-| ---------------- | ---------------------------- | -------------------------------------------------------------------------- |
-| `pi-atelier-dev` | `package.json` → `publisher` | Your Marketplace publisher ID. Use the same name as the Open VSX namespace |
+No placeholder is left. The publisher (`akahire6`, so the extension ID is `akahire6.pi-atelier`), the GitHub
+repository (`akahire6/pi-atelier`) and the copyright holder (`akahire6`) are set. Before turning on a registry
+(section 2), create the publisher `akahire6` on the Marketplace and the namespace `akahire6` on Open VSX, or change
+`package.json` → `publisher` to the ID you registered: the extension ID follows the publisher, so change it before the
+first release that reaches a registry.
 
 The publisher is named nowhere else. Besides `package.json`, the repository is named only in the reporting links of
 `SECURITY.md` and the maintainer link of the READMEs:
@@ -36,13 +35,9 @@ The publisher is named nowhere else. Besides `package.json`, the repository is n
   `../../issues`, which resolve correctly both on GitHub and on the Marketplace.
 - The workflows use `${{ github.repository }}` and never name the owner.
 
-The release workflow refuses to run while `repository.url` contains `/OWNER/`. After editing `package.json`,
-run `node scripts/gen-manifest.mjs --check` (it must still pass) and package once locally (section 5). To make sure no
-copy of a placeholder is left anywhere (tests that need the extension ID should derive it from `package.json`):
-
-```sh
-git grep -n -e "pi-atelier-dev" -e "OWNER/pi-atelier" -- ':!docs/RELEASING.md'
-```
+The release workflow refuses to run while `repository.url` contains `/OWNER/`. After editing `package.json`, run
+`node scripts/gen-manifest.mjs --check` (it must still pass) and package once locally (section 5). Tests that need the
+extension ID derive it from `package.json`.
 
 ## 2. One-time setup
 
