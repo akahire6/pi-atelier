@@ -298,6 +298,21 @@ describe("restoreFiles", () => {
     expect(fs.readdirSync(work).filter((name) => name.endsWith(".tmp"))).toEqual([]);
   });
 
+  it.skipIf(process.platform !== "darwin" && process.platform !== "win32")(
+    "treats two spellings of one file as one file where case does not matter",
+    async () => {
+      fs.writeFileSync(file("Notes.md"), "v0\n");
+      const turn = clock + 1;
+      await agentWrites("t1", "Notes.md", "v1\n");
+      await agentWrites("t2", "notes.md", "v2\n");
+      const { result, asked } = restore(turn);
+      const outcome = await result;
+      expect(asked).toEqual([]);
+      expect(outcome.restored).toHaveLength(1);
+      expect(read("Notes.md")?.toString()).toBe("v0\n");
+    },
+  );
+
   it("removes only the empty folders the agent's writes created", async () => {
     fs.mkdirSync(file("existing"));
     const turn = clock + 1;

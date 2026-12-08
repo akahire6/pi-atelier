@@ -67,6 +67,16 @@ function untracked(seq: number, extra: Partial<UntrackedRecord> = {}): Untracked
 }
 
 describe("planRestore", () => {
+  it("treats two spellings of one path as one file when the path key says so", () => {
+    const journal = [change(0, "/w/Src/A.ts", A, B), change(1, "/w/src/a.ts", B, C)];
+    // Compared as written, the two records look like two files, each restored on its own.
+    expect(planRestore(journal, { sessionId: "s1", fromSeq: 0 }).steps).toHaveLength(2);
+    const plan = planRestore(journal, { sessionId: "s1", fromSeq: 0 }, { pathKey: (p) => p.toLowerCase() });
+    expect(plan.steps).toEqual([
+      { path: "/w/src/a.ts", restoreTo: A, expectedCurrentHash: C, undoes: [1, 0], otherSessions: [] },
+    ]);
+  });
+
   it("restores every file a turn touched, most recently changed first", () => {
     const journal: JournalRecord[] = [
       change(0, "/ws/a.ts", A, B, { userEntryId: "u1" }),

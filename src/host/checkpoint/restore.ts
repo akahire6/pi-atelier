@@ -34,7 +34,7 @@ import {
 } from "@shared/checkpoint";
 import type { CheckpointVM } from "@shared/protocol/viewmodel";
 import type { CheckpointStore, Logger, RewindConflictChoice, RewindScopeChoice } from "../ports";
-import { createdDirsOf, type FileOps, type FileSnapshot, snapshotFile, snapshotHash } from "./files";
+import { createdDirsOf, type FileOps, type FileSnapshot, journalPathKey, snapshotFile, snapshotHash } from "./files";
 
 /** First record (lowest `seq`) written at or after `fromTs`. */
 export function startSeqAt(records: readonly JournalRecord[], fromTs: number): number | undefined {
@@ -57,7 +57,7 @@ export function planAt(
 ): RestorePlan {
   const fromSeq = startSeqAt(records, fromTs);
   if (fromSeq === undefined) return { fromSeq: null, steps: [], untracked: [] };
-  return planRestore(records, { sessionId, fromSeq }, { scope });
+  return planRestore(records, { sessionId, fromSeq }, { scope, pathKey: journalPathKey });
 }
 
 /** What other sessions changed that a plan would undo. */
@@ -154,7 +154,8 @@ function foldersCreatedFor(step: RestoreStep, bySeq: ReadonlyMap<number, Journal
   const dirs: string[] = [];
   for (const seq of step.undoes) {
     const record = bySeq.get(seq);
-    if (!record || !isFileChange(record) || record.path !== step.path || record.pre !== null) continue;
+    if (!record || !isFileChange(record) || record.pre !== null) continue;
+    if (journalPathKey(record.path) !== journalPathKey(step.path)) continue;
     if (record.kind === "restore") continue;
     dirs.push(...createdDirsOf(record));
   }

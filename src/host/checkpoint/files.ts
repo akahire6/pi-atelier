@@ -258,6 +258,14 @@ export function journalPath(abs: string): string {
 }
 
 /**
+ * The key two journal paths are compared by. The usual file systems of macOS and Windows ignore case, and those of
+ * macOS the Unicode normalization too, so two spellings of a path there name one file. Elsewhere the path itself.
+ */
+export function journalPathKey(journal: string, platform: string = process.platform): string {
+  return platform === "darwin" || platform === "win32" ? journal.normalize("NFC").toLowerCase() : journal;
+}
+
+/**
  * Host-side addition to an `edit` / `write` journal record (not in the shared contract): the folders the agent's
  * write created for a new file (journal paths, nearest first). A rewind that deletes the file removes those of them
  * that are empty again. Older records and other writers simply lack the field.

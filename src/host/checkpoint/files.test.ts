@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { nodeFileOps, sha256, snapshotFile } from "./files";
+import { journalPath, journalPathKey, nodeFileOps, sha256, snapshotFile } from "./files";
 
 const posix = process.platform !== "win32";
 
@@ -55,5 +55,16 @@ describe("nodeFileOps.read", () => {
     fs.symlinkSync("/dev/zero", path.join(root, "to-zero"));
     expect((await nodeFileOps.read(path.join(root, "to-file")))?.toString()).toBe("one\n");
     expect((await snapshotFile(nodeFileOps, path.join(root, "to-zero"))).kind).toBe("unreadable");
+  });
+});
+
+describe("journalPathKey", () => {
+  it("ignores case and Unicode normalization where the file system does", () => {
+    const decomposed = `/w/cafe${String.fromCharCode(0x301)}/A.txt`;
+    const composed = `/w/caf${String.fromCharCode(0xe9)}/a.txt`;
+    expect(journalPathKey(decomposed, "darwin")).toBe(journalPathKey(composed, "darwin"));
+    expect(journalPathKey("C:/Work/A.txt", "win32")).toBe(journalPathKey("c:/work/a.txt", "win32"));
+    expect(journalPathKey("/w/A.txt", "linux")).not.toBe(journalPathKey("/w/a.txt", "linux"));
+    expect(journalPathKey(journalPath("/w/A.txt"), "linux")).toBe(journalPath("/w/A.txt"));
   });
 });

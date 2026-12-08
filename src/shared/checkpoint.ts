@@ -194,6 +194,11 @@ export interface RestoreOptions {
    * `workspace`: undo every journaled change after the target, whichever session made it.
    */
   scope?: "session" | "workspace";
+  /**
+   * The key two record paths are compared by. On a file system that ignores case (macOS and Windows by default),
+   * `/w/A.txt` and `/w/a.txt` are one file and must be one step. Default: the path itself.
+   */
+  pathKey?: (path: string) => string;
 }
 
 export interface RestoreStep {
@@ -258,11 +263,12 @@ export function planRestore(
 
   const inRange = sortBySeq(journal.filter((r) => r.seq >= fromSeq));
   const inScope = (r: JournalRecord) => scope === "workspace" || r.sessionId === target.sessionId;
+  const keyOf = options.pathKey ?? ((path: string) => path);
 
   // What each file should hold right now: the result of its newest record, whoever wrote it. That
   // record is always in range when the file has any in-scope record in range.
   const newestPost = new Map<string, BlobHash | null>();
-  for (const record of inRange) if (isFileChange(record)) newestPost.set(record.path, record.postHash);
+  for (const record of inRange) if (isFileChange(record)) newestPost.set(keyOf(record.path), record.postHash);
 
   const steps = new Map<string, RestoreStep>();
   const untracked: UntrackedRecord[] = [];
@@ -273,12 +279,13 @@ export function planRestore(
       untracked.unshift(record);
       continue;
     }
-    const step = steps.get(record.path);
+    const key = keyOf(record.path);
+    const step = steps.get(key);
     if (step === undefined) {
-      steps.set(record.path, {
+      steps.set(key, {
         path: record.path,
         restoreTo: record.pre,
-        expectedCurrentHash: newestPost.get(record.path) ?? null,
+        expectedCurrentHash: newestPost.get(key) ?? null,
         undoes: [record.seq],
         otherSessions: [],
         ...(record.real !== undefined ? { real: record.real } : {}),
@@ -292,7 +299,7 @@ export function planRestore(
   // Other sessions' changes to the same files after the target are overwritten too: list them.
   for (const record of inRange) {
     if (!isFileChange(record) || inScope(record)) continue;
-    const step = steps.get(record.path);
+    const step = steps.get(keyOf(record.path));
     if (step !== undefined && !step.otherSessions.includes(record.sessionId)) step.otherSessions.push(record.sessionId);
   }
 
