@@ -707,9 +707,9 @@ describe("actions that cannot be undone ask in the host's modal first", () => {
     h.answer.value = false;
     const before = new Map(h.config);
     for (const [name, payload] of [
-      ["models.clearEndpointKey", { origin: "http://127.0.0.1:8002" }],
+      ["models.clearEndpointKey", { origin: ENDPOINT.origin }],
       ["web.clearKey", { provider: "brave" }],
-      ["models.removeEndpoint", { origin: "http://127.0.0.1:8002" }],
+      ["models.removeEndpoint", { origin: ENDPOINT.origin }],
       ["advanced.clearCheckpoints", {}],
     ] as const) {
       expect(await controller.handle(name as never, payload), name).toMatchObject({
