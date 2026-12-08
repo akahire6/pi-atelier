@@ -20,7 +20,8 @@ export const galleryEntries: GalleryEntry[] = [
   {
     id: "composer/mention-popup",
     scenario: "stream-thinking-answer",
-    draft: "look at @src/au",
+    // "se" brings up the selection (named by the popup, like problems and terminal) before the files.
+    draft: "look at @se",
     height: 720,
     title: "@ mention popup",
   },
