@@ -527,7 +527,7 @@ keys, permission rules) are in **Pi Atelier: Open Settings**.
 | `piAtelier.web.braveMode` | `web` | Which Brave endpoint `web_search` uses. Values: `web`, `llm-context` |
 | `piAtelier.web.searxngUrl` † | `""` | Base URL of your SearXNG instance, for example `http://127.0.0.1:8888` (port 8080 is often taken by llama.cpp). Its `settings.yml` must list `json` in `search.formats`. |
 | `piAtelier.web.allowLocalFetch` † | `never` | Whether `web_fetch` may reach this computer and private networks (for example a local development server). The SearXNG instance is always allowed. Values: `never`, `ask`, `always` |
-| `piAtelier.web.allowedDomains` | `[]` | Domains whose pages `web_fetch` may load without asking, even when the URL did not come from you or a search result. Subdomains are included. |
+| `piAtelier.web.allowedDomains` | `[]` | Domains whose pages `web_fetch` may load without asking, even when the URL did not come from you or a search result. Subdomains are included. Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it. |
 
 † Machine-scoped: read from your user (or remote) settings only, never from a workspace's settings.
 

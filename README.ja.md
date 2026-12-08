@@ -516,21 +516,21 @@ Pi は MCP に標準で対応しています。Pi Atelier はその設定(`~/.pi
 | `piAtelier.context.attachSelection` | `auto` | エディターの選択範囲を次のメッセージに添付する方法。選択したテキストは `@path#Lx-Ly` を見出しにしたコードブロックとしてメッセージに貼り付けられ、チャットに表示される内容そのものが送信されます。値: `off`、`suggest`、`auto` |
 | `piAtelier.context.attachActiveFile` | `suggest` | アクティブなファイルを次のメッセージに添付する方法。`@path` の参照として送信され、必要なときに Pi がファイルを読み込みます。値: `off`、`suggest`、`auto` |
 | `piAtelier.context.selectionAutoMaxTokens` | `8000` | 推定トークン数がこの値を超える選択範囲は、自動添付せず候補として表示します。貼り付けるテキストはモデルのコンテキストウィンドウによっても制限され、超えた分は明示的な `[truncated …]` 行とともに切り詰められます。 |
-| `piAtelier.context.respectGitIgnore` | `true` | `.gitignore` に一致するファイルを `@` 検索から除外します（`files.exclude` は常に適用されます）。 |
+| `piAtelier.context.respectGitIgnore` | `true` | `.gitignore` に一致するファイルを `@` 検索から除外します(`files.exclude` は常に適用されます)。 |
 
 **ローカルモデル**
 
 | 設定 | 既定値 | 説明 |
 | --- | --- | --- |
-| `piAtelier.local.endpoints` † | `[]` | 追加で調べるモデルサーバーのエンドポイント。SSH トンネルのポート (`http://127.0.0.1:8002`) やローカルネットワーク上の GPU マシン (`http://gpu-box:8080`) など。`127.0.0.1` のポート 8080、9931、11434、1234、8000 は常に調べます。 |
-| `piAtelier.local.autoDetect` | `true` | モデルが未設定のとき、起動後にこのマシン上 (ループバックのみ) のモデルサーバーを探し、追加を提案します。確認なしに書き込むことはありません。 |
+| `piAtelier.local.endpoints` † | `[]` | 追加で調べるモデルサーバーのエンドポイント。SSH トンネルのポート(`http://127.0.0.1:8002`)やローカルネットワーク上の GPU マシン(`http://gpu-box:8080`)など。`127.0.0.1` のポート 8080、9931、11434、1234、8000 は常に調べます。 |
+| `piAtelier.local.autoDetect` | `true` | モデルが未設定のとき、起動後にこのマシン上(ループバックのみ)のモデルサーバーを探し、追加を提案します。確認なしに書き込むことはありません。 |
 
 **ツール出力ガード**
 
 | 設定 | 既定値 | 説明 |
 | --- | --- | --- |
-| `piAtelier.guard.enabled` | `true` | 非常に大きなツール結果 (`read`、`bash`、`grep`、`find`、`ls`、MCP ツール) をモデルのコンテキストに収まるよう切り詰めます。切り詰めた箇所は結果の中に明示され (あなたにも見えます)、全文は非公開の一時ファイルに保存されます。変更するとチャットが再起動します。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。 |
-| `piAtelier.guard.capTokens` | `0` | ツール結果の最大サイズ (推定トークン数)。`0` の場合はモデルのコンテキスト長から決めます (10%、1000〜12500)。変更するとチャットが再起動します。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。 |
+| `piAtelier.guard.enabled` | `true` | 非常に大きなツール結果(`read`、`bash`、`grep`、`find`、`ls`、MCP ツール)をモデルのコンテキストに収まるよう切り詰めます。切り詰めた箇所は結果の中に明示され(あなたにも見えます)、全文は非公開の一時ファイルに保存されます。変更するとチャットが再起動します。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。 |
+| `piAtelier.guard.capTokens` | `0` | ツール結果の最大サイズ(推定トークン数)。`0` の場合はモデルのコンテキスト長から決めます(10%、1000〜12500)。変更するとチャットが再起動します。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。 |
 
 **Web ツール**
 
@@ -539,9 +539,9 @@ Pi は MCP に標準で対応しています。Pi Atelier はその設定(`~/.pi
 | `piAtelier.web.enabled` | `true` | 同梱の `web_search` と `web_fetch` ツールをエージェントに渡します。同じ名前のツールを別の Pi 拡張機能が提供している場合は追加しません。これ以降に開始したチャットに適用されます。 |
 | `piAtelier.web.provider` | `brave` | `web_search` が使う検索プロバイダー。キーは VS Code のシークレットストレージに保存されます。**Pi Atelier: Web 検索の API キーを設定…** を実行してください。値: `brave`、`tavily`、`exa`、`searxng` |
 | `piAtelier.web.braveMode` | `web` | `web_search` が使う Brave のエンドポイント。値: `web`、`llm-context` |
-| `piAtelier.web.searxngUrl` † | `""` | SearXNG インスタンスのベース URL（例: `http://127.0.0.1:8888`。ポート 8080 は llama.cpp と衝突しがちです）。`settings.yml` の `search.formats` に `json` が必要です。 |
-| `piAtelier.web.allowLocalFetch` † | `never` | `web_fetch` がこのコンピューターやプライベートネットワーク（ローカルの開発サーバーなど）にアクセスしてよいか。SearXNG インスタンスは常に許可されます。値: `never`、`ask`、`always` |
-| `piAtelier.web.allowedDomains` | `[]` | URL があなたや検索結果から来たものでなくても、`web_fetch` が確認なしで読み込めるドメイン。サブドメインも含みます。 |
+| `piAtelier.web.searxngUrl` † | `""` | SearXNG インスタンスのベース URL(例: `http://127.0.0.1:8888`。ポート 8080 は llama.cpp と衝突しがちです)。`settings.yml` の `search.formats` に `json` が必要です。 |
+| `piAtelier.web.allowLocalFetch` † | `never` | `web_fetch` がこのコンピューターやプライベートネットワーク(ローカルの開発サーバーなど)にアクセスしてよいか。SearXNG インスタンスは常に許可されます。値: `never`、`ask`、`always` |
+| `piAtelier.web.allowedDomains` | `[]` | URL があなたや検索結果から来たものでなくても、`web_fetch` が確認なしで読み込めるドメイン。サブドメインも含みます。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。 |
 
 † マシン単位の設定: ユーザー設定(またはリモートの設定)からのみ読み込み、ワークスペースの設定は無視します。
 

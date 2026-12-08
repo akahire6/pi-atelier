@@ -6,17 +6,17 @@
   "web.config.title": "Web ツール",
   "web.config.enabled": "同梱の `web_search` と `web_fetch` ツールをエージェントに渡します。同じ名前のツールを別の Pi 拡張機能が提供している場合は追加しません。これ以降に開始したチャットに適用されます。",
   "web.config.provider": "`web_search` が使う検索プロバイダー。キーは VS Code のシークレットストレージに保存されます。**Pi Atelier: Web 検索の API キーを設定…** を実行してください。",
-  "web.config.provider.brave": "Brave Search API（既定）。API キーが必要です。",
+  "web.config.provider.brave": "Brave Search API(既定)。API キーが必要です。",
   "web.config.provider.tavily": "Tavily Search API。API キーが必要です。",
   "web.config.provider.exa": "Exa Search API。API キーが必要です。",
   "web.config.provider.searxng": "セルフホストの SearXNG インスタンス。キーは不要です。`#piAtelier.web.searxngUrl#` を設定してください。",
   "web.config.braveMode": "`web_search` が使う Brave のエンドポイント。",
   "web.config.braveMode.web": "Web Search: タイトル、URL、短い抜粋。",
   "web.config.braveMode.llmContext": "LLM Context: モデルのコンテキストに合わせた長めの抜粋。Brave のプランに含まれている必要があります。",
-  "web.config.searxngUrl": "SearXNG インスタンスのベース URL（例: `http://127.0.0.1:8888`。ポート 8080 は llama.cpp と衝突しがちです）。`settings.yml` の `search.formats` に `json` が必要です。",
-  "web.config.allowLocalFetch": "`web_fetch` がこのコンピューターやプライベートネットワーク（ローカルの開発サーバーなど）にアクセスしてよいか。SearXNG インスタンスは常に許可されます。",
-  "web.config.allowLocalFetch.never": "ローカルとプライベートのアドレスを拒否します（推奨）。",
+  "web.config.searxngUrl": "SearXNG インスタンスのベース URL(例: `http://127.0.0.1:8888`。ポート 8080 は llama.cpp と衝突しがちです)。`settings.yml` の `search.formats` に `json` が必要です。",
+  "web.config.allowLocalFetch": "`web_fetch` がこのコンピューターやプライベートネットワーク(ローカルの開発サーバーなど)にアクセスしてよいか。SearXNG インスタンスは常に許可されます。",
+  "web.config.allowLocalFetch.never": "ローカルとプライベートのアドレスを拒否します(推奨)。",
   "web.config.allowLocalFetch.ask": "どの承認モードでも毎回確認します。",
   "web.config.allowLocalFetch.always": "ほかのアドレスと同じように扱います。",
-  "web.config.allowedDomains": "URL があなたや検索結果から来たものでなくても、`web_fetch` が確認なしで読み込めるドメイン。サブドメインも含みます。"
+  "web.config.allowedDomains": "URL があなたや検索結果から来たものでなくても、`web_fetch` が確認なしで読み込めるドメイン。サブドメインも含みます。ユーザー設定からのみ読み込まれます(ワークスペースの `.vscode/settings.json` では変更できません)。"
 }

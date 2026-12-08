@@ -8,11 +8,11 @@
   "ide.config.attachSelection": "エディターの選択範囲を次のメッセージに添付する方法。選択したテキストは `@path#Lx-Ly` を見出しにしたコードブロックとしてメッセージに貼り付けられ、チャットに表示される内容そのものが送信されます。",
   "ide.config.attachSelection.off": "選択範囲を添付しません。",
   "ide.config.attachSelection.suggest": "選択範囲を候補として表示し、クリックすると添付します。",
-  "ide.config.attachSelection.auto": "選択範囲を自動的に添付します。大きな選択範囲（200 行または `#piAtelier.context.selectionAutoMaxTokens#` トークンを超えるもの）は候補として表示するだけです。",
+  "ide.config.attachSelection.auto": "選択範囲を自動的に添付します。大きな選択範囲(200 行または `#piAtelier.context.selectionAutoMaxTokens#` トークンを超えるもの)は候補として表示するだけです。",
   "ide.config.attachActiveFile": "アクティブなファイルを次のメッセージに添付する方法。`@path` の参照として送信され、必要なときに Pi がファイルを読み込みます。",
   "ide.config.attachActiveFile.off": "アクティブなファイルを候補に出しません。",
   "ide.config.attachActiveFile.suggest": "アクティブなファイルを候補として表示し、クリックすると添付します。",
   "ide.config.attachActiveFile.auto": "アクティブなファイルを自動的に添付します。",
   "ide.config.selectionAutoMaxTokens": "推定トークン数がこの値を超える選択範囲は、自動添付せず候補として表示します。貼り付けるテキストはモデルのコンテキストウィンドウによっても制限され、超えた分は明示的な `[truncated …]` 行とともに切り詰められます。",
-  "ide.config.respectGitIgnore": "`.gitignore` に一致するファイルを `@` 検索から除外します（`files.exclude` は常に適用されます）。"
+  "ide.config.respectGitIgnore": "`.gitignore` に一致するファイルを `@` 検索から除外します(`files.exclude` は常に適用されます)。"
 }

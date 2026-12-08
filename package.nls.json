@@ -141,7 +141,7 @@
   "web.category": "Pi Atelier",
   "web.command.setWebSearchKey": "Set Web Search API Key…",
   "web.command.testWebSearch": "Test Web Search",
-  "web.config.allowedDomains": "Domains whose pages `web_fetch` may load without asking, even when the URL did not come from you or a search result. Subdomains are included.",
+  "web.config.allowedDomains": "Domains whose pages `web_fetch` may load without asking, even when the URL did not come from you or a search result. Subdomains are included. Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it.",
   "web.config.allowLocalFetch": "Whether `web_fetch` may reach this computer and private networks (for example a local development server). The SearXNG instance is always allowed.",
   "web.config.allowLocalFetch.always": "Treat them like any other address.",
   "web.config.allowLocalFetch.ask": "Ask each time, in every approval mode.",

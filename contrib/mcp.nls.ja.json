@@ -1,7 +1,7 @@
 {
   "mcp.category": "Pi Atelier",
   "mcp.command.manage": "MCP サーバーを管理",
-  "mcp.command.manageQuick": "MCP サーバーを管理 (クイック ピック)…",
+  "mcp.command.manageQuick": "MCP サーバーを管理(クイック ピック)…",
   "mcp.command.import": "他のアプリから MCP サーバーをインポート…",
   "mcp.command.addBraveSearch": "Brave Search MCP サーバーを追加…",
   "mcp.command.refreshStatus": "MCP サーバーの状態を確認"

@@ -18,5 +18,5 @@
   "web.config.allowLocalFetch.never": "Refuse local and private addresses (recommended).",
   "web.config.allowLocalFetch.ask": "Ask each time, in every approval mode.",
   "web.config.allowLocalFetch.always": "Treat them like any other address.",
-  "web.config.allowedDomains": "Domains whose pages `web_fetch` may load without asking, even when the URL did not come from you or a search result. Subdomains are included."
+  "web.config.allowedDomains": "Domains whose pages `web_fetch` may load without asking, even when the URL did not come from you or a search result. Subdomains are included. Read from your user settings only: a workspace's `.vscode/settings.json` cannot change it."
 }
