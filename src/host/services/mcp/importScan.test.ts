@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   findEquivalentServer,
   importLocations,
+  mentionsFolder,
   parseLenientJson,
   REDACTED_VALUE,
   reconvertWithUrlOverrides,
@@ -287,5 +288,32 @@ describe("helpers", () => {
   it("parses lenient JSON", () => {
     expect(parseLenientJson('{ "a": 1, // c\n }')).toEqual({ a: 1 });
     expect(parseLenientJson("{{")).toBeUndefined();
+  });
+});
+
+describe("mentionsFolder (workspace paths in a user-level server)", () => {
+  it("finds Windows paths, whatever the separators and case", () => {
+    const folder = "C:\\Users\\me\\repo";
+    for (const config of [
+      { command: "C:\\Users\\me\\repo\\tools\\server.exe" },
+      { command: "node", args: ["c:/users/ME/repo/server.js"] },
+      { command: "node", args: ["--root=C:\\Users\\me\\repo"] },
+      { command: "x", cwd: "C:\\Users\\me\\Repo" },
+      { command: "x", env: { DATA: "C:\\Users\\me\\repo\\data" } },
+      { url: "file:///C:/Users/me/repo/x" },
+      { command: "node", args: ["C:\\Users\\me\\other\\..\\repo\\server.js"] },
+    ]) {
+      expect(mentionsFolder(config, folder, "win32"), JSON.stringify(config)).toBe(true);
+    }
+    expect(mentionsFolder({ command: "C:\\Users\\me\\repo2\\server.exe" }, folder, "win32")).toBe(false);
+    expect(mentionsFolder({ command: "npx", args: ["-y", "pkg"] }, folder, "win32")).toBe(false);
+  });
+
+  it("finds POSIX paths, and tells a folder from a sibling with the same prefix", () => {
+    expect(mentionsFolder({ command: "/work/repo/bin/x" }, "/work/repo", "linux")).toBe(true);
+    expect(mentionsFolder({ command: "x", args: ["/work/other/../repo"] }, "/work/repo/", "linux")).toBe(true);
+    expect(mentionsFolder({ command: "/work/repo-old/x" }, "/work/repo", "linux")).toBe(false);
+    expect(mentionsFolder({ command: "/WORK/REPO/x" }, "/work/repo", "linux")).toBe(false);
+    expect(mentionsFolder({ command: "/WORK/REPO/x" }, "/work/repo", "darwin")).toBe(true);
   });
 });

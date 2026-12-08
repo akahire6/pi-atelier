@@ -46,6 +46,7 @@ import {
 import {
   findEquivalentServer,
   type ImportScanEnv,
+  mentionsFolder,
   readIfFile,
   reconvertWithUrlOverrides,
   type ScannedCandidate,
@@ -574,7 +575,7 @@ export class McpService {
       }
       // A server that runs this workspace's files belongs to this project: in the user-level file it would run in
       // every project, from wherever this folder is (audit B-4).
-      if (request.scope === "global" && folder !== undefined && JSON.stringify(config).includes(folder)) {
+      if (request.scope === "global" && folder !== undefined && mentionsFolder(config, folder, this.deps.platform)) {
         errors.push({ code: "workspace-path-global", name: server.name, detail: folder });
         continue;
       }

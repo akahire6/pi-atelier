@@ -274,6 +274,45 @@ export function reconvertWithUrlOverrides(
 }
 
 /** A configured server that runs the same thing (same URL, or same command and arguments). */
+/** Every string in a JSON value (keys excluded), depth-first. */
+function* stringValues(value: unknown, depth = 0): Generator<string> {
+  if (typeof value === "string") yield value;
+  else if (depth < 16 && Array.isArray(value)) for (const item of value) yield* stringValues(item, depth + 1);
+  else if (depth < 16 && typeof value === "object" && value !== null) {
+    for (const item of Object.values(value)) yield* stringValues(item, depth + 1);
+  }
+}
+
+/**
+ * Whether any value of a server entry names `folder` or something inside it (`C:\repo\tools\x`, `C:/repo`,
+ * `file:///c:/repo/x`, `--root=/repo`). Separators are unified, and case is ignored on Windows and macOS. A JSON
+ * text search missed Windows paths, whose backslashes JSON escapes (audit B-4 follow-up). A false match only refuses
+ * the import into the user-level file.
+ */
+export function mentionsFolder(config: McpServerConfig, folder: string, platform: NodeJS.Platform): boolean {
+  const caseless = platform === "win32" || platform === "darwin";
+  const normalize = (text: string) => {
+    const unified = text.replace(/\\/g, "/");
+    return caseless ? unified.toLowerCase() : unified;
+  };
+  const target = normalize(folder).replace(/\/+$/, "");
+  if (target === "") return false;
+  const pathApi = platform === "win32" ? path.win32 : path.posix;
+  for (const value of stringValues(config)) {
+    // As written, and resolved when it is a path (`/work/x/../repo`).
+    const forms = pathApi.isAbsolute(value) ? [value, pathApi.normalize(value)] : [value];
+    for (const form of forms) {
+      const text = normalize(form);
+      for (let at = text.indexOf(target); at >= 0; at = text.indexOf(target, at + 1)) {
+        const next = text[at + target.length];
+        // The folder itself or something in it, not a sibling that only starts the same (`/repo2`).
+        if (next === undefined || next === "/" || !/[\w.-]/.test(next)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function findEquivalentServer(
   config: McpServerConfig,
   existing: { name: string; config: McpServerConfig }[],
