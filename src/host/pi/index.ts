@@ -4,6 +4,7 @@
 export {
   createPiLauncher,
   createPiLauncherWith,
+  type HostPiLauncher,
   isNoModelMessage,
   PiLaunchError,
   type PiLaunchFailureReason,

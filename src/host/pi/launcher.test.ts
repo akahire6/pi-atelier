@@ -206,6 +206,31 @@ describe("PATH for Pi (audit 2026-12-08, S-3)", () => {
   });
 });
 
+describe("environment()", () => {
+  it("is what Pi gets (login shell, then the setting), also while no Pi binary is found", async () => {
+    const launcher = createPiLauncherWith(
+      {
+        getSettings: () => ({ path: "/nowhere/pi", extraArgs: [], env: { PI_CODING_AGENT_DIR: "/from/setting" } }),
+        logger: { debug() {}, info() {}, warn() {}, error() {} },
+        minimumVersion: "1.0.0",
+      },
+      {
+        platform: "linux",
+        processEnv: { PATH: "/usr/bin", FROM: "process" },
+        loadShellEnv: async () => ({ FROM: "shell", PI_CODING_AGENT_SESSION_DIR: "/from/shell" }),
+        knownDirs: async () => [],
+      },
+    );
+    expect(await launcher.environment()).toEqual({
+      PATH: "/usr/bin",
+      FROM: "shell",
+      PI_CODING_AGENT_SESSION_DIR: "/from/shell",
+      PI_CODING_AGENT_DIR: "/from/setting",
+    });
+    expect(await launcher.cliEnvironment()).toBeUndefined();
+  });
+});
+
 describe("hardenGitEnvironment (audit A-3)", () => {
   it("adds the git settings, after the user's own GIT_CONFIG_COUNT entries", () => {
     expect(hardenGitEnvironment({ PATH: "/bin" }, "darwin")).toEqual({

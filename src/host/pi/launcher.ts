@@ -333,6 +333,19 @@ class Launcher implements PiLauncher {
     return { command: located.command.command, prefixArgs: [...located.command.prefixArgs], env };
   }
 
+  /**
+   * The environment Pi gets (process ← login shell ← `piAtelier.pi.env`), also while no Pi binary is found. Everything
+   * that resolves Pi's agent directory or session folder uses it, so they all name the folders sessions use.
+   */
+  async environment(): Promise<Record<string, string>> {
+    return mergeEnvironment({
+      platform: this.internals.platform,
+      processEnv: this.internals.processEnv,
+      shellEnv: await this.shellEnv.get(),
+      settingsEnv: this.settings().env,
+    });
+  }
+
   invalidate(): void {
     this.generation++;
     this.located = undefined;
@@ -471,9 +484,13 @@ class Launcher implements PiLauncher {
   }
 }
 
+/** A launcher that also tells the environment Pi gets (`environment()`), for the extension's own services. */
+export type HostPiLauncher = PiLauncher & { environment(): Promise<Record<string, string>> };
+
 /** Builds a launcher with explicit internals (tests, relays). */
-export function createPiLauncherWith(deps: LauncherDeps, internals: Partial<LauncherInternals> = {}): PiLauncher {
+export function createPiLauncherWith(deps: LauncherDeps, internals: Partial<LauncherInternals> = {}): HostPiLauncher {
   return new Launcher(deps, { ...defaultLauncherInternals(), ...internals });
 }
 
-export const createPiLauncher: CreatePiLauncher = (deps) => createPiLauncherWith(deps);
+export const createPiLauncher = ((deps: LauncherDeps): HostPiLauncher =>
+  createPiLauncherWith(deps)) satisfies CreatePiLauncher;

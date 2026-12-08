@@ -79,11 +79,27 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     }
     return undefined;
   };
+  // One environment for every service that resolves Pi's agent directory: the one Pi gets (login shell, then
+  // `piAtelier.pi.env`), so the MCP tab, the settings view and the approval roots name the files sessions read.
+  // Until the login shell answered, the process environment and the setting stand in.
+  let piEnv: Record<string, string | undefined> = { ...process.env, ...config.pi().env };
+  let piEnvReady: Promise<void> = Promise.resolve();
+  const refreshPiEnv = (): Promise<void> => {
+    piEnvReady = launcher.environment().then(
+      (env) => {
+        piEnv = env;
+      },
+      (err: unknown) =>
+        log.warn(`reading Pi's environment failed: ${err instanceof Error ? err.message : String(err)}`),
+    );
+    return piEnvReady;
+  };
+  const agentDir = () => resolveAgentDir({ env: piEnv });
   // Folders Pi reads during normal work (skills, prompts, its bundled docs): reads there do not ask.
   let readRoots: string[] = [];
   const refreshReadRoots = async () => {
-    const agentDir = resolveAgentDir({ env: { ...process.env, ...config.pi().env } });
-    readRoots = piReadRoots(agentDir, await launcher.cliEnvironment().catch(() => undefined));
+    await refreshPiEnv();
+    readRoots = piReadRoots(agentDir(), await launcher.cliEnvironment().catch(() => undefined));
   };
   const detectPi = () => {
     void refreshReadRoots();
@@ -156,7 +172,7 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
       const cli = await piCli();
       return cli ? { command: cli.command, prefixArgs: cli.prefixArgs } : undefined;
     },
-    getPiEnvironment: async () => (await piCli())?.env ?? process.env,
+    getPiEnvironment: async () => (await piCli())?.env ?? (await launcher.environment()),
     // `mcp` is created below (it uses this service's consent); checks run only after activation.
     getLaunchVariables: async () => (launchVariables ? launchVariables() : {}),
     // Every consented write (models.json, settings.json and, through the same consent flow, mcp.json).
@@ -195,7 +211,7 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
       const cli = await piCli();
       return cli ? { cli: { command: cli.command, prefixArgs: cli.prefixArgs }, env: cli.env } : undefined;
     },
-    agentDir: () => resolveAgentDir({ env: { ...process.env, ...config.pi().env } }),
+    agentDir,
     // `Manage MCP Servers` opens the settings view's MCP tab (the QuickPick is `piAtelier.manageMcpQuick`).
     openSettings: () => settingsPanel?.open("mcp"),
   });
@@ -228,7 +244,7 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     web,
     mcp: mcp.api,
     locatePi: () => launcher.locate(),
-    agentDir: () => resolveAgentDir({ env: { ...process.env, ...config.pi().env } }),
+    agentDir,
     showLogs: () => log.show(),
   });
   settingsPanel = settings.panel;
@@ -241,12 +257,15 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
 
   // MCP variables first: the host's own values win, and reserved names never get through (audit B-5).
   // An incognito chat's guard saves full outputs in the chat's private temporary folder (core.md §9.6).
-  const getLaunchEnv = async (options?: LaunchEnvOptions): Promise<Record<string, string>> =>
-    composeLaunchEnv({
+  const getLaunchEnv = async (options?: LaunchEnvOptions): Promise<Record<string, string>> => {
+    // The MCP variables come from the agent directory sessions use: wait for Pi's environment first.
+    await piEnvReady;
+    return composeLaunchEnv({
       mcp: await mcp.api.getLaunchEnv(),
       web: await web.getLaunchEnv(),
       guard: models.api.guardLaunchEnv(options?.tempDir ? path.join(options.tempDir, "tool-output") : undefined),
     });
+  };
 
   // Checkpoints (rewind) and the editor context behind attachments and @ mentions.
   const checkpoints = createCheckpointService({
@@ -326,7 +345,7 @@ export function activate(context: vscode.ExtensionContext): PiAtelierTestApi | u
     registry: chats,
     launcher,
     logger: log,
-    piEnvironment: async () => (await launcher.cliEnvironment())?.env ?? { ...process.env, ...config.pi().env },
+    piEnvironment: async () => (await launcher.cliEnvironment())?.env ?? (await launcher.environment()),
     piExtraArgs: () => config.pi().extraArgs,
     preferredLocation: config.preferredLocation,
     store: prefixedStore(context.workspaceState, `${NS}.`),
