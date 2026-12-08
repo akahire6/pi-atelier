@@ -20,6 +20,19 @@ describe("QueueTracker", () => {
     expect(queue.update(["x"], ["look", "other", "x"]).vm.steering[0]?.images).toEqual([]);
   });
 
+  it("names the images it still refers to: held for a message, and on its items", () => {
+    const queue = new QueueTracker();
+    const other: QueuedImage = { ...IMAGE, ref: { ...IMAGE.ref, id: "img2" } };
+    queue.hold("look", "followUp", [IMAGE]);
+    queue.hold("later", "steer", [other]);
+    expect(queue.imageIds().sort()).toEqual(["img1", "img2"]);
+    queue.update([], ["look"]);
+    expect(queue.imageIds().sort()).toEqual(["img1", "img2"]);
+    queue.release("later", "steer");
+    queue.update([], []);
+    expect(queue.imageIds()).toEqual([]);
+  });
+
   it("does not report items removed by clear_queue as delivered, except those it did not return", () => {
     const queue = new QueueTracker();
     queue.update(["a", "b"], ["c"]);

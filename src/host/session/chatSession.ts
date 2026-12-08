@@ -1007,6 +1007,8 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     this.currentModel = state?.model;
     if (state) this.autoCompact = state.autoCompactionEnabled;
     const model = this.modelVM(state, levels?.levels);
+    // A new generation of bodies: what this build does not keep again is dropped below (no `await` in between).
+    this.bodies.beginRebuild();
     const built = buildTranscript(entries.entries, entries.leafId, {
       cwd: this.cwd,
       home: this.home,
@@ -1053,6 +1055,7 @@ export class ChatSessionImpl implements ChatSession, SessionContext {
     if (!model) next.onboarding = { kind: "noModel" };
     else if (current.onboarding?.kind === "noModel") delete next.onboarding;
     this.store.reset(next);
+    this.bodies.endRebuild([...this.tray.imageIds(), ...this.queue.imageIds()]);
     this.updateTitle();
     this.history.afterLoad();
   }

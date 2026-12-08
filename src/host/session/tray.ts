@@ -105,6 +105,12 @@ export class Tray {
     return this.ordered().map((item) => item.vm);
   }
 
+  /** Images the tray still refers to: its chips, and those of sent messages whose user row has not arrived. */
+  imageIds(): string[] {
+    const chips = [...this.items.map((item) => item.vm), ...this.pendingRows.flatMap((row) => row.attachments)];
+    return chips.flatMap((chip) => (chip.image ? [chip.image.id] : []));
+  }
+
   /** Token budget of pasted content for the current context window. */
   budget(): number {
     const snap = this.deps.current();

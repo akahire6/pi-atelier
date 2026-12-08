@@ -55,7 +55,7 @@ import {
 } from "@shared/protocol/viewmodel";
 import { parse as parsePartialJson } from "partial-json";
 import type { Logger } from "../ports";
-import { type BodyStore, safeJson } from "./bodies";
+import { type BodyStore, contentKey, safeJson } from "./bodies";
 import type { Clock } from "./clock";
 import { applyEditsLoosely, diffContents, diffFromPatch, diffMeta } from "./diffs";
 import {
@@ -119,7 +119,7 @@ interface ToolStream {
   finalPreview: boolean;
   /** Last terminal text shown, to send appends instead of the whole tail. */
   tail: string;
-  /** Fingerprint of the result content shown, to skip identical `message_end(toolResult)` updates. */
+  /** Fingerprint (a hash) of the result content shown, to skip identical `message_end(toolResult)` updates. */
   resultKey?: string;
 }
 
@@ -1281,8 +1281,9 @@ function safeParse(text: string): unknown {
   }
 }
 
+/** A fingerprint of a result, not the result itself: images and long outputs are not kept twice. */
 function resultKey(content: unknown, isError: boolean): string {
-  return `${isError ? "E" : "O"}:${safeJson(content)}`;
+  return `${isError ? "E" : "O"}:${contentKey(safeJson(content))}`;
 }
 
 /**

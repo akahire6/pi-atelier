@@ -66,6 +66,12 @@ export class QueueTracker {
     return this.steering.length === 0 && this.followUp.length === 0;
   }
 
+  /** Images the queue still refers to: those of its items, and of messages on their way into it. */
+  imageIds(): string[] {
+    const images = [...[...this.images.values()].flat(), ...this.held.flatMap((held) => held.images)];
+    return images.map((image) => image.ref.id);
+  }
+
   update(steering: readonly string[], followUp: readonly string[]): QueueChange {
     const removed: QueueChange["removed"] = [];
     this.steering = this.match(this.steering, steering, "steer", (text) => removed.push({ text, via: "steer" }));
