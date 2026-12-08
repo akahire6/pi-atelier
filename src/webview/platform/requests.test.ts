@@ -80,11 +80,13 @@ describe("RequestTracker", () => {
     void watch(tracker.request({ kind: "compact" }), "compact");
     void watch(tracker.request({ kind: "slash.run", name: "compact" }), "slash");
     void watch(tracker.request({ kind: "send", text: " /deploy now", delivery: "auto" }), "command");
+    // A rewind waits for the user's answer in a modal dialog.
+    void watch(tracker.request({ kind: "rewind", rowId: "u1", what: "both" }), "rewind");
     void watch(tracker.request({ kind: "send", text: "hello", delivery: "auto" }), "text");
     void watch(tracker.request({ kind: "slash.run", name: "copy" }), "copy");
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(outcomes.sort()).toEqual(["copy:timeout", "text:timeout"]);
-    expect(tracker.size).toBe(4);
+    expect(tracker.size).toBe(5);
     tracker.settle({ type: "reply", reqId: reqIdOf(0), ok: true, data: null });
     await vi.advanceTimersByTimeAsync(0);
     expect(outcomes).toContain("bash:ok");

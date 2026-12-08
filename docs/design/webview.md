@@ -130,7 +130,9 @@ Rules:
 ### 4.2 Requests
 
 `platform/bridge` exposes `send(intent)` (fire-and-forget) and `request(intent)` (adds a `reqId`, returns a promise for
-the typed `IntentReply<K>`, rejects with `ReplyError`). Requests time out after 30 s in the webview. A failed request
+the typed `IntentReply<K>`, rejects with `ReplyError`). Requests time out after 30 s in the webview, except those the
+host answers only when the work is done or the user has answered a modal question (`waitsForCompletion`: `!command`,
+compaction, a `/command` sent as text, `rewind`). A failed request
 shows a toast chosen by `ReplyError.code`; never show `ReplyError.message` to the user (it is raw log detail).
 
 ## 5. Markdown pipeline

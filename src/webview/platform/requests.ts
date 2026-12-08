@@ -39,12 +39,14 @@ export interface RequestOptions {
 /**
  * Intents the host answers when the work they start has finished, which can take minutes: a `!command`, a
  * compaction, and a `/command` sent as text (Pi answers an extension command when it returns). A client timeout
- * would report a failure while the work goes on (correctness review F9).
+ * would report a failure while the work goes on (correctness review F9). A rewind may stop at a modal question
+ * (files changed outside the agent, other chats' changes) for as long as the user takes to answer it.
  */
 export function waitsForCompletion(intent: Intent): boolean {
   switch (intent.kind) {
     case "bash":
     case "compact":
+    case "rewind":
       return true;
     case "slash.run":
       return intent.name === "compact";
