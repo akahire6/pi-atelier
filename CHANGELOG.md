@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- With Pi 1.9.1 or newer, a message resent after a rewind and a model change keeps its branch pager. Pi now records
+  the system prompt again when the model changes, and that record no longer splits the branch.
+
 ## [0.1.1] - 2026-12-08
 
 Security and bug-fix release after a second audit of the public repository, again by AI agents rather than an

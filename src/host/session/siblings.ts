@@ -1,9 +1,11 @@
 // Branch pagers: which user messages are alternatives of each other.
 //
 // Two user messages are siblings when they follow the same message: their nearest ancestor of type `message`
-// (any role) is the same entry, or neither has one. Entries that are not messages (model and thinking-level
-// changes, labels, branch summaries, compactions, custom entries) are skipped, so a model change made between a
-// rewind and the resend does not hide the branch. Siblings are ordered by time, like Pi's own tree.
+// (any role but `system`) is the same entry, or neither has one. Entries that are not messages (model and
+// thinking-level changes, labels, branch summaries, compactions, custom entries) are skipped, and so are system
+// prompt records: Pi writes one whenever the prompt changes, and since Pi 1.9.1 the prompt names the model, so a
+// model change made between a rewind and the resend adds one. Skipping them keeps that branch visible. Siblings are
+// ordered by time, like Pi's own tree.
 
 import type { EntryId } from "@shared/protocol/common";
 import type { SessionEntry } from "@shared/protocol/pi-rpc";
@@ -16,12 +18,17 @@ export interface SiblingInfo {
   group: readonly EntryId[];
 }
 
-function isMessage(entry: SessionEntry): boolean {
-  return entry.type === "message";
+function messageRole(entry: SessionEntry): unknown {
+  return entry.type === "message" ? (entry as { message?: { role?: unknown } }).message?.role : undefined;
 }
 
 function isUserMessage(entry: SessionEntry): boolean {
-  return isMessage(entry) && (entry as { message?: { role?: unknown } }).message?.role === "user";
+  return messageRole(entry) === "user";
+}
+
+/** A message a user message can follow: any message except a system prompt record. */
+function isAnchor(entry: SessionEntry): boolean {
+  return entry.type === "message" && messageRole(entry) !== "system";
 }
 
 /**
@@ -51,12 +58,12 @@ export function userSiblingIndex(
       }
       const parent = byId.get(parentId);
       if (!parent || seen.has(parentId)) break;
-      if (isMessage(parent)) {
+      if (isAnchor(parent)) {
         found = parent.id;
         break;
       }
       seen.add(parentId);
-      // The parent is not a message: its own anchor is the one we are looking for.
+      // The parent is not an anchor: its own anchor is the one we are looking for.
       chain.push(parentId);
       parentId = parentOf(parent);
     }
